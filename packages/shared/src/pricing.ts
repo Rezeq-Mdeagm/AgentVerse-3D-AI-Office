@@ -1,0 +1,59 @@
+import type { Usage } from './model.ts';
+
+/**
+ * List prices in USD per million tokens, used only to ESTIMATE cost for agents
+ * AgentVerse drives itself. Claude Code reports its own estimate, which wins.
+ * Sources, read 2026-12-28:
+ *   https://platform.claude.com/docs/en/about-claude/pricing
+ *   https://developers.openai.com/api/docs/pricing
+ * OpenAI cache-write prices for gpt-6.3-astra and gpt-6.1-terra are not on the page
+ * copy we read; they use the 1.25x-of-input ratio its sibling models list.
+ * Unknown models are never guessed: their cost shows as "not known".
+ */
+export interface Price {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  /** Above this many prompt tokens, the `long` prices apply. */
+  longFrom?: number;
+  long?: { input: number; output: number; cacheRead: number; cacheWrite: number };
+}
+
+export const PRICES: Record<string, Price> = {
+  'claude-fable-5-2': { input: 8, output: 40, cacheWrite: 10, cacheRead: 0.2 },
+  'claude-opus-5-6': { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 },
+  'claude-sonnet-5-6': { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 },
+  'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01, longFrom: 100_000, long: { input: 0.5, output: 2.5, cacheWrite: 0.625, cacheRead: 0.05 } },
+  'claude-fable-5-1': { input: 10, output: 50, cacheWrite: 12.5, cacheRead: 0.25 },
+  'claude-fable-5': { input: 10, output: 50, cacheWrite: 12.5, cacheRead: 1 },
+  'claude-opus-5-5': { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 },
+  'claude-opus-5': { input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5 },
+  'claude-opus-4-8': { input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5 },
+  'claude-opus-4-7': { input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5 },
+  'claude-opus-4-6': { input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5 },
+  'claude-opus-4-5': { input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5 },
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 },
+  'claude-sonnet-5': { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.2 },
+  'claude-sonnet-4-6': { input: 3, output: 15, cacheWrite: 3.75, cacheRead: 0.3 },
+  'claude-sonnet-4-5': { input: 3, output: 15, cacheWrite: 3.75, cacheRead: 0.3 },
+  'claude-haiku-4-5': { input: 1, output: 5, cacheWrite: 1.25, cacheRead: 0.1 },
+  'gpt-6.3-astra': { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10, longFrom: 272_000, long: { input: 16, output: 60, cacheRead: 0.8, cacheWrite: 20 } },
+  'gpt-6.2-sol': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, longFrom: 272_000, long: { input: 4, output: 15, cacheRead: 0.2, cacheWrite: 5 } },
+  'gpt-6.1-terra': { input: 1, output: 5, cacheRead: 0.05, cacheWrite: 1.25, longFrom: 272_000, long: { input: 2, output: 7.5, cacheRead: 0.1, cacheWrite: 2.5 } },
+  'gpt-6-luna': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, longFrom: 272_000, long: { input: 0.2, output: 0.75, cacheRead: 0.02, cacheWrite: 0.25 } },
+};
+
+/** Finds a price by exact id, then by the id with a trailing date removed. */
+export function priceFor(model: string): Price | null {
+  return PRICES[model] ?? PRICES[model.replace(/-(\d{8}|\d{4}-\d{2}-\d{2})$/, '')] ?? null;
+}
+
+/** Returns null when the model has no known price. */
+export function estimateCost(model: string, u: Usage): number | null {
+  const p = priceFor(model);
+  if (!p) return null;
+  const prompt = u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens;
+  const r = p.longFrom && p.long && prompt > p.longFrom ? p.long : p;
+  return (u.inputTokens * r.input + u.outputTokens * r.output + u.cacheReadTokens * r.cacheRead + u.cacheWriteTokens * r.cacheWrite) / 1_000_000;
+}

@@ -1,0 +1,146 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { fakeAnthropic, fakeOpenAi, type Fake, type Script } from './fakes.ts';
+import { testOffice, type TestOffice } from './harness.ts';
+
+let o: TestOffice | null = null;
+let fake: Fake | null = null;
+afterEach(async () => {
+  await o?.close();
+  await fake?.close();
+  o = fake = null;
+});
+
+const build: Script = (_b, n) =>
+  n === 0
+    ? { thinking: 'I should write the file first.', text: 'I will write the greeting.', tools: [{ name: 'write_file', input: { path: 'hello.mjs', content: "console.log('héllo');\n" } }] }
+    : n === 1
+      ? { tools: [{ name: 'update_plan', input: { steps: [{ title: 'Write', status: 'done' }, { title: 'Run', status: 'active' }] } }, { name: 'run_command', input: { command: 'node hello.mjs' } }] }
+      : { text: 'It prints the greeting.' };
+
+const KINDS = [
+  { provider: 'anthropic', make: fakeAnthropic, env: (u: string) => ({ ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_API_BASE_URL: u }), model: 'claude-sonnet-5-6' },
+  { provider: 'openai', make: fakeOpenAi, env: (u: string) => ({ OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: `${u}/v1` }), model: 'gpt-6.2-sol' },
+  { provider: 'compatible', make: fakeOpenAi, env: (u: string) => ({ COMPATIBLE_API_KEY: 'test-key', COMPATIBLE_BASE_URL: `${u}/v1`, COMPATIBLE_MODEL_DEFAULT: 'local-model' }), model: null },
+] as const;
+
+describe.each(KINDS)('$provider adapter over HTTP', ({ provider, make, env, model }) => {
+  const open = async (script: Script, extra: object = {}) => {
+    fake = await make(script);
+    o = await testOffice({ env: env(fake.url) });
+    await o.seed({ companyName: 'T', withDemoTeam: false });
+    return o.hire({ name: 'Alex', provider, model, autonomy: 'full', ...extra });
+  };
+
+  it('streams, runs real tools and finishes the task', async () => {
+    const alex = await open(build);
+    const t = await o!.tasks.create({ title: 'Greet', employeeId: alex.id });
+    await o!.until('done', async () => (await o!.store.tasks.get(t.id))?.status === 'done');
+    const dir = await o!.sessions.workspaceFor(alex);
+    expect(readFileSync(path.join(dir, 'hello.mjs'), 'utf8')).toBe("console.log('héllo');\n");
+    const run = o!.of('tool.ended').find((e) => e.type === 'tool.ended' && e.name === 'run_command');
+    expect(run).toMatchObject({ ok: true, exitCode: 0, output: 'héllo' });
+    expect(o!.of('reasoning.summary')[0]).toMatchObject({ text: 'I should write the file first.' });
+    const task = (await o!.store.tasks.get(t.id))!;
+    expect(task).toMatchObject({ result: 'It prints the greeting.', steps: [{ title: 'Write', status: 'done' }, { title: 'Run', status: 'active' }] });
+    expect(task.usage.outputTokens).toBe(60);
+    const live = o!.messages.flatMap((m) => (m.t === 'delta' ? m.items : []));
+    expect(live.filter((d) => d.kind === 'code').map((d) => 'text' in d && d.text).join('')).toBe("console.log('héllo');\n");
+    expect(live.filter((d) => d.kind === 'command').map((d) => 'text' in d && d.text).join('')).toBe('node hello.mjs');
+    // The second request has to carry the result of the first tool.
+    expect(JSON.stringify(fake!.calls.filter((c) => c.body)[1]!.body)).toContain('Created hello.mjs');
+    if (model) expect(task.costUsd).toBeGreaterThan(0);
+    else expect((await o!.now(alex.id)).stats.costIncomplete).toBe(true);
+  });
+
+  it('continues the same conversation after a restart of the server', async () => {
+    const alex = await open((b, n) => ({ text: n === 0 ? 'The code word is maple.' : JSON.stringify(b).includes('maple') ? 'I remember maple.' : 'I forgot.' }));
+    const say = async (text: string) => {
+      const { result } = await o!.sessions.deliver(alex.id, { text, mode: 'instruction', from: { kind: 'ceo', name: 'Me' } });
+      return (await result).text;
+    };
+    await say('Pick a word');
+    await o!.sessions.shutdown();
+    expect(o!.sessions.isLive(alex.id)).toBe(false);
+    expect(await say('Which word?')).toBe('I remember maple.');
+  });
+
+  it('answers in passing without changing the history', async () => {
+    const alex = await open((b, n) => (n === 0 ? { text: 'Working on it.' } : { text: `Seen ${JSON.stringify(b).includes('in passing') ? 'aside' : 'normal'} request` }));
+    const { result } = await o!.sessions.deliver(alex.id, { text: 'Start', mode: 'instruction', from: { kind: 'ceo', name: 'Me' } });
+    await result;
+    expect(await o!.sessions.ask(alex.id, 'Status?', { kind: 'ceo', name: 'Me' })).toBe('Seen aside request');
+    const next = await o!.sessions.deliver(alex.id, { text: 'Go on', mode: 'instruction', from: { kind: 'ceo', name: 'Me' } });
+    expect((await next.result).text).toBe('Seen normal request');
+    const aside = fake!.calls.filter((c) => c.body)[1]!.body;
+    expect(JSON.stringify(aside.tool_choice)).toContain('none');
+  });
+
+  it('interrupts for real and can go on afterwards', async () => {
+    const alex = await open((_b, n) => (n === 0 ? { tools: [{ name: 'run_command', input: { command: 'node -e "setInterval(()=>{},1000)"' } }] } : { text: 'Back again.' }));
+    const first = await o!.sessions.deliver(alex.id, { text: 'Run forever', mode: 'instruction', from: { kind: 'ceo', name: 'Me' } });
+    await o!.until('command runs', () => o!.of('tool.started').length);
+    const began = Date.now();
+    await o!.sessions.interrupt(alex.id);
+    expect(Date.now() - began).toBeLessThan(5000);
+    expect((await first.result).outcome).toBe('interrupted');
+    const next = await o!.sessions.deliver(alex.id, { text: 'And now?', mode: 'instruction', from: { kind: 'ceo', name: 'Me' } });
+    expect((await next.result).text).toBe('Back again.');
+    // The provider must see a result for the call that was cut off, or it rejects the request.
+    expect(JSON.stringify(fake!.calls.filter((c) => c.body).at(-1)!.body)).toContain('interrupted and did not finish');
+  });
+
+  it('reports a failure as a failure', async () => {
+    const alex = await open(() => ({ status: 400 }));
+    const t = await o!.tasks.create({ title: 'Greet', employeeId: alex.id });
+    await o!.until('failed', async () => (await o!.store.tasks.get(t.id))?.status === 'failed');
+    expect((await o!.now(alex.id)).status).toBe('error');
+    expect((await o!.store.tasks.get(t.id))!.error).toContain('fake failure');
+    expect(await o!.store.notifications.where(`WHERE kind = 'error'`)).toHaveLength(1);
+  });
+
+  it('refuses files outside the project folder', async () => {
+    const alex = await open((_b, n) => (n === 0 ? { tools: [{ name: 'read_file', input: { path: '../../../../etc/hostname' } }, { name: 'write_file', input: { path: '../escape.txt', content: 'x' } }] } : { text: 'ok' }));
+    const { result } = await o!.sessions.deliver(alex.id, { text: 'Look around', mode: 'instruction', from: { kind: 'ceo', name: 'Me' } });
+    await result;
+    const ends = o!.of('tool.ended');
+    expect(ends.map((e) => e.type === 'tool.ended' && e.ok)).toEqual([false, false]);
+    expect(ends[0]).toMatchObject({ output: expect.stringContaining('outside the project folder') });
+  });
+});
+
+describe('provider status', () => {
+  it('says what is missing instead of pretending', async () => {
+    o = await testOffice();
+    expect(await o.registry.check('anthropic')).toMatchObject({ state: 'needs_setup' });
+    expect(await o.registry.check('openai')).toMatchObject({ state: 'needs_setup' });
+    expect(await o.registry.check('demo')).toMatchObject({ state: 'ready', demo: true });
+    const alex = await o.hire({ name: 'Alex', provider: 'openai', autonomy: 'full' });
+    const t = await o.tasks.create({ title: 'x', employeeId: alex.id });
+    await o.until('failed', async () => (await o!.store.tasks.get(t.id))?.status === 'failed');
+    expect((await o.store.tasks.get(t.id))!.error).toContain('No OpenAI API key');
+  });
+
+  it('stores a key encrypted and only ever shows its end', async () => {
+    fake = await fakeOpenAi(() => ({ text: 'x' }));
+    o = await testOffice({ env: { OPENAI_BASE_URL: `${fake.url}/v1` } });
+    expect((await o.registry.configure('openai', { apiKey: 'wrong-key-1234' })).state).toBe('error');
+    const good = await o.registry.configure('openai', { apiKey: 'test-key' });
+    expect(good.state).toBe('ready');
+    expect(good.fields.find((f) => f.key === 'apiKey')?.value).toBe('…-key');
+    expect(JSON.stringify(await o.snapshot())).not.toContain('test-key');
+    expect(JSON.stringify(await o.db.query('SELECT * FROM secrets'))).not.toContain('test-key');
+    expect((await o.registry.models('openai')).map((m) => m.id)).toEqual(['gpt-6.2-sol', 'gpt-6-luna']);
+  });
+
+  it('never gives keys to commands that agents run', async () => {
+    fake = await fakeOpenAi((_b, n) => (n === 0 ? { tools: [{ name: 'run_command', input: { command: 'node -e "console.log(Object.keys(process.env).join())"' } }] } : { text: 'ok' }));
+    o = await testOffice({ env: { OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: `${fake.url}/v1`, GITHUB_TOKEN: 'x', DATABASE_PASSWORD: 'x', AGENTVERSE_SECRET: 'x', HARMLESS: '1' } });
+    const alex = await o.hire({ name: 'Alex', provider: 'openai' });
+    await (await o.sessions.deliver(alex.id, { text: 'env', mode: 'instruction', from: { kind: 'ceo', name: 'Me' } })).result;
+    const out = o.of('tool.ended')[0]!;
+    expect(out.type === 'tool.ended' && out.output).toContain('HARMLESS');
+    expect(out.type === 'tool.ended' && out.output).not.toMatch(/API_KEY|TOKEN|PASSWORD|SECRET/);
+  });
+});

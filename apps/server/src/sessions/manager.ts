@@ -1,0 +1,836 @@
+import { randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import {
+  EMPTY_USAGE, clip, deriveStatus, oneLine, slugify, toolCategory,
+  type Approval, type ApprovalDecision, type CompanySettings, type Employee, type EmployeeStatus, type EventBody, type MessageInput, type MessageMode,
+  type Sender, type SessionRecord, type ToolCategory, type Usage,
+} from '@agentverse/shared';
+import type { Config } from '../config.ts';
+import type { Store } from '../db/store.ts';
+import type { Live } from '../events/live.ts';
+import type { Log } from '../lib/log.ts';
+import { KeyedLock } from '../lib/async.ts';
+import { AppError, badRequest, conflict, errorMessage, isAbort, notFound } from '../lib/errors.ts';
+import { JsonFieldStream } from '../lib/json-stream.ts';
+import type { ProviderRegistry } from '../providers/registry.ts';
+import type { AgentInput, AgentProvider, AgentSession, ApprovalAnswer, ApprovalRequest, HistoryStore, OfficeTool, ProviderEvent, SessionContext } from '../providers/types.ts';
+import { addUsage, noUsage } from '../providers/loop/session.ts';
+import { ASIDE_NOTE, REPORT_NOTE, SPOKEN_NOTE, roleUpdate, systemPrompt } from './persona.ts';
+import { summarizeTool, trimInput, trimOutput } from './describe.ts';
+
+export interface TurnResult {
+  outcome: 'success' | 'interrupted' | 'error' | 'limit';
+  text: string;
+  error: string | null;
+  usage: Usage;
+  costUsd: number;
+  durationMs: number;
+}
+
+/** What the rest of the office needs to know about a finished turn. */
+export interface TurnEnd extends TurnResult {
+  employeeId: string;
+  taskId: string | null;
+  mode: MessageMode;
+  startedAt: number;
+}
+
+interface Deliver {
+  text: string;
+  mode: MessageMode;
+  from: Sender;
+  voice?: boolean;
+  taskId?: string | null;
+  interrupt?: boolean;
+}
+
+interface Runtime {
+  employee: Employee;
+  provider: AgentProvider;
+  record: SessionRecord;
+  session: AgentSession;
+  turn: { startedAt: number; mode: MessageMode; taskId: string | null; usage: Usage; cost: number; costKnown: boolean; waiters: ((r: TurnResult) => void)[] } | null;
+  /** Accepted by the runtime, but its turn has not begun yet. */
+  next: { mode: MessageMode; taskId: string | null; waiters: ((r: TurnResult) => void)[] } | null;
+  streaming: boolean;
+  open: Map<string, { name: string; category: ToolCategory; startedAt: number }>;
+  writing: Map<string, { json: JsonFieldStream; path: string | null; shown: boolean }>;
+  approvals: Map<string, { kind: Approval['kind']; settle: (a: ApprovalAnswer) => void }>;
+  paused: boolean;
+  meetingId: string | null;
+  blocked: string | null;
+  lastOutcome: TurnResult['outcome'] | null;
+  lastTurnAt: number | null;
+  detail: string;
+  notes: string[];
+  closing: boolean;
+}
+
+export interface ManagerHooks {
+  tools(employeeId: string): OfficeTool[];
+  onTurnStart(e: { employeeId: string; taskId: string | null }): void;
+  onTurnEnd(e: TurnEnd): void;
+  onFile(e: { employeeId: string; sessionId: string; taskId: string | null; root: string; path: string; op: 'create' | 'edit' | 'delete' }): void;
+  onPlan(taskId: string, steps: Extract<ProviderEvent, { type: 'plan' }>['steps']): void;
+  onApproval(a: Approval, employee: Employee): void;
+  settings(): CompanySettings;
+}
+
+/**
+ * Owns every live agent session. It is the only place that talks to adapters:
+ * it turns their events into stored history, employee status and live screens,
+ * and it carries the CEO's controls to the runtime.
+ */
+export class SessionManager {
+  private readonly live = new Map<string, Runtime>();
+  private readonly locks = new KeyedLock();
+  private readonly pendingNotes = new Map<string, string[]>();
+  hooks!: ManagerHooks;
+  private readonly store: Store;
+  private readonly bus: Live;
+  private readonly registry: ProviderRegistry;
+  private readonly config: Config;
+  private readonly log: Log;
+  constructor(store: Store, bus: Live, registry: ProviderRegistry, config: Config, log: Log) {
+    this.store = store;
+    this.bus = bus;
+    this.registry = registry;
+    this.config = config;
+    this.log = log;
+  }
+
+  /* ---------- questions other parts of the office ask ---------- */
+
+  isLive(id: string): boolean {
+    return this.live.has(id);
+  }
+  isBusy(id: string): boolean {
+    const rt = this.live.get(id);
+    return !!rt && (!!rt.turn || !!rt.next);
+  }
+  isPaused(id: string): boolean {
+    return !!this.live.get(id)?.paused;
+  }
+  meetingOf(id: string): string | null {
+    return this.live.get(id)?.meetingId ?? null;
+  }
+  currentTask(id: string): string | null {
+    const rt = this.live.get(id);
+    return rt?.turn?.taskId ?? rt?.next?.taskId ?? null;
+  }
+  /** Live employees as they are now, which can be newer than the database. */
+  liveEmployees(): Employee[] {
+    return [...this.live.values()].map((r) => r.employee);
+  }
+  liveSessions(): SessionRecord[] {
+    return [...this.live.values()].map((r) => r.record);
+  }
+  isObserved(id: string): boolean {
+    return this.live.get(id)?.record.origin === 'observed';
+  }
+
+  /* ---------- opening and closing sessions ---------- */
+
+  async workspaceFor(e: Employee, projectId: string | null = e.projectId): Promise<string> {
+    const project = projectId ? await this.store.projects.get(projectId) : null;
+    const dir = project?.workspacePath || path.join(this.config.dataDir, 'workspaces', `${slugify(e.name)}-${e.id.slice(0, 4)}`);
+    await fs.mkdir(dir, { recursive: true }).catch((err) => {
+      throw new AppError(409, `The folder ${dir} cannot be used: ${errorMessage(err)}`);
+    });
+    return dir;
+  }
+
+  private async employee(id: string): Promise<Employee> {
+    const [e] = await this.store.employees.where('WHERE id = $1 AND archived_at IS NULL', [id]);
+    if (!e) throw notFound('That employee');
+    return e;
+  }
+
+  private history(sessionId: string): HistoryStore {
+    const { db } = this.store;
+    const insert = (items: unknown[], from: number) =>
+      db.query(
+        `INSERT INTO session_items (session_id, idx, item) SELECT $1::uuid, $2::int + ord - 1, item FROM jsonb_array_elements($3::jsonb) WITH ORDINALITY AS t(item, ord)`,
+        [sessionId, from, JSON.stringify(items)],
+      );
+    let next = 0;
+    return {
+      load: async () => {
+        const rows = await db.query<{ item: unknown }>('SELECT item FROM session_items WHERE session_id = $1 ORDER BY idx', [sessionId]);
+        next = rows.length;
+        return rows.map((r) => r.item);
+      },
+      append: async (items) => {
+        const from = next;
+        next += items.length;
+        await insert(items, from);
+      },
+      replace: async (items) => {
+        await db.tx(async (t) => {
+          await t.query('DELETE FROM session_items WHERE session_id = $1', [sessionId]);
+          await t.query(`INSERT INTO session_items (session_id, idx, item) SELECT $1::uuid, ord - 1, item FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS t(item, ord)`, [sessionId, JSON.stringify(items)]);
+        });
+        next = items.length;
+      },
+    };
+  }
+
+  private async context(e: Employee, record: SessionRecord): Promise<{ ctx: SessionContext; bind: (rt: Runtime) => void }> {
+    const [dept, project] = await Promise.all([e.departmentId ? this.store.departments.get(e.departmentId) : null, e.projectId ? this.store.projects.get(e.projectId) : null]);
+    let rt: Runtime | null = null;
+    const early: ProviderEvent[] = [];
+    const ctx: SessionContext = {
+      sessionId: record.id,
+      employeeName: e.name,
+      title: e.title,
+      cwd: record.cwd,
+      model: record.model,
+      autonomy: e.autonomy,
+      systemPrompt: systemPrompt(e, this.hooks.settings(), dept, project),
+      tools: this.hooks.tools(e.id),
+      resumeId: record.providerSessionId,
+      history: this.history(record.id),
+      // An adapter may report things while it is still opening.
+      emit: (ev) => (rt ? this.onEvent(rt, ev) : void early.push(ev)),
+      approve: (req, signal) => (rt ? this.requestApproval(rt, req, signal) : Promise.resolve({ decision: 'denied', note: 'The session is not ready.' })),
+      log: this.log.child({ employee: e.name, session: record.id.slice(0, 8) }),
+    };
+    return {
+      ctx,
+      bind: (r) => {
+        rt = r;
+        for (const ev of early.splice(0)) this.onEvent(r, ev);
+      },
+    };
+  }
+
+  private async start(e: Employee, record: SessionRecord): Promise<Runtime> {
+    const provider = this.registry.get(record.provider);
+    const { ctx, bind } = await this.context(e, record);
+    let session: AgentSession;
+    try {
+      if (record.origin === 'observed') {
+        if (!provider.observe || !record.providerSessionId) throw badRequest(`${provider.label} cannot watch sessions.`);
+        session = await provider.observe({ ...ctx, resumeId: record.providerSessionId });
+      } else session = await provider.open(ctx);
+    } catch (err) {
+      const message = errorMessage(err);
+      const failed = await this.store.sessions.update(record.id, { state: 'failed', error: message });
+      if (failed) this.bus.upsert('sessions', failed);
+      const hint = err instanceof AppError ? err.hint : undefined;
+      void this.bus.record({ type: 'session.failed', message, ...(hint ? { hint } : {}) }, this.ctxOf(e, record, null));
+      await this.saveStatus(e, 'error', message, null, null);
+      throw err;
+    }
+    const rt: Runtime = {
+      employee: e, provider, record, session, turn: null, next: null, streaming: false, open: new Map(), writing: new Map(), approvals: new Map(),
+      paused: false, meetingId: null, blocked: null, lastOutcome: null, lastTurnAt: null, detail: '', notes: this.pendingNotes.get(e.id) ?? [], closing: false,
+    };
+    this.pendingNotes.delete(e.id);
+    this.live.set(e.id, rt);
+    const saved = await this.store.sessions.update(record.id, { state: 'ready', error: null, endedAt: null });
+    if (saved) rt.record = saved;
+    this.bus.upsert('sessions', rt.record);
+    const emp = await this.store.employees.update(e.id, { sessionId: record.id });
+    if (emp) rt.employee = emp;
+    void this.bus.record({ type: 'session.started', provider: provider.id, model: record.model, providerSessionId: record.providerSessionId, origin: record.origin, cwd: record.cwd }, this.ctxOf(e, record, null));
+    rt.detail = record.origin === 'observed' ? 'Watching for activity' : 'Ready for work';
+    bind(rt);
+    await this.refresh(rt);
+    return rt;
+  }
+
+  private newRecord(e: Employee, over: Partial<SessionRecord> & { cwd: string }): Promise<SessionRecord> {
+    return this.store.sessions.insert({ employeeId: e.id, provider: e.provider, model: e.model, providerSessionId: null, origin: 'launched', state: 'starting', title: '', usage: EMPTY_USAGE, costUsd: 0, ...over });
+  }
+
+  /** Starts a fresh session. The old one stays stored and can be connected again. */
+  launch(employeeId: string, cwd?: string): Promise<SessionRecord> {
+    return this.locks.run(employeeId, async () => {
+      const e = await this.employee(employeeId);
+      await this.stop(employeeId, 'disconnected', 'A new session was started');
+      const dir = cwd ?? (await this.workspaceFor(e));
+      return (await this.start(e, await this.newRecord(e, { cwd: dir }))).record;
+    });
+  }
+
+  /** Connects a session that already exists in the runtime, to control it or only to watch it. */
+  attach(employeeId: string, providerSessionId: string, mode: 'attach' | 'observe'): Promise<SessionRecord> {
+    return this.locks.run(employeeId, async () => {
+      const e = await this.employee(employeeId);
+      const provider = this.registry.get(e.provider);
+      if (!provider.capabilities.attachExisting || !provider.existingSessions) throw badRequest(`${provider.label} has no sessions that can be connected.`, 'Only runtimes that keep their own sessions, such as Claude Code, can do this.');
+      const taken = [...this.live.values()].find((r) => r.record.providerSessionId === providerSessionId && r.employee.id !== employeeId);
+      if (taken) throw conflict(`${taken.employee.name} already holds this session.`, `Disconnect it from ${taken.employee.name} first.`);
+      const found = (await provider.existingSessions(500)).find((s) => s.id === providerSessionId);
+      if (!found) throw new AppError(404, 'That session was not found on this computer.');
+      const cwd = found.cwd ?? (await this.workspaceFor(e));
+      if (!(await fs.stat(cwd).catch(() => null))) throw conflict(`The session worked in ${cwd}, but that folder no longer exists.`);
+      await this.stop(employeeId, 'disconnected', 'Another session was connected');
+      const [known] = await this.store.sessions.where('WHERE employee_id = $1 AND provider_session_id = $2 ORDER BY created_at DESC LIMIT 1', [employeeId, providerSessionId]);
+      const origin = mode === 'observe' ? 'observed' : 'attached';
+      const record = known
+        ? (await this.store.sessions.update(known.id, { origin, state: 'starting', endedAt: null }))!
+        : await this.newRecord(e, { cwd, providerSessionId, origin, title: found.title });
+      const rt = await this.start(e, record);
+      if (!known && provider.readHistory) await this.importHistory(rt, providerSessionId);
+      return rt.record;
+    });
+  }
+
+  private async importHistory(rt: Runtime, id: string): Promise<void> {
+    const items = await rt.provider.readHistory!(id, 60);
+    for (const m of items) {
+      const body: EventBody = m.role === 'user' ? { type: 'message.sent', text: clip(m.text, 20_000), from: { kind: 'ceo', name: 'You' }, mode: 'instruction', delivery: 'now' } : { type: 'message.reply', messageId: randomUUID(), text: clip(m.text, 20_000) };
+      void this.bus.record(body, this.ctxOf(rt.employee, rt.record, null));
+    }
+    await this.bus.record({ type: 'session.history', imported: items.length }, this.ctxOf(rt.employee, rt.record, null));
+  }
+
+  /** Opens the employee's stored session again, or a new one when there is none. */
+  reconnect(employeeId: string): Promise<SessionRecord> {
+    return this.locks.run(employeeId, async () => (await this.ensure(employeeId)).record);
+  }
+
+  private async ensure(employeeId: string, cwd?: string): Promise<Runtime> {
+    const now = this.live.get(employeeId);
+    if (now && (!cwd || now.record.cwd === cwd)) return now;
+    const e = await this.employee(employeeId);
+    if (now) await this.stop(employeeId, 'disconnected', 'Switched to another project folder');
+    const canResume = this.registry.get(e.provider).capabilities.resumeSessions;
+    const [last] = await this.store.sessions.where(
+      `WHERE employee_id = $1 AND provider = $2 AND state <> 'ended' AND ($3::text IS NULL OR cwd = $3) ORDER BY last_active_at DESC LIMIT 1`,
+      [employeeId, e.provider, cwd ?? null],
+    );
+    if (last && canResume && (last.providerSessionId || last.id === e.sessionId)) return this.start(e, { ...last, model: e.model });
+    return this.start(e, await this.newRecord(e, { cwd: cwd ?? (await this.workspaceFor(e)) }));
+  }
+
+  private async stop(employeeId: string, state: 'disconnected' | 'ended', reason: string): Promise<void> {
+    const rt = this.live.get(employeeId);
+    if (!rt) return;
+    rt.closing = true;
+    for (const a of [...rt.approvals.values()]) a.settle({ decision: 'expired' });
+    await rt.session.close().catch((err) => this.log.warn({ err: errorMessage(err) }, 'closing a session failed'));
+    if (rt.turn) this.endTurn(rt, { outcome: 'interrupted', text: '', error: null });
+    this.dropNext(rt, reason);
+    this.live.delete(employeeId);
+    const saved = await this.store.sessions.update(rt.record.id, { state, ...(state === 'ended' ? { endedAt: new Date().toISOString() } : {}) });
+    if (saved) this.bus.upsert('sessions', saved);
+    void this.bus.record({ type: state === 'ended' ? 'session.ended' : 'session.disconnected', reason }, this.ctxOf(rt.employee, rt.record, null));
+    if (state === 'ended') await this.store.employees.update(employeeId, { sessionId: null });
+    await this.saveStatus(rt.employee, 'offline', reason, null, null);
+  }
+
+  /** Closes the connection. The session itself stays and can be reconnected. */
+  disconnect(employeeId: string): Promise<void> {
+    return this.locks.run(employeeId, async () => {
+      if (!this.live.has(employeeId)) throw conflict('There is no connected session.');
+      await this.stop(employeeId, 'disconnected', 'Disconnected by you');
+    });
+  }
+  /** Ends the session for good, as far as this employee is concerned. */
+  terminate(employeeId: string): Promise<void> {
+    return this.locks.run(employeeId, async () => {
+      const e = await this.employee(employeeId);
+      if (this.live.has(employeeId)) await this.stop(employeeId, 'ended', 'Ended by you');
+      else if (e.sessionId) {
+        const s = await this.store.sessions.update(e.sessionId, { state: 'ended', endedAt: new Date().toISOString() });
+        if (s) this.bus.upsert('sessions', s);
+        const saved = await this.store.employees.update(employeeId, { sessionId: null });
+        if (saved) this.bus.upsert('employees', saved);
+      } else throw conflict('There is no session to end.');
+    });
+  }
+
+  async shutdown(): Promise<void> {
+    await Promise.all([...this.live.keys()].map((id) => this.stop(id, 'disconnected', 'The server was stopped')));
+  }
+
+  /** After a crash or restart nothing is live, whatever the database says. */
+  async recover(): Promise<string[]> {
+    const { db } = this.store;
+    await db.query(`UPDATE agent_sessions SET state = 'disconnected' WHERE state IN ('starting','ready','running','paused')`);
+    await db.query(`UPDATE approvals SET status = 'expired', decided_at = now() WHERE status = 'pending'`);
+    await db.query(`UPDATE employees SET status = 'offline', status_detail = CASE WHEN session_id IS NULL THEN 'No session yet' ELSE 'Disconnected when the server restarted' END, status_since = now(), current_tool = NULL WHERE archived_at IS NULL AND status <> 'offline'`);
+    return (await db.query<{ id: string }>(`SELECT id FROM tasks WHERE status = 'running'`)).map((r) => r.id);
+  }
+
+  /* ---------- talking to agents ---------- */
+
+  /** Sends text to an agent. Resolves as soon as the runtime accepted it. */
+  deliver(employeeId: string, d: Deliver, cwd?: string): Promise<{ delivery: 'now' | 'queued'; result: Promise<TurnResult> }> {
+    return this.locks.run(employeeId, async () => {
+      const rt = await this.ensure(employeeId, cwd);
+      if (d.interrupt && rt.turn) await this.interruptNow(rt);
+      const joins = !!rt.turn || !!rt.next;
+      const extra = rt.notes.splice(0);
+      const text = [...extra, d.voice ? SPOKEN_NOTE : '', d.text].filter(Boolean).join('\n\n');
+      const input: AgentInput = { id: randomUUID(), text, mode: d.mode };
+      rt.blocked = null;
+      let settle!: (r: TurnResult) => void;
+      const result = new Promise<TurnResult>((resolve) => (settle = resolve));
+      const taskId = joins ? (rt.turn ?? rt.next)!.taskId : (d.taskId ?? null);
+      // The turn may start during send() or later, for example after a pause. Either way it picks this up.
+      if (joins) (rt.turn ?? rt.next)!.waiters.push(settle);
+      else rt.next = { mode: d.mode, taskId, waiters: [settle] };
+      // Written before sending, so the instruction always precedes what it causes.
+      void this.bus.record({ type: 'message.sent', text: d.text, from: d.from, mode: d.mode, ...(d.voice ? { voice: true } : {}), delivery: joins ? 'queued' : 'now' }, this.ctxOf(rt.employee, rt.record, taskId));
+      try {
+        await rt.session.send(input);
+      } catch (err) {
+        if (!joins) rt.next = null;
+        rt.notes.unshift(...extra);
+        void this.bus.record({ type: 'notice', level: 'error', text: `The message was not delivered: ${errorMessage(err)}` }, this.ctxOf(rt.employee, rt.record, taskId));
+        throw err;
+      }
+      return { delivery: joins ? 'queued' : 'now', result };
+    });
+  }
+
+  /** What the CEO types or says to one employee. */
+  async message(employeeId: string, m: Required<Pick<MessageInput, 'text'>> & { mode: 'instruction' | 'question' | 'feedback' | 'report'; interrupt: boolean; voice: boolean }, from: Sender, taskId: string | null): Promise<{ delivery: 'now' | 'queued' | 'aside'; reply?: string }> {
+    const rt = this.live.get(employeeId);
+    const passing = (m.mode === 'question' || m.mode === 'report') && !!rt && (!!rt.turn || rt.record.origin === 'observed') && !m.interrupt && !!rt.session.aside;
+    if (passing) return { delivery: 'aside', reply: await this.ask(employeeId, m.mode === 'report' ? REPORT_NOTE : m.text, from, { voice: m.voice, mode: m.mode }) };
+    const text = m.mode === 'report' ? `${REPORT_NOTE}${m.text && m.text !== REPORT_NOTE ? `\n${m.text}` : ''}` : m.text;
+    const { delivery } = await this.deliver(employeeId, { text, mode: m.mode, from, voice: m.voice, interrupt: m.interrupt, taskId });
+    return { delivery };
+  }
+
+  /** Asks a question that is answered from the session's context, while its work goes on. */
+  async ask(employeeId: string, question: string, from: Sender, opts: { voice?: boolean; mode?: MessageMode; signal?: AbortSignal } = {}): Promise<string> {
+    const rt = this.live.get(employeeId) ?? (await this.locks.run(employeeId, () => this.ensure(employeeId)));
+    // A session that has never had a turn has no context to answer from, so it gets a normal message.
+    const usable = !!rt.session.aside && (rt.record.origin === 'observed' || rt.lastOutcome !== null || !!rt.turn || rt.record.usage.outputTokens > 0 || rt.record.origin === 'attached');
+    if (!usable) {
+      const { result } = await this.deliver(employeeId, { text: question, mode: opts.mode ?? 'question', from, ...(opts.voice ? { voice: true } : {}) });
+      const r = await result;
+      if (r.outcome !== 'success') throw new AppError(502, `${rt.employee.name} could not answer: ${r.error ?? r.outcome}`);
+      return r.text;
+    }
+    const ctx = this.ctxOf(rt.employee, rt.record, rt.turn?.taskId ?? null);
+    const id = `aside-${randomUUID()}`;
+    void this.bus.record({ type: 'message.sent', text: question, from, mode: opts.mode ?? 'question', ...(opts.voice ? { voice: true } : {}), delivery: 'aside' }, ctx);
+    const signal = opts.signal ?? AbortSignal.timeout(180_000);
+    try {
+      const r = await rt.session.aside!(`${ASIDE_NOTE}\n${opts.voice ? `${SPOKEN_NOTE}\n` : ''}\n${question}`, (text) => this.bus.delta({ kind: 'text', employeeId, id, text }), signal);
+      await this.addUsage(rt, r.usage, r.model, r.costUsd, ctx.taskId ?? null);
+      await this.bus.record({ type: 'message.reply', messageId: id, text: r.text, aside: true }, ctx);
+      return r.text;
+    } catch (err) {
+      const text = isAbort(err) || signal.aborted ? 'The question was not answered in time.' : errorMessage(err);
+      void this.bus.record({ type: 'notice', level: 'error', text: `The question was not answered: ${text}` }, ctx);
+      throw new AppError(502, `${rt.employee.name} could not answer: ${text}`);
+    } finally {
+      this.bus.delta({ kind: 'end', employeeId, id });
+    }
+  }
+
+  /** Something the agent should know, added to the next message it gets. */
+  note(employeeId: string, text: string): void {
+    const rt = this.live.get(employeeId);
+    if (rt) rt.notes.push(text);
+    else this.pendingNotes.set(employeeId, [...(this.pendingNotes.get(employeeId) ?? []), text]);
+  }
+
+  /* ---------- controls ---------- */
+
+  private must(employeeId: string): Runtime {
+    const rt = this.live.get(employeeId);
+    if (!rt) throw conflict('This employee has no connected session.', 'Connect or start a session first.');
+    return rt;
+  }
+
+  /** Tells anyone waiting for a turn that it will not happen. */
+  private dropNext(rt: Runtime, why: string): void {
+    const waiters = rt.next?.waiters ?? [];
+    rt.next = null;
+    for (const w of waiters) w({ outcome: 'interrupted', text: '', error: why, usage: noUsage(), costUsd: 0, durationMs: 0 });
+  }
+
+  private async interruptNow(rt: Runtime): Promise<void> {
+    const taskId = rt.turn?.taskId ?? null;
+    for (const a of [...rt.approvals.values()]) a.settle({ decision: 'expired', note: 'Interrupted' });
+    await rt.session.interrupt();
+    rt.paused = false;
+    void this.bus.record({ type: 'control', action: 'interrupt' }, this.ctxOf(rt.employee, rt.record, taskId));
+    if (rt.turn) this.endTurn(rt, { outcome: 'interrupted', text: '', error: null });
+    this.dropNext(rt, 'Interrupted');
+  }
+
+  async interrupt(employeeId: string): Promise<void> {
+    const rt = this.must(employeeId);
+    if (!rt.turn) throw conflict(`${rt.employee.name} is not doing anything right now.`);
+    await this.interruptNow(rt);
+    await this.refresh(rt);
+  }
+
+  async pause(employeeId: string): Promise<{ effective: boolean }> {
+    const rt = this.must(employeeId);
+    if (!rt.session.pause || !rt.provider.capabilities.pause) throw badRequest(`${rt.provider.label} cannot be paused.`, 'Interrupt it instead.');
+    if (rt.record.origin === 'observed') throw conflict('This session is only being watched.', 'Take it over to control it.');
+    if (rt.paused) throw conflict(`${rt.employee.name} is already paused.`);
+    rt.paused = true;
+    rt.detail = rt.turn ? 'Pausing after the current step' : 'Paused';
+    void this.bus.record({ type: 'control', action: 'pause' }, this.ctxOf(rt.employee, rt.record, rt.turn?.taskId ?? null));
+    await rt.session.pause();
+    await this.refresh(rt);
+    return { effective: !rt.turn };
+  }
+
+  async resume(employeeId: string): Promise<void> {
+    const rt = this.must(employeeId);
+    if (!rt.paused) throw conflict(`${rt.employee.name} is not paused.`);
+    rt.paused = false;
+    rt.detail = rt.turn ? 'Continuing' : 'Ready for work';
+    await rt.session.resume?.();
+    void this.bus.record({ type: 'control', action: 'resume' }, this.ctxOf(rt.employee, rt.record, rt.turn?.taskId ?? null));
+    await this.refresh(rt);
+  }
+
+  setMeeting(employeeId: string, meetingId: string | null): void {
+    const rt = this.live.get(employeeId);
+    if (!rt) return;
+    rt.meetingId = meetingId;
+    if (!rt.turn) rt.detail = meetingId ? 'In a meeting' : 'Ready for work';
+    void this.refresh(rt);
+  }
+
+  /** The agent says it cannot go on. Shown until it gets a new message. */
+  setBlocked(employeeId: string, reason: string): void {
+    const rt = this.live.get(employeeId);
+    if (!rt) return;
+    rt.blocked = reason;
+    void this.refresh(rt);
+  }
+
+  /** Applies a changed profile to a running session. */
+  async profileChanged(e: Employee, before: Employee): Promise<void> {
+    const rt = this.live.get(e.id);
+    if (!rt) {
+      this.bus.upsert('employees', e);
+      return;
+    }
+    const ctx = this.ctxOf(e, rt.record, rt.turn?.taskId ?? null);
+    if (e.model !== before.model) {
+      if (!rt.session.setModel) throw badRequest(`${rt.provider.label} cannot change the model of a running session.`);
+      await rt.session.setModel(e.model);
+      const s = await this.store.sessions.update(rt.record.id, { model: e.model });
+      if (s) {
+        rt.record = s;
+        this.bus.upsert('sessions', s);
+      }
+      void this.bus.record({ type: 'control', action: 'model', detail: e.model ?? 'default' }, ctx);
+    }
+    if (e.autonomy !== before.autonomy) {
+      await rt.session.setAutonomy?.(e.autonomy);
+      void this.bus.record({ type: 'control', action: 'autonomy', detail: e.autonomy, autonomy: e.autonomy }, ctx);
+    }
+    const changed = (['name', 'title', 'personality', 'responsibilities'] as const).filter((k) => e[k] !== before[k]);
+    if (changed.length) rt.notes.push(roleUpdate(e, changed));
+    rt.employee = { ...e, status: rt.employee.status, statusDetail: rt.employee.statusDetail, statusSince: rt.employee.statusSince, stats: rt.employee.stats, currentTool: rt.employee.currentTool, currentTaskId: rt.employee.currentTaskId, sessionId: rt.employee.sessionId };
+    this.bus.upsert('employees', rt.employee);
+  }
+
+  /* ---------- approvals ---------- */
+
+  private async requestApproval(rt: Runtime, req: ApprovalRequest, signal?: AbortSignal): Promise<ApprovalAnswer> {
+    if (signal?.aborted) return { decision: 'expired' };
+    const taskId = rt.turn?.taskId ?? null;
+    const a = await this.store.approvals.insert({ employeeId: rt.employee.id, sessionId: rt.record.id, taskId, kind: req.kind, toolName: req.toolName, title: clip(req.title, 300), detail: req.detail, canAlwaysAllow: req.canAlwaysAllow, status: 'pending' });
+    const answer = await new Promise<ApprovalAnswer>((resolve) => {
+      const settle = (x: ApprovalAnswer) => {
+        if (!rt.approvals.delete(a.id)) return;
+        resolve(x);
+      };
+      rt.approvals.set(a.id, { kind: req.kind, settle });
+      signal?.addEventListener('abort', () => settle({ decision: 'expired' }), { once: true });
+      this.bus.upsert('approvals', a);
+      void this.bus.record({ type: 'approval.requested', approvalId: a.id, title: a.title }, this.ctxOf(rt.employee, rt.record, taskId));
+      this.hooks.onApproval(a, rt.employee);
+      void this.refresh(rt);
+    });
+    const saved = await this.store.approvals.update(a.id, { status: answer.decision, note: answer.note ?? (answer.answers ? Object.values(answer.answers).join('; ') : null), decidedAt: new Date().toISOString() });
+    if (saved) this.bus.upsert('approvals', saved);
+    void this.bus.record({ type: 'approval.decided', approvalId: a.id, title: a.title, decision: answer.decision, ...(saved?.note ? { note: saved.note } : {}) }, this.ctxOf(rt.employee, rt.record, taskId));
+    void this.refresh(rt);
+    return answer;
+  }
+
+  /** For office tools that need the CEO, such as a handoff. */
+  approveFor(employeeId: string, req: ApprovalRequest, signal?: AbortSignal): Promise<ApprovalAnswer> {
+    return this.requestApproval(this.must(employeeId), req, signal);
+  }
+
+  async decide(approvalId: string, d: ApprovalDecision): Promise<Approval> {
+    const a = await this.store.approvals.get(approvalId);
+    if (!a) throw notFound('That request');
+    const open = this.live.get(a.employeeId)?.approvals.get(approvalId);
+    if (!open || a.status !== 'pending') throw conflict('This request is already closed.', 'The agent was answered, interrupted or disconnected in the meantime.');
+    if (a.kind === 'question') {
+      if (d.decision === 'approve') throw badRequest('This is a question. Send an answer.');
+      const answers = d.answers ?? (d.note ? Object.fromEntries((a.detail.questions ?? [{ question: a.title }]).map((q) => [q.question, d.note!])) : undefined);
+      if (d.decision === 'answer' && !answers) throw badRequest('Write an answer first.');
+      open.settle(d.decision === 'answer' ? { decision: 'answered', ...(answers ? { answers } : {}) } : { decision: 'denied', ...(d.note ? { note: d.note } : {}) });
+    } else {
+      if (d.decision === 'answer') throw badRequest('Approve or deny this request.');
+      if (d.always && !a.canAlwaysAllow) throw badRequest('This kind of request has to be approved each time.');
+      open.settle({ decision: d.decision === 'approve' ? 'approved' : 'denied', ...(d.note ? { note: d.note } : {}), ...(d.always ? { always: true } : {}) });
+    }
+    return { ...a, status: d.decision === 'approve' ? 'approved' : d.decision === 'deny' ? 'denied' : 'answered', note: d.note ?? null };
+  }
+
+  /* ---------- what adapters report ---------- */
+
+  private ctxOf(e: Employee, record: SessionRecord, taskId: string | null) {
+    return { employeeId: e.id, sessionId: record.id, taskId, demo: this.registry.get(record.provider).demo };
+  }
+
+  private onEvent(rt: Runtime, e: ProviderEvent): void {
+    const id = rt.employee.id;
+    const ctx = this.ctxOf(rt.employee, rt.record, rt.turn?.taskId ?? null);
+    const record = (b: EventBody) => void this.bus.record(b, ctx).catch(() => undefined);
+    switch (e.type) {
+      case 'ready':
+        if (rt.record.providerSessionId !== e.providerSessionId) {
+          rt.record = { ...rt.record, providerSessionId: e.providerSessionId };
+          void this.store.sessions.update(rt.record.id, { providerSessionId: e.providerSessionId }).then((s) => s && this.bus.upsert('sessions', { ...s, state: rt.record.state }));
+        }
+        return;
+      case 'turn-start':
+        if (rt.turn) return;
+        rt.turn = { startedAt: Date.now(), mode: rt.next?.mode ?? 'instruction', taskId: rt.next?.taskId ?? null, usage: noUsage(), cost: 0, costKnown: true, waiters: rt.next?.waiters ?? [] };
+        rt.next = null;
+        rt.detail = 'Thinking';
+        void this.bus.record({ type: 'turn.started', mode: rt.turn.mode }, { ...ctx, taskId: rt.turn.taskId });
+        this.hooks.onTurnStart({ employeeId: id, taskId: rt.turn.taskId });
+        break;
+      case 'text-delta':
+        rt.streaming = true;
+        this.bus.delta({ kind: 'text', employeeId: id, id: e.id, text: e.text });
+        if (rt.employee.status === 'generating') return;
+        rt.detail = 'Writing a reply';
+        break;
+      case 'text':
+        rt.streaming = false;
+        this.bus.delta({ kind: 'end', employeeId: id, id: e.id });
+        record({ type: 'message.reply', messageId: e.id, text: trimOutput(e.text, 60_000), ...(e.subagent ? { subagent: e.subagent } : {}) });
+        rt.detail = oneLine(e.text, 200);
+        break;
+      case 'reasoning-delta':
+        rt.streaming = false;
+        this.bus.delta({ kind: 'reasoning', employeeId: id, id: e.id, text: e.text });
+        if (rt.employee.status === 'thinking') return;
+        break;
+      case 'reasoning':
+        this.bus.delta({ kind: 'end', employeeId: id, id: e.id });
+        record({ type: 'reasoning.summary', text: trimOutput(e.text, 12_000) });
+        return;
+      case 'tool-input-delta':
+        this.writing(rt, e.callId, e.name, e.json);
+        return;
+      case 'tool-start': {
+        rt.streaming = false;
+        if (rt.writing.delete(e.callId)) this.bus.delta({ kind: 'end', employeeId: id, id: e.callId });
+        const category = toolCategory(e.name, e.input);
+        const summary = summarizeTool(e.name, e.input, rt.record.cwd);
+        rt.open.set(e.callId, { name: e.name, category, startedAt: Date.now() });
+        rt.detail = summary;
+        rt.employee.stats.toolCalls++;
+        record({ type: 'tool.started', callId: e.callId, name: e.name, category, summary, input: trimInput(e.input), ...(e.subagent ? { subagent: e.subagent } : {}) });
+        break;
+      }
+      case 'tool-output-delta':
+        this.bus.delta({ kind: 'output', employeeId: id, id: e.callId, text: e.text });
+        return;
+      case 'tool-end': {
+        const t = rt.open.get(e.callId);
+        rt.open.delete(e.callId);
+        this.bus.delta({ kind: 'end', employeeId: id, id: e.callId });
+        record({ type: 'tool.ended', callId: e.callId, name: t?.name ?? 'tool', category: t?.category ?? 'other', ok: e.ok, output: trimOutput(e.output), ...(e.exitCode !== undefined ? { exitCode: e.exitCode } : {}), durationMs: t ? Date.now() - t.startedAt : 0 });
+        if (!e.ok && t) rt.detail = `${t.name.replace(/^mcp__office__/, '')} did not succeed`;
+        break;
+      }
+      case 'file':
+        rt.employee.stats.filesChanged++;
+        record({ type: 'file.changed', path: e.path, op: e.op, diff: trimOutput(e.diff, 80_000), added: e.added, removed: e.removed });
+        this.hooks.onFile({ employeeId: id, sessionId: rt.record.id, taskId: ctx.taskId, root: rt.record.cwd, path: e.path, op: e.op });
+        return;
+      case 'plan':
+        record({ type: 'plan.updated', steps: e.steps });
+        if (rt.turn?.taskId) this.hooks.onPlan(rt.turn.taskId, e.steps);
+        return;
+      case 'usage':
+        if (rt.turn) {
+          rt.turn.usage = addUsage(rt.turn.usage, e.usage);
+          rt.turn.cost += e.costUsd ?? 0;
+          if (e.costUsd === null) rt.turn.costKnown = false;
+        }
+        void this.addUsage(rt, e.usage, e.model, e.costUsd, ctx.taskId);
+        return;
+      case 'pause-effective':
+        if (!rt.paused) return;
+        rt.detail = 'Paused';
+        record({ type: 'control', action: 'pause.effective' });
+        break;
+      case 'autonomy':
+        void this.store.employees.update(id, { autonomy: e.autonomy });
+        rt.employee = { ...rt.employee, autonomy: e.autonomy };
+        record({ type: 'control', action: 'autonomy', detail: e.autonomy, autonomy: e.autonomy });
+        this.bus.upsert('employees', rt.employee);
+        return;
+      case 'notice':
+        record({ type: 'notice', level: e.level, text: e.text });
+        return;
+      case 'turn-end':
+        this.endTurn(rt, { outcome: e.outcome, text: e.text, error: e.error ?? null });
+        return;
+      case 'closed':
+        void this.lost(rt, e.error ?? 'The agent runtime stopped.', e.hint);
+        return;
+    }
+    void this.refresh(rt);
+  }
+
+  /** Shows code and commands while the model is still typing them. */
+  private writing(rt: Runtime, callId: string, name: string, json: string): void {
+    const employeeId = rt.employee.id;
+    let w = rt.writing.get(callId);
+    if (!w) {
+      const state = { path: null as string | null, shown: false } as { json: JsonFieldStream; path: string | null; shown: boolean };
+      state.json = new JsonFieldStream((field, text) => {
+        if (field === 'file_path' || field === 'path' || field === 'notebook_path') state.path = (state.path ?? '') + text;
+        else if (['content', 'new_string', 'new_text', 'new_source'].includes(field)) {
+          this.bus.delta({ kind: 'code', employeeId, id: callId, path: state.path, text });
+          if (!state.shown) {
+            state.shown = true;
+            rt.detail = summarizeTool(name, { file_path: state.path ?? '' }, rt.record.cwd);
+            void this.refresh(rt);
+          }
+        } else if (field === 'command') this.bus.delta({ kind: 'command', employeeId, id: callId, text });
+      });
+      w = state;
+      rt.writing.set(callId, w);
+    }
+    if (json) w.json.push(json);
+  }
+
+  private endTurn(rt: Runtime, r: { outcome: TurnResult['outcome']; text: string; error: string | null }): void {
+    const t = rt.turn;
+    if (!t) return;
+    rt.turn = null;
+    rt.streaming = false;
+    rt.open.clear();
+    rt.writing.clear();
+    rt.lastOutcome = r.outcome;
+    rt.lastTurnAt = Date.now();
+    const durationMs = Date.now() - t.startedAt;
+    rt.detail = r.outcome === 'success' ? oneLine(r.text, 200) || 'Done' : r.outcome === 'interrupted' ? 'Interrupted, waiting for you' : (r.error ?? 'Stopped');
+    const s = rt.employee.stats;
+    s.turns++;
+    s.busyMs += durationMs;
+    void this.bus.record({ type: 'turn.ended', outcome: r.outcome, ...(r.error ? { error: r.error } : {}), usage: t.usage, costUsd: t.costKnown ? t.cost : null, durationMs }, this.ctxOf(rt.employee, rt.record, t.taskId));
+    void this.store.sessions.update(rt.record.id, { lastActiveAt: new Date().toISOString() });
+    const result: TurnResult = { ...r, usage: t.usage, costUsd: t.cost, durationMs };
+    for (const w of t.waiters) w(result);
+    this.hooks.onTurnEnd({ ...result, employeeId: rt.employee.id, taskId: t.taskId, mode: t.mode, startedAt: t.startedAt });
+    void this.refresh(rt);
+  }
+
+  private async lost(rt: Runtime, message: string, hint?: string): Promise<void> {
+    if (rt.closing || this.live.get(rt.employee.id) !== rt) return;
+    this.live.delete(rt.employee.id);
+    for (const a of [...rt.approvals.values()]) a.settle({ decision: 'expired' });
+    if (rt.turn) this.endTurn(rt, { outcome: 'error', text: '', error: message });
+    this.dropNext(rt, message);
+    const saved = await this.store.sessions.update(rt.record.id, { state: 'disconnected', error: message });
+    if (saved) this.bus.upsert('sessions', saved);
+    void this.bus.record({ type: 'session.failed', message, ...(hint ? { hint } : {}) }, this.ctxOf(rt.employee, rt.record, null));
+    await this.saveStatus(rt.employee, 'error', hint ? `${message} ${hint}` : message, null, null);
+  }
+
+  private async addUsage(rt: Runtime, u: Usage, model: string | null, costUsd: number | null, taskId: string | null): Promise<void> {
+    const s = rt.employee.stats;
+    s.inputTokens += u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens;
+    s.outputTokens += u.outputTokens;
+    s.costUsd += costUsd ?? 0;
+    if (costUsd === null) s.costIncomplete = true;
+    rt.record = { ...rt.record, usage: addUsage(rt.record.usage, u), costUsd: rt.record.costUsd + (costUsd ?? 0) };
+    await Promise.all([
+      this.store.db.query(
+        `INSERT INTO usage_log (employee_id, session_id, task_id, provider, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [rt.employee.id, rt.record.id, taskId, rt.record.provider, model, u.inputTokens, u.outputTokens, u.cacheReadTokens, u.cacheWriteTokens, costUsd],
+      ),
+      this.store.sessions.update(rt.record.id, { usage: rt.record.usage, costUsd: rt.record.costUsd }).then((r) => r && this.bus.upsert('sessions', { ...r, state: rt.record.state })),
+    ]).catch((err) => this.log.error({ err: errorMessage(err) }, 'could not store usage'));
+  }
+
+  /* ---------- status ---------- */
+
+  private async refresh(rt: Runtime): Promise<void> {
+    if (this.live.get(rt.employee.id) !== rt) return;
+    const kinds = [...rt.approvals.values()].map((a) => a.kind);
+    const status = deriveStatus({
+      hasSession: true,
+      turnActive: !!rt.turn,
+      streamingText: rt.streaming,
+      openTools: [...rt.open.values()].map((o) => o.category),
+      pendingApproval: kinds.some((k) => k !== 'question'),
+      pendingQuestion: kinds.includes('question'),
+      paused: rt.paused,
+      inMeeting: rt.meetingId !== null,
+      blocked: rt.blocked !== null,
+      lastOutcome: rt.lastOutcome,
+      sinceLastTurn: rt.lastTurnAt === null ? null : Date.now() - rt.lastTurnAt,
+    });
+    const tool = [...rt.open.values()].at(-1)?.name.replace(/^mcp__office__/, '') ?? null;
+    const detail = clip(status === 'blocked' ? (rt.blocked ?? '') : rt.detail, 400);
+    const state: SessionRecord['state'] = rt.paused ? 'paused' : rt.turn ? 'running' : 'ready';
+    if (rt.record.state !== state) {
+      rt.record = { ...rt.record, state };
+      this.bus.upsert('sessions', rt.record);
+      void this.store.sessions.update(rt.record.id, { state });
+    }
+    await this.saveStatus(rt.employee, status, detail, tool, rt.turn ? rt.turn.taskId : rt.employee.currentTaskId, (e) => (rt.employee = e));
+  }
+
+  private async saveStatus(e: Employee, status: EmployeeStatus, detail: string, tool: string | null, taskId: string | null, keep?: (e: Employee) => void): Promise<void> {
+    if (e.status === status && e.statusDetail === detail && e.currentTool === tool && e.currentTaskId === taskId) return;
+    const statusSince = e.status === status ? e.statusSince : new Date().toISOString();
+    const next: Employee = { ...e, status, statusDetail: detail, statusSince, currentTool: tool, currentTaskId: taskId };
+    keep?.(next);
+    // Sent at once; the database follows. Order per employee is kept by the single writer.
+    this.bus.upsert('employees', next);
+    // A changed detail line alone is not worth a write. Snapshots read live employees from memory.
+    if (keep && e.status === status && e.currentTaskId === taskId) return;
+    await this.store.employees.update(e.id, { status, statusDetail: detail, statusSince, currentTool: tool, currentTaskId: taskId, stats: next.stats }).catch((err) => this.log.error({ err: errorMessage(err) }, 'could not store status'));
+  }
+
+  /** Keeps the finished task on the employee until the next one starts. */
+  async setCurrentTask(employeeId: string, taskId: string | null): Promise<void> {
+    const rt = this.live.get(employeeId);
+    if (rt) {
+      rt.employee = { ...rt.employee, currentTaskId: taskId };
+      this.bus.upsert('employees', rt.employee);
+    }
+    const saved = await this.store.employees.update(employeeId, { currentTaskId: taskId });
+    if (!rt && saved) this.bus.upsert('employees', saved);
+  }
+
+  async countTask(employeeId: string, ok: boolean): Promise<void> {
+    const rt = this.live.get(employeeId);
+    const e = rt?.employee ?? (await this.store.employees.get(employeeId));
+    if (!e) return;
+    if (ok) e.stats.tasksDone++;
+    else e.stats.tasksFailed++;
+    await this.store.employees.update(employeeId, { stats: e.stats });
+    this.bus.upsert('employees', { ...e });
+  }
+
+  /** "Completed" turns into "Idle" after a while. Called by the scheduler. */
+  async tick(): Promise<void> {
+    await Promise.all([...this.live.values()].filter((r) => !r.turn).map((r) => this.refresh(r)));
+  }
+}
