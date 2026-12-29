@@ -357,6 +357,8 @@ export interface CompanySettings {
   /** Only deliverables the CEO approved may be shared between employees. */
   shareOnlyApproved: boolean;
   idleAlertMinutes: number;
+  /** Open the sessions again that were connected when the server stopped. */
+  reconnectOnStart: boolean;
   /** Continue interrupted tasks by themselves after a server restart. */
   resumeAfterRestart: boolean;
   monthlyBudgetUsd: number | null;
@@ -366,6 +368,7 @@ export const DEFAULT_SETTINGS: CompanySettings = {
   handoffPolicy: 'ask',
   shareOnlyApproved: true,
   idleAlertMinutes: 30,
+  reconnectOnStart: true,
   resumeAfterRestart: false,
   monthlyBudgetUsd: null,
 };

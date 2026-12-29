@@ -345,16 +345,29 @@ export class SessionManager {
   }
 
   async shutdown(): Promise<void> {
+    const open = this.liveSessions().map((s) => s.id);
     await Promise.all([...this.live.keys()].map((id) => this.stop(id, 'disconnected', 'The server was stopped')));
+    // Left marked as open, as after a crash, so the next start knows whom to connect again.
+    if (open.length) await this.store.db.query(`UPDATE agent_sessions SET state = 'ready' WHERE id = ANY($1::uuid[])`, [open]);
   }
 
-  /** After a crash or restart nothing is live, whatever the database says. */
-  async recover(): Promise<string[]> {
+  /** After a crash or restart nothing is live, whatever the database says. Returns the work and the people that were cut off. */
+  async recover(): Promise<{ tasks: string[]; employees: string[] }> {
     const { db } = this.store;
-    await db.query(`UPDATE agent_sessions SET state = 'disconnected' WHERE state IN ('starting','ready','running','paused')`);
+    const cut = await db.query<{ id: string }>(`UPDATE agent_sessions SET state = 'disconnected' WHERE state IN ('starting','ready','running','paused') RETURNING id`);
+    const people = cut.length ? await db.query<{ id: string }>(`SELECT id FROM employees WHERE archived_at IS NULL AND session_id = ANY($1::uuid[])`, [cut.map((c) => c.id)]) : [];
     await db.query(`UPDATE approvals SET status = 'expired', decided_at = now() WHERE status = 'pending'`);
     await db.query(`UPDATE employees SET status = 'offline', status_detail = CASE WHEN session_id IS NULL THEN 'No session yet' ELSE 'Disconnected when the server restarted' END, status_since = now(), current_tool = NULL WHERE archived_at IS NULL AND status <> 'offline'`);
-    return (await db.query<{ id: string }>(`SELECT id FROM tasks WHERE status = 'running'`)).map((r) => r.id);
+    return { tasks: (await db.query<{ id: string }>(`SELECT id FROM tasks WHERE status = 'running'`)).map((r) => r.id), employees: people.map((r) => r.id) };
+  }
+
+  /** Opens the sessions that were open before a restart, two at a time. Nothing is sent to the agents. */
+  async reopen(employeeIds: string[]): Promise<void> {
+    const left = [...employeeIds];
+    const work = async () => {
+      for (let id = left.shift(); id; id = left.shift()) await this.reconnect(id).catch((err) => this.log.warn({ err: errorMessage(err), employee: id }, 'could not reconnect a session'));
+    };
+    await Promise.all([work(), work()]);
   }
 
   /* ---------- talking to agents ---------- */

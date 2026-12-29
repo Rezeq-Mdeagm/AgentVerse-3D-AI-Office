@@ -51,3 +51,28 @@ export function formatUsd(n: number): string {
 
 export const slugify = (s: string): string =>
   s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'untitled';
+
+/** Tells a question from an instruction, in the way people speak at work. */
+export function isQuestion(s: string): boolean {
+  const t = s.trim().replace(/^[\p{L}'’-]+[,:]\s*/u, '');
+  return /\?\s*$/.test(t) || /^(what|what's|how|how's|when|why|where|who|which|is|are|was|were|do|does|did|have you|has|any news|any progress|status)\b/i.test(t);
+}
+
+/** Turns written text into something that sounds right when read aloud. */
+export function forSpeech(s: string, max = 900): string {
+  const t = s
+    .replace(/```[\s\S]*?(```|$)/g, ' I put the code on my screen. ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/https?:\/\/\S+/g, ' a link ')
+    .replace(/^\s*[#>|-]+\s*/gm, '')
+    .replace(/^\s*\d+\.\s+/gm, '')
+    .replace(/[*_~|]+/g, '')
+    .replace(/\n+/g, '. ')
+    .replace(/([.!?:;,])\s*\./g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max), end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
+  return `${end > max * 0.4 ? cut.slice(0, end + 1) : cut} The rest is on my screen.`;
+}

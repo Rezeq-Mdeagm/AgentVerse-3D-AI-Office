@@ -5,7 +5,7 @@ export const OUTFITS = ['tee', 'shirt', 'hoodie', 'blazer', 'suit', 'sweater', '
 export const GLASSES = ['none', 'round', 'square'] as const;
 export const FACIAL_HAIR = ['none', 'stubble', 'moustache', 'beard'] as const;
 
-export const SKIN_TONES = ['#f7d7c4', '#efc1a0', '#d9a077', '#b97a50', '#8a5636', '#5b3824'] as const;
+export const SKIN_TONES = ['#f0c9b1', '#e6b393', '#d9a077', '#b97a50', '#8a5636', '#5b3824'] as const;
 export const HAIR_COLORS = ['#17130f', '#3b2417', '#6b4226', '#a8703a', '#d8ae63', '#b5482a', '#8d8f96', '#e6e4de', '#3d5a9e', '#8b4a8f'] as const;
 export const CLOTH_COLORS = ['#2f5fc4', '#24324d', '#3f8f6b', '#c94f4a', '#e2a33b', '#7a5bb0', '#e9e6df', '#4a4f58', '#d77fa1', '#2f8f9d', '#8a6a4f', '#1e2026'] as const;
 

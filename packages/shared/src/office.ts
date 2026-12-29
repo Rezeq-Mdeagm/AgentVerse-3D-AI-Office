@@ -10,7 +10,7 @@ export const DOOR_HEIGHT = 2.25;
 export const DESK_WIDTH = 2;
 export const DESK_DEPTH = 0.85;
 /** How far behind the desk centre the chair sits. */
-export const SEAT_OFFSET = 0.82;
+export const SEAT_OFFSET = 0.7;
 const ROW_PITCH = 2.75;
 const SIDE_GAP = 0.45;
 const MATE_GAP = 0.3;
@@ -260,11 +260,15 @@ export function suggestSpot(rooms: Room[], w: number, d: number): { x: number; z
 export function spawnPoint(rooms: Room[]): Placement {
   const f = footprint(rooms);
   for (let x = f.x + 1.6; x < f.x + f.w; x += 0.5) {
-    let run = 0;
-    for (let z = f.z + 0.5; z <= f.z + f.d - 0.5; z += 0.5) {
-      const free = [-1, 0, 1].every((dx) => !rooms.some((r) => contains(r, x + dx, z, 0.3)));
-      run = free ? run + 1 : 0;
-      if (run >= 5) return { x, z: z - 1, yaw: Math.PI / 2 };
+    let from: number | null = null;
+    for (let z = f.z + 0.5; z <= f.z + f.d; z += 0.25) {
+      const free = z <= f.z + f.d - 0.5 && [-1, 0, 1].every((dx) => !rooms.some((r) => contains(r, x + dx, z, 0.3)));
+      if (free) from ??= z;
+      else {
+        // The middle of the first gap that is wide enough to be a hall.
+        if (from !== null && z - from > 1.8) return { x, z: (from + z - 0.25) / 2, yaw: Math.PI / 2 };
+        from = null;
+      }
     }
   }
   return { x: f.x + f.w / 2, z: f.z + f.d + 2, yaw: Math.PI };

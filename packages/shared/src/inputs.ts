@@ -168,6 +168,7 @@ export const settingsPatchSchema = z.object({
   handoffPolicy: z.enum(['ask', 'auto']).optional(),
   shareOnlyApproved: z.boolean().optional(),
   idleAlertMinutes: z.number().int().min(1).max(1440).optional(),
+  reconnectOnStart: z.boolean().optional(),
   resumeAfterRestart: z.boolean().optional(),
   monthlyBudgetUsd: z.number().min(0).max(1_000_000).nullable().optional(),
 });

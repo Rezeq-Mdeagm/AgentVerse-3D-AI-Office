@@ -1,0 +1,85 @@
+import { create } from 'zustand';
+import { DEFAULT_APPEARANCE, type Appearance } from '@agentverse/shared';
+
+export type Quality = 'low' | 'medium' | 'high' | 'ultra';
+export type ActionKey = 'forward' | 'back' | 'left' | 'right' | 'run' | 'jump' | 'interact' | 'screens' | 'camera' | 'talk' | 'command' | 'overview' | 'menu';
+
+export const KEY_LABEL: Record<ActionKey, string> = {
+  forward: 'Walk forward', back: 'Walk back', left: 'Walk left', right: 'Walk right', run: 'Run', jump: 'Jump', interact: 'Interact', screens: 'Look at screens',
+  camera: 'First or third person', talk: 'Hold to talk', command: 'Give a command', overview: 'Look from above', menu: 'Main menu',
+};
+export const DEFAULT_KEYS: Record<ActionKey, string> = {
+  forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', run: 'ShiftLeft', jump: 'Space', interact: 'KeyE', screens: 'KeyF', camera: 'KeyV', talk: 'KeyT', command: 'Slash', overview: 'KeyM', menu: 'Escape',
+};
+
+export interface Prefs {
+  quality: Quality;
+  walls: 'cutaway' | 'up' | 'down';
+  camera: 'third' | 'first';
+  daylight: 'clock' | 'day' | 'evening' | 'night';
+  sensitivity: number;
+  invertY: boolean;
+  names: boolean;
+  keys: Record<ActionKey, string>;
+  theme: 'system' | 'light' | 'dark';
+  muted: boolean;
+  volume: { master: number; ambient: number; effects: number; music: number; voice: number };
+  music: boolean;
+  /** Employees read their answers aloud. */
+  speak: boolean;
+  /** 'browser' voices need no account; 'server' voices come from OpenAI and are heard from where the person sits. */
+  speechFrom: 'browser' | 'server';
+  hearWith: 'browser' | 'server';
+  micMode: 'push' | 'open';
+  language: string;
+  me: Appearance;
+  introDone: boolean;
+}
+
+const KEY = 'agentverse.prefs';
+const defaults: Prefs = {
+  quality: 'high',
+  walls: 'cutaway',
+  camera: 'third',
+  daylight: 'day',
+  sensitivity: 1,
+  invertY: false,
+  names: true,
+  keys: DEFAULT_KEYS,
+  theme: 'system',
+  muted: false,
+  volume: { master: 0.8, ambient: 0.6, effects: 0.8, music: 0.35, voice: 1 },
+  music: false,
+  speak: true,
+  speechFrom: 'browser',
+  hearWith: 'browser',
+  micMode: 'push',
+  language: typeof navigator === 'undefined' ? 'en-US' : navigator.language,
+  me: { ...DEFAULT_APPEARANCE, outfit: 'suit', outfitColor: '#24324d', accentColor: '#c94f4a', trousers: '#24324d', hair: 'side-part' },
+  introDone: false,
+};
+
+function load(): Prefs {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>;
+    return { ...defaults, ...saved, keys: { ...DEFAULT_KEYS, ...saved.keys }, volume: { ...defaults.volume, ...saved.volume }, me: { ...defaults.me, ...saved.me } };
+  } catch {
+    return defaults;
+  }
+}
+
+export const usePrefs = create<Prefs>(() => load());
+usePrefs.subscribe((s) => {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {
+    /* Private windows may refuse. The settings then last until the tab closes. */
+  }
+});
+export const setPref = <K extends keyof Prefs>(k: K, v: Prefs[K]): void => usePrefs.setState({ [k]: v } as Partial<Prefs>);
+
+/** A key code as people read it on their keyboard. */
+export function keyName(code: string): string {
+  const special: Record<string, string> = { Space: 'Space', ShiftLeft: 'Shift', ShiftRight: 'Right Shift', ControlLeft: 'Ctrl', AltLeft: 'Alt', Escape: 'Esc', Slash: '/', Backslash: '\\', Comma: ',', Period: '.', Enter: 'Enter', Tab: 'Tab', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Backquote: '`' };
+  return special[code] ?? code.replace(/^Key|^Digit/, '');
+}

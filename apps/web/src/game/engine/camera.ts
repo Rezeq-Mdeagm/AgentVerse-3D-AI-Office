@@ -1,0 +1,126 @@
+import * as THREE from 'three';
+import { usePrefs } from '../../state/prefs.ts';
+import { input } from './input.ts';
+import { game, useGame, type CameraMode } from './state.ts';
+
+const up = new THREE.Vector3(0, 1, 0);
+const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
+
+/** Follows the player, looks through their eyes, over the whole office, or at one desk. */
+export class CameraRig {
+  yaw = Math.PI / 2;
+  pitch = 0.3;
+  private dist = 3.9;
+  private readonly pan = new THREE.Vector3();
+  private height = 27;
+  private readonly eye = new THREE.Vector3();
+  private readonly look = new THREE.Vector3();
+  private readonly fromEye = new THREE.Vector3();
+  private readonly fromLook = new THREE.Vector3();
+  private blend = 1;
+  private last: CameraMode | null = null;
+  private lastFocus: string | null = null;
+  private readonly smooth = new THREE.Vector3();
+  private fov = 52;
+
+  update(cam: THREE.PerspectiveCamera, dt: number): void {
+    const p = game.player, w = game.world;
+    if (!p || !w) return;
+    const { mode, focus } = useGame.getState();
+    if (this.last !== null && (mode !== this.last || focus !== this.lastFocus)) {
+      this.fromEye.copy(this.eye);
+      this.fromLook.copy(this.look);
+      this.blend = 0;
+      if (mode === 'overview') {
+        const f = w.foot;
+        this.pan.set(clamp(p.pos.x, f.x + f.w * 0.3, f.x + f.w * 0.7), 0, f.z + f.d / 2);
+        this.height = clamp(Math.max(f.w * 0.52, f.d * 0.95), 16, 70);
+      }
+    } else if (this.last === null) this.smooth.copy(p.pos);
+    this.last = mode;
+    this.lastFocus = focus;
+
+    const turn = input.takeLook(), zoom = input.takeZoom();
+    const eye = new THREE.Vector3(), look = new THREE.Vector3();
+    let fov = 52;
+    // The body bobs and steps; the view should not.
+    this.smooth.x += (p.pos.x - this.smooth.x) * (1 - Math.exp(-22 * dt));
+    this.smooth.z += (p.pos.z - this.smooth.z) * (1 - Math.exp(-22 * dt));
+    this.smooth.y += (p.pos.y - this.smooth.y) * (1 - Math.exp(-11 * dt));
+
+    if (mode === 'overview') {
+      const a = input.axis(), k = this.height * 0.9 * dt;
+      this.pan.x += a.x * k - turn.x * this.height * 0.45;
+      this.pan.z += -a.y * k - turn.y * this.height * 0.45;
+      const f = w.foot;
+      this.pan.x = clamp(this.pan.x, f.x - 4, f.x + f.w + 4);
+      this.pan.z = clamp(this.pan.z, f.z - 4, f.z + f.d + 4);
+      this.height = clamp(this.height * (1 + zoom * 0.09), 9, 85);
+      eye.set(this.pan.x, this.height, this.pan.z + this.height * 0.52);
+      look.set(this.pan.x, 0, this.pan.z);
+      fov = 46;
+    } else if (mode === 'focus' && focus) {
+      const d = w.desks.find((x) => x.key === focus);
+      if (d) {
+        const aspect = cam.aspect, t = Math.tan((50 * Math.PI) / 360);
+        const back = Math.max(1.22 / (aspect * t), 0.6 / t);
+        const s = Math.sin(d.desk.yaw), c = Math.cos(d.desk.yaw);
+        eye.set(d.desk.x + s * (0.2 - back), 1.33, d.desk.z + c * (0.2 - back));
+        look.set(d.desk.x + s * 0.2, 1.215, d.desk.z + c * 0.2);
+        fov = 50;
+      }
+    } else {
+      this.yaw -= turn.x;
+      const first = mode === 'first';
+      this.pitch = clamp(this.pitch + turn.y, first ? -1.35 : -0.35, 1.35);
+      const cp = Math.cos(this.pitch), dir = new THREE.Vector3(Math.sin(this.yaw) * cp, -Math.sin(this.pitch), Math.cos(this.yaw) * cp);
+      if (first) {
+        eye.copy(this.smooth).add(new THREE.Vector3(0, p.seat ? 1.24 : 1.66, 0)).addScaledVector(new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw)), 0.08);
+        look.copy(eye).add(dir);
+        fov = 66;
+      } else {
+        this.dist = clamp(this.dist * (1 + zoom * 0.1), 1.7, 10);
+        const right = new THREE.Vector3().crossVectors(dir, up).normalize();
+        look.copy(this.smooth).add(new THREE.Vector3(0, p.seat ? 1.12 : 1.42, 0)).addScaledVector(right, -0.42);
+        let d = this.dist;
+        if (usePrefs.getState().walls === 'up') d = Math.min(d, this.free(look, dir, d));
+        eye.copy(look).addScaledVector(dir, -d);
+        eye.y = Math.max(0.35, eye.y);
+      }
+    }
+
+    this.blend = Math.min(1, this.blend + dt * 1.7);
+    const b = this.blend * this.blend * (3 - 2 * this.blend);
+    this.eye.copy(eye).lerp(this.fromEye, 1 - b);
+    this.look.copy(look).lerp(this.fromLook, 1 - b);
+    this.fov += (fov - this.fov) * (1 - Math.exp(-6 * dt));
+    cam.position.copy(this.eye);
+    cam.up.copy(up);
+    cam.lookAt(this.look);
+    if (Math.abs(cam.fov - this.fov) > 0.01) {
+      cam.fov = this.fov;
+      cam.updateProjectionMatrix();
+    }
+  }
+
+  /** With full-height walls the camera must stay on this side of them. */
+  private free(from: THREE.Vector3, dir: THREE.Vector3, d: number): number {
+    for (let t = 0.4; t < d; t += 0.12) {
+      const x = from.x - dir.x * t, z = from.z - dir.z * t, y = from.y - dir.y * t;
+      if (y < 2.95 && game.world!.solids.some((s) => s.h > 2 && x > s.x0 - 0.14 && x < s.x1 + 0.14 && z > s.z0 - 0.14 && z < s.z1 + 0.14)) return Math.max(0.5, t - 0.16);
+    }
+    return d;
+  }
+  /**
+   * Turns the view towards a point, for example when you jump to someone's desk. With `beside`
+   * the point ends up to the left of you, where neither you nor an open window covers it.
+   */
+  face(x: number, z: number, beside = false): void {
+    const p = game.player!.pos;
+    this.yaw = Math.atan2(x - p.x, z - p.z) - (beside ? 0.52 : 0);
+    this.pitch = 0.3;
+    if (beside) this.dist = Math.min(this.dist, 3.4);
+  }
+}
+
+export const rig = new CameraRig();

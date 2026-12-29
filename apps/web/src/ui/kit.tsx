@@ -1,0 +1,182 @@
+import DOMPurify from 'dompurify';
+import { marked } from 'marked';
+import { useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { STATUS_LABEL, STATUS_TONE, type EmployeeStatus, type StatusTone } from '@agentverse/shared';
+import { Icon, type IconName } from './icons.tsx';
+
+export const cx = (...c: (string | false | null | undefined)[]): string => c.filter(Boolean).join(' ');
+
+/* ---------- buttons ---------- */
+
+type Look = 'primary' | 'plain' | 'quiet' | 'danger' | 'yes';
+const LOOK: Record<Look, string> = {
+  primary: 'bg-pen text-on-pen hover:bg-pen2',
+  plain: 'border border-rule bg-sheet text-ink hover:bg-well',
+  quiet: 'text-ink2 hover:bg-well hover:text-ink',
+  danger: 'border border-stamp/50 bg-sheet text-stamp hover:bg-stamp-soft',
+  yes: 'bg-marker text-white hover:brightness-110 dark:text-carbon',
+};
+
+/** A button that shows it is busy while its action runs, and cannot be pressed twice. */
+export function Button({ look = 'plain', icon, small, children, onClick, className, ...p }: { look?: Look; icon?: IconName; small?: boolean; onClick?: () => unknown } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick'>) {
+  const [busy, set] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => void (alive.current = false);
+  }, []);
+  return (
+    <button
+      type="button"
+      {...p}
+      disabled={p.disabled || busy}
+      aria-busy={busy}
+      onClick={() => {
+        const r = onClick?.();
+        if (r instanceof Promise) {
+          set(true);
+          void r.finally(() => alive.current && set(false));
+        }
+      }}
+      className={cx('inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-head font-medium transition-colors disabled:opacity-50', small ? 'min-h-8 px-2.5 text-[14px]' : 'min-h-9.5 px-3.5 text-[15px]', LOOK[look], className)}
+    >
+      {icon && <Icon name={icon} size={small ? 16 : 18} className={busy ? 'is-busy' : ''} />}
+      {children}
+    </button>
+  );
+}
+
+export function IconButton({ icon, label, active, onClick, className, badge }: { icon: IconName; label: string; active?: boolean; onClick?: () => void; className?: string; badge?: number }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={label} title={label} aria-pressed={active} className={cx('relative grid size-9 shrink-0 place-items-center rounded-md transition-colors', active ? 'bg-pen text-on-pen' : 'text-ink2 hover:bg-well hover:text-ink', className)}>
+      <Icon name={icon} />
+      {!!badge && <span className="absolute -right-1 -top-1 min-w-4.5 rounded-full bg-hilite px-1 text-center font-head text-[12px] font-semibold leading-4.5 text-[#1d2740]">{badge > 99 ? '99+' : badge}</span>}
+    </button>
+  );
+}
+
+/* ---------- form parts ---------- */
+
+export function Field({ label, hint, error, children }: { label: string; hint?: ReactNode; error?: string | null; children: (id: string) => ReactNode }) {
+  const id = useId();
+  return (
+    <div className="grid gap-1">
+      <label htmlFor={id} className="font-head text-[15px] font-medium">{label}</label>
+      {children(id)}
+      {error ? <p className="text-[14px] text-stamp" role="alert">{error}</p> : hint ? <p className="text-[14px] text-ink2">{hint}</p> : null}
+    </div>
+  );
+}
+
+export function Switch({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; disabled?: boolean }) {
+  return (
+    <label className={cx('flex cursor-pointer items-start justify-between gap-4', disabled && 'opacity-50')}>
+      <span>
+        <span className="font-head text-[15px] font-medium">{label}</span>
+        {hint && <span className="block text-[14px] text-ink2">{hint}</span>}
+      </span>
+      <input type="checkbox" role="switch" className="peer sr-only" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <span aria-hidden className="mt-0.5 h-6 w-10.5 shrink-0 rounded-full bg-ink3/50 p-0.5 transition-colors after:block after:size-5 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-pen peer-checked:after:translate-x-4.5 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-pen" />
+    </label>
+  );
+}
+
+export function Choice<T extends string>({ value, options, onChange, label }: { value: T; options: { id: T; label: string; icon?: IconName }[]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="inline-flex max-w-full flex-wrap gap-0.5 rounded-lg border border-rule bg-well p-0.5">
+      {options.map((o) => (
+        <button key={o.id} type="button" role="radio" aria-checked={o.id === value} onClick={() => onChange(o.id)} className={cx('inline-flex min-h-8 items-center gap-1.5 rounded-md px-3 font-head text-[14px] font-medium', o.id === value ? 'bg-sheet text-ink shadow-[0_1px_2px_rgb(29_39_64/0.2)]' : 'text-ink2 hover:text-ink')}>
+          {o.icon && <Icon name={o.icon} size={16} />}
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Slider({ label, value, onChange, min = 0, max = 1, step = 0.05, show }: { label: string; value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; show?: (v: number) => string }) {
+  const id = useId();
+  return (
+    <div className="grid grid-cols-[9rem_1fr_3.5rem] items-center gap-3">
+      <label htmlFor={id} className="font-head text-[15px] font-medium">{label}</label>
+      <input id={id} type="range" className="w-full accent-pen" min={min} max={max} step={step} value={value} onChange={(e) => onChange(+e.target.value)} />
+      <output htmlFor={id} className="text-right text-[14px] tabular-nums text-ink2">{show ? show(value) : `${Math.round(value * 100)}%`}</output>
+    </div>
+  );
+}
+
+/* ---------- status ---------- */
+
+const ICON: Record<EmployeeStatus, IconName> = {
+  offline: 'moon', idle: 'cup', thinking: 'dots', generating: 'chat', working: 'keyboard', executing: 'terminal', waiting_input: 'ask', waiting_approval: 'hand', blocked: 'barrier', error: 'warn', completed: 'check', paused: 'pause', meeting: 'people',
+};
+export const TONE_BG: Record<StatusTone, string> = { busy: 'bg-[#2b59c3] text-white', 'needs-you': 'bg-hilite text-[#1d2740]', trouble: 'bg-[#c23a34] text-white', done: 'bg-[#187a50] text-white', quiet: 'bg-[#8a97ae] text-white' };
+
+/** Shape and colour both carry the meaning, so it also works without seeing colour. */
+export function StatusIcon({ status, size = 20 }: { status: EmployeeStatus; size?: number }) {
+  const tone = STATUS_TONE[status];
+  return (
+    <span className={cx('grid shrink-0 place-items-center rounded-full', TONE_BG[tone])} style={{ width: size, height: size }}>
+      <Icon name={ICON[status]} size={size * 0.72} strokeWidth={2.2} className={tone === 'busy' ? 'is-busy' : ''} />
+    </span>
+  );
+}
+export function StatusText({ status, className }: { status: EmployeeStatus; className?: string }) {
+  return (
+    <span className={cx('inline-flex items-center gap-1.5 whitespace-nowrap', className)}>
+      <StatusIcon status={status} size={18} />
+      {STATUS_LABEL[status]}
+    </span>
+  );
+}
+
+/* ---------- time ---------- */
+
+/** Re-renders on a beat, for texts such as "3 minutes ago". */
+export function useNow(every = 1000): number {
+  const [now, set] = useState(Date.now);
+  useEffect(() => {
+    const t = setInterval(() => set(Date.now()), every);
+    return () => clearInterval(t);
+  }, [every]);
+  return now;
+}
+export function agoText(at: string, now = Date.now()): string {
+  const s = Math.max(0, (now - Date.parse(at)) / 1000);
+  if (s < 10) return 'now';
+  if (s < 60) return `${Math.floor(s)} s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+export function Ago({ at }: { at: string }) {
+  const now = useNow(10_000);
+  return <time dateTime={at} title={new Date(at).toLocaleString()}>{agoText(at, now)}</time>;
+}
+
+/* ---------- other ---------- */
+
+export function Empty({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="grid justify-items-center gap-2 px-6 py-10 text-center">
+      <p className="font-head text-[17px] font-medium">{title}</p>
+      {children && <div className="max-w-[46ch] text-ink2">{children}</div>}
+    </div>
+  );
+}
+
+marked.setOptions({ gfm: true, breaks: true });
+DOMPurify.addHook('afterSanitizeAttributes', (n) => {
+  if (n.tagName === 'A') {
+    n.setAttribute('target', '_blank');
+    n.setAttribute('rel', 'noopener noreferrer nofollow');
+  }
+});
+/** Shows an agent's markdown. Scripts, styles, forms and remote pictures are removed first. */
+export function Markdown({ text, className }: { text: string; className?: string }) {
+  const html = useMemo(() => DOMPurify.sanitize(marked.parse(text, { async: false }), { FORBID_TAGS: ['style', 'form', 'input', 'button', 'iframe', 'img', 'video', 'audio', 'svg', 'math'], FORBID_ATTR: ['style', 'class', 'id'] }), [text]);
+  return <div className={cx('prose-agent', className)} dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+export const Key = ({ children }: { children: ReactNode }) => <kbd className="inline-grid min-w-6 place-items-center rounded border border-b-2 border-rule bg-sheet px-1.5 font-head text-[13px] font-medium leading-5 text-ink">{children}</kbd>;
+export const DemoBadge = () => <span title="Scripted. Nothing this employee says or does comes from an AI model." className="rounded bg-ink3/20 px-1.5 text-[12.5px] leading-5 text-ink2">demo</span>;

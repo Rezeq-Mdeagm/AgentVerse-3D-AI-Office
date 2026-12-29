@@ -214,9 +214,9 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
       const look = (skin: string, hair: string, hairColor: string, outfit: string, outfitColor: string, accentColor: string, trousers: string, more: object = {}) => ({ skin, hair, hairColor, outfit, outfitColor, accentColor, trousers, glasses: 'none', facialHair: 'none', headphones: false, height: 1, build: 1, ...more }) as never;
       const team = [
         ['Alex', 'Backend Developer', 'Game Development', 'dry', 'ask', 'Prefers short sentences and passing tests.', look('#d9a077', 'side-part', '#3b2417', 'hoodie', '#24324d', '#e2a33b', '#4a4f58', { facialHair: 'stubble', headphones: true })],
-        ['Sarah', 'Frontend Developer', 'Game Development', 'cheerful', 'full', 'Cares about spacing more than most people care about anything.', look('#f7d7c4', 'bob', '#b5482a', 'sweater', '#3f8f6b', '#e9e6df', '#24324d')],
+        ['Sarah', 'Frontend Developer', 'Game Development', 'cheerful', 'full', 'Cares about spacing more than most people care about anything.', look('#f0c9b1', 'bob', '#b5482a', 'sweater', '#3f8f6b', '#e9e6df', '#24324d')],
         ['Daniel', 'QA Engineer', 'Game Development', 'grumpy', 'full', 'Trusts nothing that has not been run twice.', look('#8a5636', 'buzz', '#17130f', 'shirt', '#e9e6df', '#c94f4a', '#1e2026', { glasses: 'square', facialHair: 'beard', build: 1.08 })],
-        ['Michael', 'Research Analyst', 'Research', 'shy', 'full', 'Counts first, talks later.', look('#efc1a0', 'curly', '#6b4226', 'blazer', '#8a6a4f', '#e9e6df', '#33507a', { glasses: 'round' })],
+        ['Michael', 'Research Analyst', 'Research', 'shy', 'full', 'Counts first, talks later.', look('#e6b393', 'curly', '#6b4226', 'blazer', '#8a6a4f', '#e9e6df', '#33507a', { glasses: 'round' })],
         ['Emma', 'Automation Engineer', 'Personal Projects', 'dramatic', 'full', 'Believes every task done twice should have been a script.', look('#b97a50', 'ponytail', '#17130f', 'tee', '#d77fa1', '#24324d', '#24324d')],
       ] as const;
       const ids: Record<string, string> = {};
@@ -232,9 +232,9 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
 
     async start() {
       await fs.mkdir(config.dataDir, { recursive: true });
-      const interrupted = await sessions.recover();
+      const cut = await sessions.recover();
       await meetings.recover();
-      await tasks.recover(interrupted);
+      await tasks.recover(cut.tasks);
       await jobs.repeat('idle-check', 60_000, checkIdle);
       await jobs.repeat('budget-check', 60_000, checkBudget);
       await jobs.repeat('provider-check', 15 * 60_000, () => registry.checkAll());
@@ -245,6 +245,7 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
       });
       jobs.start();
       void registry.checkAll();
+      if (company.reconnectOnStart) void sessions.reopen(cut.employees);
     },
 
     async stop() {
