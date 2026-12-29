@@ -55,6 +55,24 @@ describe.each(KINDS)('$provider adapter over HTTP', ({ provider, make, env, mode
     else expect((await o!.now(alex.id)).stats.costIncomplete).toBe(true);
   });
 
+  it('drops an open request when you write something else, and does what you wrote', async () => {
+    const alex = await open((_b, n) => (n === 0 ? { tools: [{ name: 'run_command', input: { command: 'touch a.txt' } }, { name: 'run_command', input: { command: 'touch b.txt' } }] } : { text: 'Then we leave it.' }), { autonomy: 'ask' });
+    const turn = (await o!.sessions.deliver(alex.id, { text: 'Make files', mode: 'instruction', from: { kind: 'ceo', name: 'You' } })).result;
+    const asked = await o!.until('the request', async () => (await o!.store.approvals.where(`WHERE status = 'pending'`))[0]);
+    // A question, which would be answered on the side if nothing was open.
+    const r = await o!.sessions.message(alex.id, { text: 'Why do we need these files?', mode: 'question', interrupt: false, voice: false }, { kind: 'ceo', name: 'You' }, null);
+    expect(r.delivery).toBe('now');
+    expect((await turn).text).toBe('Then we leave it.');
+    // Nothing was done, nothing is open, and nothing else was asked about before the message was read.
+    expect(await o!.store.approvals.where(`WHERE status = 'pending'`)).toEqual([]);
+    expect(await o!.store.approvals.where('')).toHaveLength(1);
+    expect(await o!.store.approvals.get(asked.id)).toMatchObject({ status: 'expired' });
+    expect(JSON.stringify(fake!.calls.filter((c) => c.body).at(-1)!.body)).toContain('Why do we need these files?');
+    expect(o!.of('tool.ended', alex.id).some((e) => e.type === 'tool.ended' && e.ok)).toBe(false);
+    await o!.until('the reminder is gone', async () => (await o!.store.notifications.where('')).filter((n) => n.kind === 'approval').every((n) => n.readAt));
+    expect((await o!.now(alex.id)).status).toBe('completed');
+  });
+
   it('continues the same conversation after a restart of the server', async () => {
     const alex = await open((b, n) => ({ text: n === 0 ? 'The code word is maple.' : JSON.stringify(b).includes('maple') ? 'I remember maple.' : 'I forgot.' }));
     const say = async (text: string) => {

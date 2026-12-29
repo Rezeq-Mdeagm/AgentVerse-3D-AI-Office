@@ -114,6 +114,7 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
       if (f.op !== 'delete') void artifacts.capture(f).catch((e) => log.warn({ err: errorMessage(e), path: f.path }, 'could not keep a file'));
     },
     onApproval: (a, e) => void notifications.add(a.kind === 'question' ? 'input_needed' : 'approval', a.kind === 'question' ? `${e.name} has a question` : `${e.name} needs your approval`, a.title, { employeeId: e.id, taskId: a.taskId }),
+    onSettled: (a) => void notifications.settled(a.employeeId, a.title),
     onTurnEnd: (t) => {
       void (async () => {
         const s = sessions.liveEmployees().find((e) => e.id === t.employeeId)?.sessionId ?? null;

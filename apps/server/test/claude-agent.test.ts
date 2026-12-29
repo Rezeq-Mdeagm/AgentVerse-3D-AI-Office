@@ -85,6 +85,24 @@ describe('Claude Code sessions', () => {
     expect(lastRequest()).toContain('No shell please');
   });
 
+  it('drops an open request when you write something else, and does what you wrote', async () => {
+    const alex = await open((_b, n) => (n === 0 ? { tools: [{ name: 'Bash', input: { command: 'touch a.txt', description: 'One' } }, { name: 'Bash', input: { command: 'touch b.txt', description: 'Two' } }] } : { text: 'Then we leave it.' }), { autonomy: 'ask' });
+    const turn = say(alex.id, 'Make files');
+    const asked = await o.until('the request', async () => (await o.store.approvals.where(`WHERE status = 'pending'`))[0]);
+    // A question, which would be answered on the side if nothing was open.
+    const r = await o.sessions.message(alex.id, { text: 'Why do we need these files?', mode: 'question', interrupt: false, voice: false }, { kind: 'ceo', name: 'You' }, null);
+    expect(r.delivery).toBe('now');
+    expect((await turn).text).toBe('Then we leave it.');
+    // Nothing was done, nothing is open, and nothing else was asked about before the message was read.
+    expect(await o.store.approvals.where(`WHERE status = 'pending'`)).toEqual([]);
+    expect(await o.store.approvals.where('')).toHaveLength(1);
+    expect(await o.store.approvals.get(asked.id)).toMatchObject({ status: 'expired' });
+    expect(lastRequest()).toContain('Why do we need these files?');
+    expect(o.of('tool.ended', alex.id).some((e) => e.type === 'tool.ended' && e.ok)).toBe(false);
+    await o.until('the reminder is gone', async () => (await o.store.notifications.where('')).filter((n) => n.kind === 'approval').every((n) => n.readAt));
+    expect((await o.now(alex.id)).status).toBe('completed');
+  });
+
   it('brings Claude’s questions to the CEO and the answer back', async () => {
     const alex = await open((_b, n) => (n === 0 ? { tools: [{ name: 'AskUserQuestion', input: { questions: [{ question: 'Which colour?', header: 'Colour', multiSelect: false, options: [{ label: 'Blue', description: 'Calm' }, { label: 'Red', description: 'Loud' }] }] } }] } : { text: 'Blue it is.' }));
     const turn = say(alex.id, 'Pick a colour');

@@ -51,6 +51,8 @@ interface Deliver {
   effort?: string | null;
   /** Go on here although another program has the session open. */
   takeOver?: boolean;
+  /** Written instead of an answer, so what the agent asked for is dropped. */
+  instead?: boolean;
 }
 
 interface Runtime {
@@ -91,6 +93,7 @@ export interface ManagerHooks {
   onFile(e: { employeeId: string; sessionId: string; taskId: string | null; root: string; path: string; op: 'create' | 'edit' | 'delete' }): void;
   onPlan(taskId: string, steps: Extract<ProviderEvent, { type: 'plan' }>['steps']): void;
   onApproval(a: Approval, employee: Employee): void;
+  onSettled(a: Approval): void;
   /** You worked with someone who stands for a session, so they keep their desk. */
   onTouched(record: SessionRecord): void;
   files(ids: string[]): Promise<GivenFile[]>;
@@ -512,6 +515,7 @@ export class SessionManager {
         rt.borrowedEffort = true;
       }
       const joins = !!rt.turn || !!rt.next;
+      const dropped = d.instead ? [...rt.approvals.values()] : [];
       const extra = rt.notes.splice(0);
       const text = [...extra, d.voice ? SPOKEN_NOTE : '', d.text, filesNote(files)].filter(Boolean).join('\n\n');
       const input: AgentInput = { id: randomUUID(), text, mode: d.mode, files };
@@ -523,7 +527,7 @@ export class SessionManager {
       if (joins) (rt.turn ?? rt.next)!.waiters.push(settle);
       else rt.next = { mode: d.mode, taskId, waiters: [settle] };
       // Written before sending, so the instruction always precedes what it causes.
-      void this.bus.record({ type: 'message.sent', text: d.text, from: d.from, mode: d.mode, ...(d.voice ? { voice: true } : {}), ...(files.length ? { attachments: files.map(({ path: _path, ...f }) => f) } : {}), delivery: joins ? 'queued' : 'now' }, this.ctxOf(rt.employee, rt.record, taskId));
+      void this.bus.record({ type: 'message.sent', text: d.text, from: d.from, mode: d.mode, ...(d.voice ? { voice: true } : {}), ...(files.length ? { attachments: files.map(({ path: _path, ...f }) => f) } : {}), delivery: joins && !dropped.length ? 'queued' : 'now' }, this.ctxOf(rt.employee, rt.record, taskId));
       if (rt.employee.role === 'session') this.hooks.onTouched(rt.record);
       if (!rt.record.title && d.from.kind === 'ceo' && d.text) await this.known(rt.record, { title: headline(d.text, 90) });
       try {
@@ -534,17 +538,21 @@ export class SessionManager {
         void this.bus.record({ type: 'notice', level: 'error', text: `The message was not delivered: ${errorMessage(err)}` }, this.ctxOf(rt.employee, rt.record, taskId));
         throw err;
       }
-      return { delivery: joins ? 'queued' : 'now', result };
+      // After the message was handed in, so it is there when the agent goes on.
+      for (const a of dropped) a.settle({ decision: 'expired', instead: true });
+      return { delivery: joins && !dropped.length ? 'queued' : 'now', result };
     });
   }
 
   /** What the CEO types or says to one employee. */
   async message(employeeId: string, m: Pick<MessageInput, 'text' | 'attachments' | 'takeOver'> & { mode: 'instruction' | 'question' | 'feedback' | 'report'; interrupt: boolean; voice: boolean }, from: Sender, taskId: string | null): Promise<{ delivery: 'now' | 'queued' | 'aside'; reply?: string }> {
     const rt = this.live.get(employeeId);
-    const passing = (m.mode === 'question' || m.mode === 'report') && !!rt && (!!rt.turn || rt.record.origin === 'observed') && !m.interrupt && !m.takeOver && !m.attachments?.length && !!rt.session.aside;
+    // As in Claude Code: whoever writes something else has decided against what was asked.
+    const instead = m.mode !== 'report' && !!rt?.approvals.size;
+    const passing = !instead && (m.mode === 'question' || m.mode === 'report') && !!rt && (!!rt.turn || rt.record.origin === 'observed') && !m.interrupt && !m.takeOver && !m.attachments?.length && !!rt.session.aside;
     if (passing) return { delivery: 'aside', reply: await this.ask(employeeId, m.mode === 'report' ? REPORT_NOTE : m.text, from, { voice: m.voice, mode: m.mode }) };
     const text = m.mode === 'report' ? `${REPORT_NOTE}${m.text && m.text !== REPORT_NOTE ? `\n${m.text}` : ''}` : m.text;
-    const { delivery } = await this.deliver(employeeId, { text, mode: m.mode, from, voice: m.voice, interrupt: m.interrupt, taskId, ...(m.attachments ? { attachments: m.attachments } : {}), ...(m.takeOver ? { takeOver: true } : {}) });
+    const { delivery } = await this.deliver(employeeId, { text, mode: m.mode, from, voice: m.voice, interrupt: m.interrupt, instead, taskId, ...(m.attachments ? { attachments: m.attachments } : {}), ...(m.takeOver ? { takeOver: true } : {}) });
     return { delivery };
   }
 
@@ -735,6 +743,7 @@ export class SessionManager {
     });
     const saved = await this.store.approvals.update(a.id, { status: answer.decision, note: answer.note ?? (answer.answers ? Object.values(answer.answers).join('; ') : null), decidedAt: new Date().toISOString() });
     if (saved) this.bus.upsert('approvals', saved);
+    this.hooks.onSettled(a);
     void this.bus.record({ type: 'approval.decided', approvalId: a.id, title: a.title, decision: answer.decision, ...(saved?.note ? { note: saved.note } : {}) }, this.ctxOf(rt.employee, rt.record, taskId));
     void this.refresh(rt);
     return answer;

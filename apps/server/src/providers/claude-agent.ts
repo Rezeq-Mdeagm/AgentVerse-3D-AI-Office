@@ -29,7 +29,7 @@ import { AsyncQueue, Gate } from '../lib/async.ts';
 import { AppError, errorMessage } from '../lib/errors.ts';
 import { diffText, patchToDiff, relativeTo } from '../lib/files.ts';
 import { frontmatter } from '../lib/frontmatter.ts';
-import type { AgentInput, AgentProvider, AgentSession, AsideResult, CheckResult, ProviderEvent, ProviderSettings, SessionContext, StoredSession } from './types.ts';
+import { refusal, type AgentInput, type AgentProvider, type AgentSession, type ApprovalAnswer, type ApprovalRequest, type AsideResult, type CheckResult, type ProviderEvent, type ProviderSettings, type SessionContext, type StoredSession } from './types.ts';
 import { noUsage } from './loop/session.ts';
 import { pictures, titleFrom } from './pictures.ts';
 
@@ -210,6 +210,8 @@ class ClaudeSession implements AgentSession {
   private model: string | null;
   private active = false;
   private interrupting = false;
+  /** A message was written instead of an answer, and the model has not read it yet. */
+  private unheard = false;
   private closing = false;
   private dead: string | null = null;
   private held: AgentInput[] = [];
@@ -293,12 +295,12 @@ class ClaudeSession implements AgentSession {
     if (o.mcpServer?.source === 'sdk' && o.mcpServer.name === OFFICE) return { behavior: 'allow', updatedInput: input };
     if (name === 'AskUserQuestion') {
       const questions = (Array.isArray(input.questions) ? input.questions : []) as ApprovalQuestion[];
-      const a = await ctx.approve({ kind: 'question', toolName: name, title: questions[0]?.question ?? 'Has a question', detail: { questions }, canAlwaysAllow: false }, o.signal);
-      return a.decision === 'answered' ? { behavior: 'allow', updatedInput: { ...input, answers: a.answers ?? {} } } : { behavior: 'deny', message: a.note ?? 'The CEO did not answer.' };
+      const a = await this.approve({ kind: 'question', toolName: name, title: questions[0]?.question ?? 'Has a question', detail: { questions }, canAlwaysAllow: false }, o.signal);
+      return a.decision === 'answered' ? { behavior: 'allow', updatedInput: { ...input, answers: a.answers ?? {} } } : { behavior: 'deny', message: a.instead ? refusal(a) : (a.note ?? 'The CEO did not answer.') };
     }
     if (name === 'ExitPlanMode') {
-      const a = await ctx.approve({ kind: 'plan', toolName: name, title: 'Approve the plan', detail: { plan: String(input.plan ?? this.t.lastText) }, canAlwaysAllow: false }, o.signal);
-      if (a.decision !== 'approved') return { behavior: 'deny', message: a.note ? `The CEO wants changes to the plan: ${a.note}` : 'The CEO did not approve the plan.' };
+      const a = await this.approve({ kind: 'plan', toolName: name, title: 'Approve the plan', detail: { plan: String(input.plan ?? this.t.lastText) }, canAlwaysAllow: false }, o.signal);
+      if (a.decision !== 'approved') return { behavior: 'deny', message: a.instead ? refusal(a) : a.note ? `The CEO wants changes to the plan: ${a.note}` : 'The CEO did not approve the plan.' };
       if (this.autonomy === 'plan') {
         this.autonomy = 'ask';
         ctx.emit({ type: 'autonomy', autonomy: 'ask' });
@@ -306,12 +308,20 @@ class ClaudeSession implements AgentSession {
       return { behavior: 'allow', updatedInput: input, updatedPermissions: [{ type: 'setMode', mode: MODE[this.autonomy], destination: 'session' }] };
     }
     if (this.autonomy === 'full') return { behavior: 'allow', updatedInput: input };
-    const a = await ctx.approve({ kind: 'tool', toolName: name, ...(await this.explainCall(name, input, o)), canAlwaysAllow: !o.suppressAlwaysAllowRule && !!o.suggestions?.length }, o.signal);
+    const a = await this.approve({ kind: 'tool', toolName: name, ...(await this.explainCall(name, input, o)), canAlwaysAllow: !o.suppressAlwaysAllowRule && !!o.suggestions?.length }, o.signal);
     if (a.decision === 'approved') {
       return { behavior: 'allow', updatedInput: input, ...(a.always && o.suggestions ? { updatedPermissions: o.suggestions.map((s) => ({ ...s, destination: 'session' as const })) } : {}) };
     }
-    return { behavior: 'deny', message: a.decision === 'expired' ? 'Nobody answered the approval request.' : `The CEO did not allow this.${a.note ? ` They said: ${a.note}` : ''}` };
+    return { behavior: 'deny', message: refusal(a) };
   };
+
+  /** Several calls can come in one step. After a new message, the others are not asked about before it was read. */
+  private async approve(req: ApprovalRequest, signal: AbortSignal): Promise<ApprovalAnswer> {
+    if (this.unheard) return { decision: 'expired', instead: true };
+    const a = await this.ctx.approve(req, signal);
+    if (a.instead) this.unheard = true;
+    return a;
+  }
 
   private async explainCall(name: string, input: Record<string, unknown>, o: Parameters<CanUseTool>[2]) {
     const { cwd } = this.ctx;
@@ -402,8 +412,10 @@ class ClaudeSession implements AgentSession {
 
   private partial(ev: { type: string; [k: string]: unknown }): void {
     const { ctx } = this;
-    if (ev.type === 'message_start') this.stream = { id: String((ev.message as { id: string }).id), blocks: new Map() };
-    else if (ev.type === 'content_block_start') {
+    if (ev.type === 'message_start') {
+      this.unheard = false;
+      this.stream = { id: String((ev.message as { id: string }).id), blocks: new Map() };
+    } else if (ev.type === 'content_block_start') {
       const b = ev.content_block as Block;
       this.stream.blocks.set(Number(ev.index), { type: b.type, id: String(b.id ?? ''), name: String(b.name ?? '') });
       if (b.type === 'tool_use') ctx.emit({ type: 'tool-input-delta', callId: String(b.id), name: String(b.name), json: '' });
@@ -447,6 +459,7 @@ class ClaudeSession implements AgentSession {
 
     this.begin();
     this.active = false;
+    this.unheard = false;
     this.t.abandonCalls();
     const text = m.subtype === 'success' ? m.result || this.t.lastText : this.t.lastText;
     if (this.interrupting) ctx.emit({ type: 'turn-end', outcome: 'interrupted', text });

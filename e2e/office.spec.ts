@@ -177,6 +177,20 @@ test('the five screens, one of them large', async () => {
   await page.keyboard.press('Escape');
 });
 
+test('something else said while a request is open drops the request', async () => {
+  const e = await who(/wind direction/);
+  await goTo(e.name);
+  const requests = file(e.name).getByRole('article').filter({ has: page.getByRole('button', { name: 'Deny' }) });
+  await say(e.name, 'Add a rate limiter to the shop and cover it with tests');
+  await expect(requests).toHaveCount(1, { timeout: 60_000 });
+  await say(e.name, 'What is the weather like?');
+  await expect(requests).toHaveCount(0);
+  await expect(file(e.name).getByRole('log')).toContainText(/Skipped: Create .*rate-limiter\.mjs/);
+  await expect(file(e.name).getByRole('log')).toContainText('Got it. Tell me when you want me to start.', { timeout: 30_000 });
+  await expect.poll(async () => (await state()).employees.find((x) => x.id === e.id)?.status).toBe('completed');
+  expect((await state()).approvals.filter((a) => a.employeeId === e.id && a.status === 'pending')).toEqual([]);
+});
+
 test('the lead at the front desk chats, looks into the folders and calls somebody', async () => {
   const e = await who(/release build/);
   await goTo('Claude');

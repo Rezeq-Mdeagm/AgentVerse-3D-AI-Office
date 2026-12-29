@@ -183,6 +183,7 @@ export class LoopSession implements AgentSession {
           return;
         }
         await this.checkpoint(signal);
+        this.tools.unheard = false;
         const r = await this.client.step({
           system: ctx.systemPrompt,
           history: this.history,

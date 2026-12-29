@@ -5,7 +5,7 @@ import type { Live } from '../events/live.ts';
 import { errorMessage } from '../lib/errors.ts';
 import { samePath } from '../lib/files.ts';
 import type { ProviderRegistry } from '../providers/registry.ts';
-import type { OfficeTool } from '../providers/types.ts';
+import { refusal, type OfficeTool } from '../providers/types.ts';
 import type { SessionManager } from '../sessions/manager.ts';
 import type { Artifacts } from './artifacts.ts';
 import type { Library } from './library.ts';
@@ -64,7 +64,7 @@ export function teamTools({ id: employeeId, role }: Pick<Employee, 'id' | 'role'
   const mayHandOver = async (title: string, reason: string, signal: AbortSignal | undefined, toEmployeeId?: string, always = false): Promise<string | null> => {
     if (d.settings().handoffPolicy === 'auto' || (role === 'lead' && !always)) return null;
     const r = await d.sessions.approveFor(employeeId, { kind: 'handoff', toolName: 'delegate_task', title, detail: { reason, ...(toEmployeeId ? { toEmployeeId } : {}) }, canAlwaysAllow: false }, signal);
-    return r.decision === 'approved' ? null : `The CEO did not allow this.${r.note ? ` They said: ${r.note}` : ''}`;
+    return r.decision === 'approved' ? null : refusal(r);
   };
   const colleague = async (name: string): Promise<Employee> => {
     const c = await d.people.byName(name);
@@ -153,7 +153,7 @@ export function teamTools({ id: employeeId, role }: Pick<Employee, 'id' | 'role'
 
     define('ask_ceo', 'Ask the CEO a question and wait for the answer. Only for decisions you cannot make yourself.', z.object({ question: z.string().min(1).max(1000), options: z.array(z.string().max(200)).max(6).default([]) }), async (a, signal) => {
       const r = await d.sessions.approveFor(employeeId, { kind: 'question', toolName: 'ask_ceo', title: a.question, detail: { questions: [{ question: a.question, options: a.options.map((label) => ({ label })) }] }, canAlwaysAllow: false }, signal);
-      if (r.decision !== 'answered') return { ok: false, text: r.note ? `The CEO did not answer the question. They said: ${r.note}` : 'The CEO did not answer.' };
+      if (r.decision !== 'answered') return { ok: false, text: r.instead ? refusal(r) : r.note ? `The CEO did not answer the question. They said: ${r.note}` : 'The CEO did not answer.' };
       return `The CEO answers: ${Object.values(r.answers ?? {}).join('; ')}`;
     }),
 

@@ -107,6 +107,24 @@ describe.skipIf(!CODEX)('Codex sessions', () => {
     expect(lastRequest()).toContain('No commands please');
   });
 
+  it('drops an open request when you write something else, and does what you wrote', async () => {
+    const alex = await open((_b, n) => (n === 0 ? { tools: [run('touch a.txt')] } : { text: 'Then we leave it.' }), { autonomy: 'ask' });
+    const turn = say(alex.id, 'Make files');
+    const asked = await o.until('the request', async () => (await o.store.approvals.where(`WHERE status = 'pending'`))[0]);
+    // A question, which would be answered on the side if nothing was open.
+    const r = await o.sessions.message(alex.id, { text: 'Why do we need these files?', mode: 'question', interrupt: false, voice: false }, { kind: 'ceo', name: 'You' }, null);
+    expect(r.delivery).toBe('now');
+    expect((await turn).text).toBe('Then we leave it.');
+    // Nothing was done, nothing is open, and nothing else was asked about before the message was read.
+    expect(await o.store.approvals.where(`WHERE status = 'pending'`)).toEqual([]);
+    expect(await o.store.approvals.where('')).toHaveLength(1);
+    expect(await o.store.approvals.get(asked.id)).toMatchObject({ status: 'expired' });
+    expect(lastRequest()).toContain('Why do we need these files?');
+    expect(o.of('tool.ended', alex.id).some((e) => e.type === 'tool.ended' && e.ok)).toBe(false);
+    await o.until('the reminder is gone', async () => (await o.store.notifications.where('')).filter((n) => n.kind === 'approval').every((n) => n.readAt));
+    expect((await o.now(alex.id)).status).toBe('completed');
+  });
+
   it('may edit freely and still asks before commands', async () => {
     const alex = await open((_b, n) => (n === 0 ? { tools: [patch('*** Begin Patch\n*** Add File: a.txt\n+one\n*** End Patch')] } : n === 1 ? { tools: [run('touch b.txt')] } : { text: 'Done.' }), { autonomy: 'edits' });
     const turn = say(alex.id, 'Go');

@@ -16,6 +16,12 @@ export class Notifications {
     return n;
   }
 
+  /** What an agent asked for is settled, so nobody has to be reminded of it. */
+  async settled(employeeId: string, body: string): Promise<void> {
+    const rows = await this.store.db.query(`UPDATE notifications SET read_at = now() WHERE read_at IS NULL AND employee_id = $1 AND kind IN ('approval','input_needed') AND body = $2 RETURNING *`, [employeeId, body.slice(0, 600)]);
+    if (rows.length) this.bus.upsert('notifications', ...rows.map((r) => this.store.notifications.toEntity(r)));
+  }
+
   async read(ids: string[] | 'all'): Promise<void> {
     const rows =
       ids === 'all'

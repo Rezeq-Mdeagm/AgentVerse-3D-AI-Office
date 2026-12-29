@@ -48,6 +48,15 @@ export interface ApprovalAnswer {
   note?: string;
   always?: boolean;
   answers?: Record<string, string>;
+  /** The CEO wrote a new message instead of answering. The agent gets it right after this. */
+  instead?: boolean;
+}
+
+/** What the agent hears when it may not do something. */
+export function refusal(a: ApprovalAnswer): string {
+  if (a.instead) return 'The CEO did not answer this request and wrote a new message instead, which follows. The request is closed and nothing was done. Do what the message says, and only ask again if it is still needed.';
+  if (a.decision === 'expired') return 'Nobody answered the approval request.';
+  return `The CEO did not allow this.${a.note ? ` They said: ${a.note}` : ''}`;
 }
 
 /** A capability the office itself gives every agent, e.g. handing work to a colleague. */

@@ -265,6 +265,7 @@ function Composer({ e, files }: { e: Employee; files: Attachments }) {
   const v = useVoice();
   const speak = usePrefs((s) => s.speak);
   const input = useRef<HTMLTextAreaElement>(null);
+  const asking = useOffice((s) => list(s.approvals).some((a) => a.employeeId === e.id && a.status === 'pending'));
   const active = isBusy(e.status), staff = e.role === 'staff';
   // Until you choose, a question is asked on the side and everything else is an instruction.
   const now: Mode = observed ? 'question' : (mode ?? (isQuestion(text) ? 'question' : 'instruction'));
@@ -321,7 +322,7 @@ function Composer({ e, files }: { e: Employee; files: Attachments }) {
       k.currentTarget.blur();
     }
   };
-  const hint = now === 'question' ? (active && can?.asides && !files.items.length ? `${e.name} answers on the side. The work goes on.` : '') : active ? (cut ? 'The current work stops first.' : `${e.name} gets this with the next step.`) : working && now === 'instruction' ? 'This belongs to the open task.' : '';
+  const hint = asking && now !== 'question' && cut ? 'The open request is dropped and the current work stops first.' : asking ? `Or answer with a message. It replaces the open request.` : now === 'question' ? (active && can?.asides && !files.items.length ? `${e.name} answers on the side. The work goes on.` : '') : active ? (cut ? 'The current work stops first.' : `${e.name} gets this with the next step.`) : working && now === 'instruction' ? 'This belongs to the open task.' : '';
   const wish = e.role === 'lead' ? `Ask ${e.name} anything` : now === 'question' ? `Ask ${e.name} something` : now === 'feedback' ? `Tell ${e.name} what was good or should change` : `Tell ${e.name} what to do`;
   // A chat needs no buttons for what kind of sentence it is. They matter when somebody is at work.
   const kinds = !observed && (staff || active);

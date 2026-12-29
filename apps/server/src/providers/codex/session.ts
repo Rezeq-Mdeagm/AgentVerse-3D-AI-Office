@@ -4,7 +4,7 @@ import { relativeTo } from '../../lib/files.ts';
 import { jsonSchema } from '../loop/tools.ts';
 import { noUsage } from '../loop/session.ts';
 import { isPicture } from '../pictures.ts';
-import type { AgentInput, AgentSession, ApprovalAnswer, ApprovalRequest, AsideResult, SessionContext } from '../types.ts';
+import { refusal, type AgentInput, type AgentSession, type ApprovalAnswer, type ApprovalRequest, type AsideResult, type SessionContext } from '../types.ts';
 import { CodexTranslator, changeToDiff, helperName, planOf, plainCommand } from './translate.ts';
 import type { CodexServer, Params, ThreadHandler } from './rpc.ts';
 
@@ -238,6 +238,8 @@ export class CodexSession implements AgentSession, ThreadHandler {
   /** Codex takes a yes or a no. What you said along with a no is told to the agent as a message. */
   private verdict(a: ApprovalAnswer): string {
     if (a.decision === 'approved') return a.always ? 'acceptForSession' : 'accept';
+    // The new message was handed in already, so the turn goes on with it.
+    if (a.instead) return 'decline';
     if (a.decision === 'expired') return 'cancel';
     if (a.note && this.turnId) void this.server.call('turn/steer', { threadId: this.threadId, expectedTurnId: this.turnId, input: [textPart(`The CEO did not allow this. They said: ${a.note}`)] }).catch(() => undefined);
     return 'decline';
@@ -268,7 +270,7 @@ export class CodexSession implements AgentSession, ThreadHandler {
       case 'item/tool/requestUserInput': {
         const questions = p.questions as { id: string; header: string; question: string; options: { label: string; description: string }[] | null }[];
         const a = await this.approve({ kind: 'question', toolName: 'request_user_input', title: questions[0]?.question ?? 'Has a question', detail: { questions: questions.map((q) => ({ question: q.question, header: q.header, options: q.options ?? [] })) }, canAlwaysAllow: false });
-        return { answers: Object.fromEntries(questions.map((q) => [q.id, { answers: a.decision === 'answered' ? [a.answers?.[q.question] ?? ''] : [a.note ?? 'The CEO did not answer.'] }])) };
+        return { answers: Object.fromEntries(questions.map((q) => [q.id, { answers: a.decision === 'answered' ? [a.answers?.[q.question] ?? ''] : [a.instead ? refusal(a) : (a.note ?? 'The CEO did not answer.')] }])) };
       }
       case 'item/tool/call': {
         const tool = this.ctx.tools.find((t) => t.name === p.tool);

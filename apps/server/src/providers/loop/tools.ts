@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { isTestCommand, oneLine, type Autonomy, type PlanStep } from '@agentverse/shared';
-import type { SessionContext } from '../types.ts';
+import { refusal, type SessionContext } from '../types.ts';
 import { diffText, isInside, looksBinary, relativeTo, resolveInside, walk } from '../../lib/files.ts';
 import { runCommand } from '../../lib/run.ts';
 import { isAbort, errorMessage } from '../../lib/errors.ts';
@@ -76,6 +76,8 @@ export class ToolRunner {
   private readonly env: NodeJS.ProcessEnv;
   private autonomy: Autonomy;
   private alwaysAllowed = new Set<string>();
+  /** A message was written instead of an answer. Nothing else is asked before the model has read it. */
+  unheard = false;
 
   constructor(ctx: SessionContext, env: NodeJS.ProcessEnv) {
     this.ctx = ctx;
@@ -191,12 +193,14 @@ export class ToolRunner {
 
   private async permit(kind: 'files' | 'commands', signal: AbortSignal, req: { title: string; tool: string; detail: Record<string, unknown> }): Promise<string | null> {
     if (this.autonomy === 'full' || (kind === 'files' && this.autonomy === 'edits') || this.alwaysAllowed.has(kind)) return null;
+    if (this.unheard) return refusal({ decision: 'expired', instead: true });
     const a = await this.ctx.approve({ kind: 'tool', toolName: req.tool, title: req.title, detail: req.detail, canAlwaysAllow: true }, signal);
     if (a.decision === 'approved') {
       if (a.always) this.alwaysAllowed.add(kind);
       return null;
     }
-    return a.decision === 'expired' ? 'Nobody answered the approval request.' : `The CEO did not allow this.${a.note ? ` They said: ${a.note}` : ''}`;
+    this.unheard = !!a.instead;
+    return refusal(a);
   }
 
   private async writeChecked(rel: string, before: string | null, after: string, tool: string, signal: AbortSignal): Promise<ToolResult> {

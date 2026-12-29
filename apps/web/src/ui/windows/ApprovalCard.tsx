@@ -4,10 +4,23 @@ import { api } from '../../net/api.ts';
 import { useCanManage } from '../../state/office.ts';
 import { attempt } from '../../state/ui.ts';
 import { Code, Diff } from '../code.tsx';
+import { Icon } from '../icons.tsx';
 import { Ago, Button, Markdown, cx } from '../kit.tsx';
 import { PersonLink, useEmployee } from '../parts.tsx';
 
 const WHAT: Record<Approval['kind'], string> = { tool: 'asks for permission', question: 'has a question', plan: 'wants to start with this plan', handoff: 'wants to hand over work' };
+
+const SETTLED: Record<Approval['status'], string> = { approved: 'Approved', denied: 'Denied', answered: 'Answered', expired: 'Skipped', pending: '' };
+
+/** A settled request needs no attention any more, so one quiet line is left of it. */
+function Closed({ a }: { a: Approval }) {
+  return (
+    <p className="flex min-w-0 items-center gap-1.5 text-[14.5px] text-ink3" title={a.title}>
+      <Icon name={a.status === 'approved' || a.status === 'answered' ? 'check' : 'close'} size={16} className="shrink-0" />
+      <span className="truncate">{SETTLED[a.status]}: {a.title}{a.note ? ` (${a.note})` : ''}</span>
+    </p>
+  );
+}
 
 /** One open request. The agent waits until somebody answers here. */
 export function ApprovalCard({ a, named = false }: { a: Approval; named?: boolean }) {
@@ -17,8 +30,9 @@ export function ApprovalCard({ a, named = false }: { a: Approval; named?: boolea
   const open = a.status === 'pending';
   const send = (b: Parameters<typeof api.decide>[1], done: string) => attempt(() => api.decide(a.id, b), done);
   const d = a.detail;
+  if (!open) return <Closed a={a} />;
   return (
-    <article className={cx('grid grid-cols-1 gap-3 rounded-lg border p-3.5', open ? 'border-[#e2b51f] bg-hilite-soft' : 'border-rule bg-well')}>
+    <article className={cx('grid grid-cols-1 gap-3 rounded-lg border p-3.5', 'border-[#e2b51f] bg-hilite-soft')}>
       <header className="grid gap-0.5">
         <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-[14px] text-ink2">
           <span className={named ? '' : 'inline-block first-letter:uppercase'}>{named && <><PersonLink id={a.employeeId} />{' '}</>}{WHAT[a.kind]}{to && <> to <PersonLink id={to.id} /></>}</span>
@@ -34,9 +48,7 @@ export function ApprovalCard({ a, named = false }: { a: Approval; named?: boolea
       {d.plan && <div className="max-h-80 overflow-auto rounded-md border border-rule bg-sheet p-3"><Markdown text={d.plan} /></div>}
       {!d.command && !d.diff && !d.plan && !d.path && !d.questions && d.input && Object.keys(d.input).length > 0 && <div className="max-h-56 overflow-auto rounded-md bg-carbon p-3"><Code text={JSON.stringify(d.input, null, 2)} path="input.json" /></div>}
 
-      {!open ? (
-        <p className="text-[14.5px] text-ink2">{{ approved: 'Approved', denied: 'Denied', answered: 'Answered', expired: 'No longer needed', pending: '' }[a.status]}{a.note ? `: ${a.note}` : ''}</p>
-      ) : !may ? (
+      {!may ? (
         <p className="text-[14.5px] text-ink2">Your account can look, but not answer.</p>
       ) : a.kind === 'question' ? (
         <Answer a={a} send={send} />

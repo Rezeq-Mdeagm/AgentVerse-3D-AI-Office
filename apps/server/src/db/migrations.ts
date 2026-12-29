@@ -125,4 +125,6 @@ export const MIGRATIONS: string[][] = [
 
     `ALTER TABLE events DROP COLUMN demo, ADD COLUMN past boolean NOT NULL DEFAULT false`,
   ],
+  /* Reminders were stored with quotation marks around their text. */
+  [`UPDATE notifications SET body = body::jsonb #>> '{}' WHERE body LIKE '"%"'`],
 ];
