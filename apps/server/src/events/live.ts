@@ -3,7 +3,8 @@ import type { Db } from '../db/db.ts';
 import type { Log } from '../lib/log.ts';
 
 export type LiveListener = (m: ServerMessage) => void;
-export type EventContext = Partial<Omit<EventMeta, 'seq' | 'at'>>;
+/** `at` is only given for things that happened before they were read, together with `past`. */
+export type EventContext = Partial<Omit<EventMeta, 'seq'>>;
 
 /** Sends messages to other server processes and receives theirs. */
 export interface Fanout {
@@ -95,11 +96,11 @@ export class Live {
         const values = batch.map(({ body, ctx }) => {
           const { type, ...rest } = body;
           const at = params.length;
-          params.push(type, ctx.employeeId ?? null, ctx.sessionId ?? null, ctx.taskId ?? null, ctx.demo ?? false, JSON.stringify(rest));
-          return `($${at + 1}, $${at + 2}::uuid, $${at + 3}::uuid, $${at + 4}::uuid, $${at + 5}::boolean, $${at + 6}::jsonb)`;
+          params.push(type, ctx.employeeId ?? null, ctx.sessionId ?? null, ctx.taskId ?? null, ctx.past ?? false, ctx.at ?? null, JSON.stringify(rest));
+          return `($${at + 1}, $${at + 2}::uuid, $${at + 3}::uuid, $${at + 4}::uuid, $${at + 5}::boolean, coalesce($${at + 6}::timestamptz, now()), $${at + 7}::jsonb)`;
         });
         const rows = await this.db.query<{ seq: number; at: string }>(
-          `INSERT INTO events (type, employee_id, session_id, task_id, demo, body) VALUES ${values.join(', ')} RETURNING seq, at`,
+          `INSERT INTO events (type, employee_id, session_id, task_id, past, at, body) VALUES ${values.join(', ')} RETURNING seq, at`,
           params,
         );
         const items = batch.map(({ body, ctx }, i): AgentEvent => ({
@@ -108,10 +109,12 @@ export class Live {
           employeeId: ctx.employeeId ?? null,
           sessionId: ctx.sessionId ?? null,
           taskId: ctx.taskId ?? null,
-          demo: ctx.demo ?? false,
+          past: ctx.past ?? false,
           ...body,
         }));
-        this.send({ t: 'events', items });
+        // What was read from the history of a session is fetched by whoever wants to see it. For the rest of the office it is not news.
+        const news = items.filter((e) => !e.past);
+        if (news.length) this.send({ t: 'events', items: news });
         for (const [i, e] of items.entries()) {
           batch[i]!.resolve(e);
           for (const fn of this.eventListeners) {
@@ -137,7 +140,7 @@ export function eventFromRow(r: Record<string, unknown>): AgentEvent {
     employeeId: r.employee_id as string | null,
     sessionId: r.session_id as string | null,
     taskId: r.task_id as string | null,
-    demo: r.demo as boolean,
+    past: r.past as boolean,
     type: r.type as string,
     ...(r.body as object),
   } as AgentEvent;

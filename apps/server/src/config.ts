@@ -17,8 +17,9 @@ export interface Config {
   trustProxy: boolean;
   logLevel: string;
   claudePath: string | null;
+  /** Your own Codex program, instead of one on the PATH or the one the office installs. */
+  codexPath: string | null;
   webDir: string | null;
-  demoSpeed: number;
   env: NodeJS.ProcessEnv;
   /** The environment before .env was read: what Claude Code would see in the person's own terminal. */
   shellEnv: NodeJS.ProcessEnv;
@@ -69,8 +70,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustProxy: env.TRUST_PROXY === 'true',
     logLevel: env.LOG_LEVEL || 'info',
     claudePath: env.CLAUDE_CODE_PATH || null,
+    codexPath: env.CODEX_PATH || null,
     webDir,
-    demoSpeed: Math.max(0.1, Number(env.DEMO_SPEED || 1)),
     env,
     shellEnv,
   };

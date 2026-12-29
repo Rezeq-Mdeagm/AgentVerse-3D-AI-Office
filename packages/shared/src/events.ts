@@ -1,5 +1,6 @@
-import type { ArtifactKind, Autonomy, Id, IsoTime, PlanStep, ProviderId, ReviewStatus, SessionOrigin, Usage } from './model.ts';
+import type { ArtifactKind, Attachment, Autonomy, Id, IsoTime, PlanStep, ProviderId, ReviewStatus, SessionOrigin, Usage } from './model.ts';
 import type { ToolCategory } from './status.ts';
+import { effortLabel } from './model.ts';
 import { formatTokens, formatUsd } from './text.ts';
 
 export type MessageMode = 'instruction' | 'question' | 'feedback' | 'report' | 'task' | 'handoff' | 'meeting';
@@ -14,7 +15,7 @@ export type EventBody =
   | { type: 'session.history'; imported: number }
   | { type: 'turn.started'; mode: MessageMode }
   | { type: 'turn.ended'; outcome: 'success' | 'interrupted' | 'error' | 'limit'; error?: string; usage: Usage; costUsd: number | null; durationMs: number; model?: string | null; modelCalls?: number }
-  | { type: 'message.sent'; text: string; from: Sender; mode: MessageMode; voice?: boolean; delivery: 'now' | 'queued' | 'aside' }
+  | { type: 'message.sent'; text: string; from: Sender; mode: MessageMode; voice?: boolean; attachments?: Attachment[]; delivery: 'now' | 'queued' | 'aside' }
   | { type: 'message.reply'; messageId: string; text: string; aside?: boolean; subagent?: string }
   | { type: 'reasoning.summary'; text: string }
   | { type: 'tool.started'; callId: string; name: string; category: ToolCategory; summary: string; input: Record<string, unknown>; subagent?: string }
@@ -35,7 +36,7 @@ export type EventBody =
   | { type: 'meeting.started'; meetingId: Id; topic: string; participantIds: Id[] }
   | { type: 'meeting.spoke'; meetingId: Id; text: string }
   | { type: 'meeting.ended'; meetingId: Id; topic: string; summary: string | null }
-  | { type: 'control'; action: 'interrupt' | 'pause' | 'pause.effective' | 'resume' | 'stop' | 'model' | 'autonomy'; detail?: string; autonomy?: Autonomy }
+  | { type: 'control'; action: 'interrupt' | 'pause' | 'pause.effective' | 'resume' | 'stop' | 'model' | 'effort' | 'autonomy' | 'compact'; detail?: string; autonomy?: Autonomy }
   | { type: 'employee.changed'; what: string }
   | { type: 'notice'; level: 'info' | 'warning' | 'error'; text: string };
 
@@ -47,8 +48,8 @@ export interface EventMeta {
   employeeId: Id | null;
   sessionId: Id | null;
   taskId: Id | null;
-  /** True when a scripted demo employee produced it. */
-  demo: boolean;
+  /** True when it happened before the session came into this office, and was read from its history. */
+  past: boolean;
 }
 
 export type AgentEvent = EventMeta & EventBody;
@@ -132,6 +133,8 @@ export function describeEvent(e: EventBody): string {
         resume: 'Resumed',
         stop: 'Session closed by you',
         model: `Model changed to ${e.detail ?? 'default'}`,
+        effort: `Effort changed to ${effortLabel(e.detail ?? 'default').toLowerCase()}`,
+        compact: 'The conversation was summed up to make room',
         autonomy: `Permissions changed: ${e.detail ?? ''}`,
       }[e.action];
     case 'employee.changed':
@@ -141,7 +144,7 @@ export function describeEvent(e: EventBody): string {
   }
 }
 
-/** What a turn cost: calls to the model, tokens and money. Null when no model was involved, as in the demo. */
+/** What a turn cost: calls to the model, tokens and money. Null when no model was involved. */
 export function describeUse(e: EventBody & { type: 'turn.ended' }): string | null {
   const read = e.usage.inputTokens + e.usage.cacheReadTokens + e.usage.cacheWriteTokens;
   if (!e.modelCalls || read + e.usage.outputTokens === 0) return null;
@@ -150,4 +153,4 @@ export function describeUse(e: EventBody & { type: 'turn.ended' }): string | nul
 
 const QUIET: ReadonlySet<EventType> = new Set(['turn.started', 'tool.ended', 'session.history', 'artifact.saved', 'employee.changed', 'approval.decided']);
 /** Events worth a line in a feed. The rest only matter to other views. */
-export const isStory = (e: AgentEvent): boolean => !QUIET.has(e.type) && !(e.type === 'turn.ended' && e.outcome === 'success');
+export const isStory = (e: AgentEvent): boolean => !e.past && !QUIET.has(e.type) && !(e.type === 'turn.ended' && e.outcome === 'success');

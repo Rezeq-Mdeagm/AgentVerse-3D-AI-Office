@@ -1,17 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { describeUse, isQuestion, sentences,
-  STARTER_ROOMS, checkPlan, clip, deriveStatus, deskCapacity, deskSlots, doorOf, estimateCost, footprint, isTestCommand, overlaps, priceFor, seatOf, slugify, spawnPoint, suggestSpot, toolCategory,
+  FLOOR_LENGTH, STARTER_ROOMS, checkPlan, clip, contains, deriveStatus, deskCapacity, deskSlots, doorOf, estimateCost, footprint, headline, isOpen, isTestCommand, lobbyFor, looksOf, nameIn, overlaps, priceFor, randomAppearance, seatOf, slugify, spawnPoint,
+  spotOnFloor, suggestName, suggestSpot, suggestTitle, titleOfAgent, toolCategory,
   type Room, type StatusInputs,
 } from '../src/index.ts';
 
-const rooms: Room[] = STARTER_ROOMS.map(({ department: _d, ...r }, i) => ({ ...r, id: String(i), departmentId: null, projectId: null }));
+const rooms: Room[] = STARTER_ROOMS.map((r, i) => ({ ...r, id: String(i), floorId: 'f', departmentId: null, projectId: null }));
+const [, ceo, board] = rooms as [Room, Room, Room];
+const team: Room = { ...board, id: 't', name: 'Team', kind: 'team', x: 30, w: 12, desks: 4 };
 
 describe('floor plan', () => {
   it('starts with a valid office', () => {
     expect(checkPlan(rooms)).toEqual([]);
   });
   it('gives every desk its own place inside the room', () => {
-    for (const r of rooms) {
+    for (const r of [...rooms, team, { ...team, doorSide: 'e' as const, w: 9, d: 14 }]) {
       const full = { ...r, desks: deskCapacity(r) };
       const slots = deskSlots(full);
       expect(slots).toHaveLength(full.desks);
@@ -29,7 +32,7 @@ describe('floor plan', () => {
   });
   it('keeps people with their backs to the door, whichever wall it is in', () => {
     for (const doorSide of ['n', 's', 'e', 'w'] as const) {
-      const r = { ...rooms[2]!, w: 10, d: 10, doorSide, desks: 1 };
+      const r = { ...team, w: 10, d: 10, doorSide, desks: 1 };
       const [desk] = deskSlots(r);
       const d = doorOf(r);
       const facing = Math.sin(desk!.yaw) * d.nx + Math.cos(desk!.yaw) * d.nz;
@@ -37,29 +40,51 @@ describe('floor plan', () => {
     }
   });
   it('finds overlaps, small rooms and blocked doors', () => {
-    const over = [rooms[0]!, { ...rooms[1]!, x: 5 }];
+    const over = [ceo, { ...board, x: 15 }];
     expect(checkPlan(over).map((p) => p.text)).toContain('Boardroom overlaps CEO office.');
-    expect(checkPlan([{ ...rooms[0]!, w: 4 }])[0]).toMatchObject({ level: 'error' });
-    const blocked = [...rooms, { ...rooms[1]!, id: 'x', name: 'Block', x: 10, z: 9, w: 8, d: 5 }];
+    expect(checkPlan([{ ...ceo, w: 4 }])[0]).toMatchObject({ level: 'error' });
+    const blocked = [...rooms, { ...board, id: 'x', name: 'Block', x: 22, z: 9, w: 8, d: 5 }];
     expect(checkPlan(blocked).some((p) => p.level === 'warning' && p.text.includes('door of Boardroom'))).toBe(true);
   });
   it('places new rooms without covering anything, many times', () => {
     const all = [...rooms];
     for (let i = 0; i < 12; i++) {
       const spot = suggestSpot(all, 8, 9);
-      const next: Room = { ...rooms[2]!, id: `n${i}`, name: `New ${i}`, ...spot, w: 8, d: 9, desks: 2 };
+      const next: Room = { ...team, id: `n${i}`, name: `New ${i}`, ...spot, w: 8, d: 9, desks: 2 };
       expect(all.some((r) => overlaps(r, next))).toBe(false);
       all.push(next);
     }
     expect(checkPlan(all).filter((p) => p.level === 'error')).toEqual([]);
     expect(checkPlan(all)).toEqual([]);
   });
-  it('puts the CEO in the hall, not inside a wall', () => {
-    const s = spawnPoint(rooms);
-    const f = footprint(rooms);
-    expect(rooms.some((r) => s.x > r.x && s.x < r.x + r.w && s.z > r.z && s.z < r.z + r.d)).toBe(false);
+  it('lets the CEO arrive in the lobby, or in the hall of a floor without one', () => {
+    expect(contains(rooms[0]!, spawnPoint(rooms).x, spawnPoint(rooms).z)).toBe(true);
+    const upstairs = rooms.slice(1), s = spawnPoint(upstairs), f = footprint(upstairs);
+    expect(upstairs.some((r) => contains(r, s.x, s.z))).toBe(false);
     expect(s.x).toBeGreaterThan(f.x);
     expect(s.x).toBeLessThan(f.x + f.w);
+  });
+  it('fills a floor on both sides of the hall, and then says that it is full', () => {
+    const all = [...rooms];
+    for (let i = 0; i < 40; i++) {
+      const spot = spotOnFloor(all, 10, 9);
+      if (!spot) break;
+      all.push({ ...team, id: `n${i}`, name: `New ${i}`, ...spot, w: 10, d: 9, desks: 6 });
+    }
+    expect(all.length - rooms.length).toBe(4);
+    expect(new Set(all.slice(-4).map((r) => r.doorSide))).toEqual(new Set(['n', 's']));
+    expect(footprint(all).w).toBeLessThanOrEqual(FLOOR_LENGTH);
+    expect(checkPlan(all)).toEqual([]);
+    // An empty floor starts at its corner, and fills in the same way.
+    const upper: Room[] = [];
+    for (let spot = spotOnFloor(upper, 10, 9); spot; spot = spotOnFloor(upper, 10, 9)) upper.push({ ...team, id: `u${upper.length}`, name: `Up ${upper.length}`, ...spot, w: 10, d: 9, desks: 6 });
+    expect(upper.length).toBe(10);
+    expect(checkPlan(upper)).toEqual([]);
+  });
+  it('finds a place for the lobby in an office that has none', () => {
+    const old = rooms.filter((r) => !isOpen(r)), lobby: Room = { ...lobbyFor(old), id: 'l', floorId: 'f', departmentId: null, projectId: null };
+    expect(checkPlan([...old, lobby])).toEqual([]);
+    expect(lobby.x + lobby.w).toBe(footprint(old).x);
   });
 });
 
@@ -82,6 +107,41 @@ describe('status', () => {
     [{ inMeeting: true }, 'meeting'],
   ] as [Partial<StatusInputs>, string][])('%o is %s', (over, want) => {
     expect(deriveStatus({ ...base, ...over })).toBe(want);
+  });
+});
+
+describe('names and titles from a description', () => {
+  it.each([
+    ['You are a senior code reviewer. Look at every pull request.', 'Senior Code Reviewer'],
+    ['You are an iOS developer who knows SwiftUI', 'iOS Developer'],
+    ['I need a Node.js backend developer for the shop', 'Node.js Backend Developer'],
+    ['Checks our pages for security holes and leaked secrets', 'Security Engineer'],
+    ['Writes the README, the guides and the changelog', 'Technical Writer'],
+    ['You are a person who answers customer tickets and complaints', 'Support Agent'],
+    ['Somebody nice', null],
+  ])('%s', (text, want) => expect(suggestTitle(text)).toBe(want));
+  it('finds a name that is said, and otherwise one that nobody has', () => {
+    expect(nameIn('A tester named Omar who never sleeps')).toBe('Omar');
+    expect(nameIn('A tester named after nobody')).toBeNull();
+    const a = suggestName([], 42), b = suggestName([a], 42);
+    expect(suggestName([], 42)).toBe(a);
+    expect(b).not.toBe(a);
+    expect(suggestName([`${a} Smith`], 42)).not.toBe(a);
+  });
+  it('gives people a look that fits their name', () => {
+    for (let i = 0; i < 60; i++) {
+      expect(['bob', 'long', 'ponytail', 'bun']).not.toContain(randomAppearance(`a${i}`, 'Adam').hair);
+      expect(randomAppearance(`a${i}`, 'Layla').facialHair).toBe('none');
+    }
+    expect(looksOf('Quinn')).toBeNull();
+    expect(looksOf('Somebody Else')).toBeNull();
+    expect(randomAppearance('x', 'Adam')).toEqual(randomAppearance('x', 'Adam'));
+  });
+  it('makes titles out of file names and requests', () => {
+    expect(titleOfAgent('code-reviewer')).toBe('Code Reviewer');
+    expect(headline('# Fix the login\nIt fails on phones.')).toBe('Fix the login');
+    expect(headline('Please look at the shop. Then tell me what is wrong with it.')).toBe('Please look at the shop');
+    expect(headline('x'.repeat(200)).length).toBeLessThanOrEqual(61);
   });
 });
 

@@ -47,13 +47,11 @@ export class Artifacts {
   private readonly bus: Live;
   private readonly dir: string;
   private readonly log: Log;
-  private readonly isDemo: (employeeId: string) => boolean;
-  constructor(store: Store, bus: Live, dataDir: string, log: Log, isDemo: (employeeId: string) => boolean) {
+  constructor(store: Store, bus: Live, dataDir: string, log: Log) {
     this.store = store;
     this.bus = bus;
     this.dir = path.join(dataDir, 'artifacts');
     this.log = log;
-    this.isDemo = isDemo;
   }
 
   private blob(sha: string): string {
@@ -95,7 +93,7 @@ export class Artifacts {
         : await this.store.artifacts.insert({ employeeId: a.employeeId, projectId: await this.projectOf(a.taskId, a.employeeId), title: a.title ?? baseName(rel), path: rel, root, summary: a.summary ?? null, submitted: !!a.submitted, ...common });
       if (!same) await this.store.db.query('INSERT INTO artifact_versions (artifact_id, version, sha256, size, task_id) VALUES ($1,$2,$3,$4,$5)', [art.id, version, sha, st.size, a.taskId]);
       this.bus.upsert('artifacts', art);
-      void this.bus.record({ type: 'artifact.saved', artifactId: art.id, title: art.title, kind, path: rel, version, submitted: !!a.submitted }, { employeeId: a.employeeId, sessionId: a.sessionId, taskId: art.taskId, demo: this.isDemo(a.employeeId) });
+      void this.bus.record({ type: 'artifact.saved', artifactId: art.id, title: art.title, kind, path: rel, version, submitted: !!a.submitted }, { employeeId: a.employeeId, sessionId: a.sessionId, taskId: art.taskId });
       return art;
     });
   }
@@ -133,7 +131,7 @@ export class Artifacts {
     const a = await this.store.artifacts.update(id, { reviewStatus: status, reviewNote: note });
     if (!a) throw notFound('That deliverable');
     this.bus.upsert('artifacts', a);
-    await this.bus.record({ type: 'artifact.reviewed', artifactId: a.id, title: a.title, status, ...(note ? { note } : {}) }, { employeeId: a.employeeId, sessionId: a.sessionId, taskId: a.taskId, demo: this.isDemo(a.employeeId) });
+    await this.bus.record({ type: 'artifact.reviewed', artifactId: a.id, title: a.title, status, ...(note ? { note } : {}) }, { employeeId: a.employeeId, sessionId: a.sessionId, taskId: a.taskId });
     return a;
   }
 
@@ -158,7 +156,7 @@ export class Artifacts {
       await fs.writeFile(target, stream);
     }
     await this.store.db.query('INSERT INTO artifact_shares (artifact_id, employee_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [a.id, to.id]);
-    void this.bus.record({ type: 'artifact.shared', artifactId: a.id, title: a.title, toEmployeeId: to.id, toName: to.name }, { employeeId: a.employeeId, sessionId: a.sessionId, taskId: a.taskId, demo: this.isDemo(a.employeeId) });
+    void this.bus.record({ type: 'artifact.shared', artifactId: a.id, title: a.title, toEmployeeId: to.id, toName: to.name }, { employeeId: a.employeeId, sessionId: a.sessionId, taskId: a.taskId });
     return where;
   }
 }

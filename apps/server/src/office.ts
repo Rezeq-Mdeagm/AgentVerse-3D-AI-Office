@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import { DEFAULT_SETTINGS, STARTER_DEPARTMENTS, STARTER_ROOMS, type CompanySettings, type Snapshot, type UsageBucket, type UsageReport } from '@agentverse/shared';
+import { DEFAULT_SETTINGS, type CompanySettings, type Snapshot, type UsageBucket, type UsageReport } from '@agentverse/shared';
 import { Auth } from './auth/auth.ts';
 import { SecretBox } from './auth/secrets.ts';
 import type { Config } from './config.ts';
@@ -13,6 +13,8 @@ import type { Claim } from './lib/claim.ts';
 import type { Log } from './lib/log.ts';
 import { errorMessage } from './lib/errors.ts';
 import { Artifacts } from './orchestration/artifacts.ts';
+import { Attachments } from './orchestration/attachments.ts';
+import { Library } from './orchestration/library.ts';
 import { Meetings } from './orchestration/meetings.ts';
 import { Notifications } from './orchestration/notifications.ts';
 import { People } from './orchestration/people.ts';
@@ -35,6 +37,8 @@ export interface Office {
   people: People;
   tasks: TaskBoard;
   artifacts: Artifacts;
+  attachments: Attachments;
+  library: Library;
   meetings: Meetings;
   notifications: Notifications;
   planner: Planner;
@@ -47,13 +51,15 @@ export interface Office {
   saveSettings(p: Partial<CompanySettings>): Promise<CompanySettings>;
   snapshot(): Promise<Snapshot>;
   usage(days: number): Promise<UsageReport>;
-  seed(o: { companyName: string; withDemoTeam: boolean }): Promise<void>;
+  seed(o: { companyName: string }): Promise<void>;
   start(): Promise<void>;
   /** Closes everything. The claim is given back last, right before the database closes. */
   stop(claim?: Claim | null): Promise<void>;
 }
 
 const EVENT_RETENTION_DAYS = 90;
+/** Sessions that nobody talks to are closed after this time. They open again with the next message. */
+const REST_AFTER_MS = 20 * 60_000;
 
 /** Wires the independent parts together. This is the only file that knows all of them. */
 export async function createOffice(config: Config, db: Db, log: Log): Promise<Office> {
@@ -73,29 +79,23 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
   let company: CompanySettings = { ...DEFAULT_SETTINGS, ...((await db.query<{ value: Partial<CompanySettings> }>(`SELECT value FROM settings WHERE key = 'company'`))[0]?.value ?? {}) };
   const settings = () => company;
 
-  // Which employees are scripted. Kept in memory, because every event asks.
-  const demoIds = new Set((await store.employees.where(`WHERE provider = 'demo'`)).map((e) => e.id));
   live.subscribe((m) => {
     // Changes made through another server of this office.
     if (m.t === 'settings') company = m.settings;
-    if (m.t !== 'upsert' || m.entity !== 'employees') return;
-    for (const e of m.items as { id: string; provider: string }[]) {
-      if (registry.has(e.provider) && registry.get(e.provider).demo) demoIds.add(e.id);
-      else demoIds.delete(e.id);
-    }
   });
-  const isDemo = (id: string | null): boolean => id !== null && demoIds.has(id);
 
-  const artifacts = new Artifacts(store, live, config.dataDir, log, isDemo);
-  const tasks = new TaskBoard({ store, bus: live, sessions, notify: notifications, settings, isDemo, log });
-  const meetings = new Meetings(store, live, sessions, people, (id) => tasks.pump(id), isDemo, log);
+  const artifacts = new Artifacts(store, live, config.dataDir, log);
+  const attachments = new Attachments(store, config.dataDir);
+  const library = new Library({ store, bus: live, people, sessions, registry, settings, dataDir: config.dataDir, log });
+  const tasks = new TaskBoard({ store, bus: live, sessions, notify: notifications, settings, attachments, log });
+  const meetings = new Meetings(store, live, sessions, people, (id) => tasks.pump(id), log);
   const view = async () => {
     const [employees, projects, departments, rooms] = await Promise.all([people.employees(), store.projects.where(''), store.departments.where(''), store.rooms.where('')]);
     return { employees, projects, departments, rooms };
   };
   const planner = new Planner({ registry, people, tasks, sessions, meetings, view, log });
 
-  const team = { store, bus: live, sessions, people, tasks, artifacts, meetings: () => meetings, settings, isDemo };
+  const team = { store, bus: live, sessions, people, tasks, artifacts, library, registry, meetings: () => meetings, settings };
   tasks.shareInto = async (t, files) => {
     if (!t.employeeId) return [];
     const e = await people.employee(t.employeeId);
@@ -105,8 +105,10 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
   };
   sessions.hooks = {
     settings,
-    tools: (id) => teamTools(id, team),
+    tools: (e) => teamTools(e, team),
     onTurnStart: () => undefined,
+    onTouched: (r) => library.keep(r),
+    files: (ids) => attachments.files(ids),
     onPlan: (taskId, steps) => void tasks.plan(taskId, steps),
     onFile: (f) => {
       if (f.op !== 'delete') void artifacts.capture(f).catch((e) => log.warn({ err: errorMessage(e), path: f.path }, 'could not keep a file'));
@@ -137,9 +139,10 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
 
   const checkIdle = async (): Promise<void> => {
     await sessions.tick();
+    await sessions.rest(REST_AFTER_MS);
     const limit = company.idleAlertMinutes * 60_000;
     for (const e of sessions.liveEmployees()) {
-      if (!['idle', 'completed'].includes(e.status) || sessions.isObserved(e.id) || isDemo(e.id)) continue;
+      if (!['idle', 'completed'].includes(e.status) || sessions.isObserved(e.id) || e.role !== 'staff') continue;
       const [last] = await db.query<{ at: string }>(`SELECT at FROM events WHERE employee_id = $1 AND type IN ('turn.ended','session.started') ORDER BY seq DESC LIMIT 1`, [e.id]);
       if (!last || Date.now() - Date.parse(last.at) < limit) continue;
       const key = `idle-alert-${e.id}`;
@@ -152,20 +155,22 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
 
   let leading = false, stopped = false;
   const office: Office = {
-    relay: bus, leads: () => leading, config, db, log, store, live, auth, secrets, registry, sessions, people, tasks, artifacts, meetings, notifications, planner, jobs, settings,
+    relay: bus, leads: () => leading, config, db, log, store, live, auth, secrets, registry, sessions, people, tasks, artifacts, attachments, library, meetings, notifications, planner, jobs, settings,
 
     async saveSettings(p) {
       company = { ...company, ...p };
       await db.query(`INSERT INTO settings (key, value) VALUES ('company', $1::jsonb) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()`, [JSON.stringify(company)]);
       live.send({ t: 'settings', settings: company });
       await checkBudget();
+      if (leading && ['showSessions', 'sessionDays', 'sessionsPerRoom'].some((k) => k in p)) void library.scan().catch((e) => log.warn({ err: errorMessage(e) }, 'could not look at the stored sessions'));
       return company;
     },
 
     async snapshot() {
       const recent = (n: number, order = 'created_at') => `ORDER BY ${order} DESC LIMIT ${n}`;
-      const [departments, rooms, projects, employees, agentSessions, taskRows, approvals, arts, notes, meets, providers, events] = await Promise.all([
+      const [departments, floors, rooms, projects, employees, agentSessions, taskRows, approvals, arts, notes, meets, providers, events] = await Promise.all([
         store.departments.where('ORDER BY name'),
+        store.floors.where('ORDER BY level'),
         store.rooms.where('ORDER BY created_at'),
         store.projects.where('ORDER BY created_at'),
         people.employees(),
@@ -175,7 +180,7 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
         store.artifacts.where(recent(400, 'updated_at')),
         store.notifications.where(recent(150)),
         store.meetings.where(recent(30)),
-        registry.all(),
+        registry.infos(),
         db.query(
           `SELECT * FROM (SELECT e.*, row_number() OVER (PARTITION BY employee_id ORDER BY seq DESC) AS rn FROM events e WHERE seq > (SELECT coalesce(max(seq), 0) FROM events) - 20000) x WHERE rn <= 60 ORDER BY seq`,
         ),
@@ -184,7 +189,7 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
       const now = new Map(sessions.liveEmployees().map((e) => [e.id, e]));
       const nowSessions = new Map(sessions.liveSessions().map((s) => [s.id, s]));
       return {
-        departments, rooms, projects, employees: employees.map((e) => now.get(e.id) ?? e), sessions: agentSessions.map((s) => nowSessions.get(s.id) ?? s), tasks: taskRows,
+        departments, floors, rooms, projects, employees: employees.map((e) => now.get(e.id) ?? e), sessions: agentSessions.map((s) => nowSessions.get(s.id) ?? s), tasks: taskRows,
         approvals, artifacts: arts, notifications: notes, meetings: meets, providers, settings: company,
         events: events.map(eventFromRow), seq: events.length ? Number(events.at(-1)!.seq) : 0,
       };
@@ -212,34 +217,13 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
       };
     },
 
-    async seed({ companyName, withDemoTeam }) {
+    async seed({ companyName }) {
       await office.saveSettings({ companyName });
-      if ((await store.rooms.where('LIMIT 1')).length) return;
-      const depts = new Map<string, string>();
-      for (const d of STARTER_DEPARTMENTS) depts.set(d.name, (await people.addDepartment({ ...d })).id);
-      for (const { department, ...r } of STARTER_ROOMS) {
-        const saved = await store.rooms.insert({ ...r, departmentId: department ? (depts.get(department) ?? null) : null, projectId: null });
-        live.upsert('rooms', saved);
-      }
-      if (!withDemoTeam) return;
-      const project = await people.addProject({ name: 'Sample project', description: 'A folder the demo team works in.', workspacePath: '' });
-      const look = (skin: string, hair: string, hairColor: string, outfit: string, outfitColor: string, accentColor: string, trousers: string, more: object = {}) => ({ skin, hair, hairColor, outfit, outfitColor, accentColor, trousers, glasses: 'none', facialHair: 'none', headphones: false, height: 1, build: 1, ...more }) as never;
-      const team = [
-        ['Alex', 'Backend Developer', 'Game Development', 'dry', 'ask', 'Prefers short sentences and passing tests.', look('#d9a077', 'side-part', '#3b2417', 'hoodie', '#24324d', '#e2a33b', '#4a4f58', { facialHair: 'stubble', headphones: true })],
-        ['Sarah', 'Frontend Developer', 'Game Development', 'cheerful', 'full', 'Cares about spacing more than most people care about anything.', look('#f0c9b1', 'bob', '#b5482a', 'sweater', '#3f8f6b', '#e9e6df', '#24324d')],
-        ['Daniel', 'QA Engineer', 'Game Development', 'grumpy', 'full', 'Trusts nothing that has not been run twice.', look('#8a5636', 'buzz', '#17130f', 'shirt', '#e9e6df', '#c94f4a', '#1e2026', { glasses: 'square', facialHair: 'beard', build: 1.08 })],
-        ['Michael', 'Research Analyst', 'Research', 'shy', 'full', 'Counts first, talks later.', look('#e6b393', 'curly', '#6b4226', 'blazer', '#8a6a4f', '#e9e6df', '#33507a', { glasses: 'round' })],
-        ['Emma', 'Automation Engineer', 'Personal Projects', 'dramatic', 'full', 'Believes every task done twice should have been a script.', look('#b97a50', 'ponytail', '#17130f', 'tee', '#d77fa1', '#24324d', '#24324d')],
-      ] as const;
-      const ids: Record<string, string> = {};
-      for (const [name, title, dept, humor, autonomy, personality, appearance] of team) {
-        const e = await people.hire({ name, title, humor, autonomy, personality, appearance, provider: 'demo', model: null, departmentId: depts.get(dept) ?? null, projectId: project.id, roomId: null, desk: null, responsibilities: '' });
-        ids[name] = e.id;
-      }
-      const alex = await tasks.create({ title: 'Build a rate limiter', details: 'Sample task. The demo employees run a fixed script.', employeeId: ids.Alex!, projectId: project.id, priority: 2, requiresReview: true });
-      await tasks.create({ title: 'Build a status page', details: 'Sample task.', employeeId: ids.Sarah!, projectId: project.id });
-      await tasks.create({ title: 'Test the rate limiter', details: 'Sample task. It starts by itself once the rate limiter is approved.', employeeId: ids.Daniel!, projectId: project.id, dependsOn: [alex.id] });
-      await tasks.create({ title: 'Count what is in the project', details: 'Sample task.', employeeId: ids.Michael!, projectId: project.id });
+      if (!(await store.rooms.where('LIMIT 1')).length) await people.starterRooms();
+      // The tools were looked at before there was an office. Now their leads can move in.
+      for (const p of await registry.infos()) if (p.state === 'ready') await people.addLead(p.id);
+      library.open = true;
+      void library.scan().catch((e) => log.warn({ err: errorMessage(e) }, 'could not look at the stored sessions'));
     },
 
     async start() {
@@ -248,24 +232,34 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
       const cut = await sessions.recover();
       await meetings.recover();
       await tasks.recover(cut.tasks);
+      registry.onChecked = (p) => {
+        if (p.state !== 'ready' || stopped) return;
+        void auth.needsSetup().then((empty) => (empty ? null : people.addLead(p.id))).catch((e) => log.warn({ err: errorMessage(e) }, 'could not set up a lead'));
+      };
+      library.open = !(await auth.needsSetup());
+      if (library.open) await people.lobby();
       await jobs.repeat('idle-check', 60_000, checkIdle);
       await jobs.repeat('budget-check', 60_000, checkBudget);
       await jobs.repeat('provider-check', 15 * 60_000, () => registry.checkAll());
       await jobs.repeat('cleanup', 6 * 3_600_000, async () => {
         await db.query(`DELETE FROM events WHERE at < now() - $1 * interval '1 day'`, [EVENT_RETENTION_DAYS]);
         await db.query('DELETE FROM auth_sessions WHERE expires_at < now()');
+        await attachments.clean(EVENT_RETENTION_DAYS);
         await db.query(`DELETE FROM notifications WHERE created_at < now() - $1 * interval '1 day'`, [EVENT_RETENTION_DAYS]);
       });
       jobs.start();
       void registry.checkAll().catch((e) => stopped || log.warn({ err: errorMessage(e) }, 'could not check the providers'));
       if (company.reconnectOnStart) void sessions.reopen(cut.employees);
+      await library.start();
     },
 
     async stop(claim = null) {
       stopped = true;
       meetings.shutdown();
       await jobs.stop();
+      await library.stop();
       await sessions.shutdown();
+      await registry.close();
       await live.settled();
       await db.settle();
       await bus?.close();

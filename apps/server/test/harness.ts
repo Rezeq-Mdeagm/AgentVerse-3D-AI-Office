@@ -8,6 +8,7 @@ import type { Config } from '../src/config.ts';
 import { openDb, type Db } from '../src/db/db.ts';
 import { createLog } from '../src/lib/log.ts';
 import { createOffice, type Office } from '../src/office.ts';
+import { ScriptedProvider } from './scripted.ts';
 
 /** Nothing from the machine that runs the tests may leak in, above all no real credentials. */
 export function cleanEnv(home: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -15,8 +16,18 @@ export function cleanEnv(home: string, extra: Record<string, string> = {}): Node
   return { ...Object.fromEntries(keep.flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : []))), HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), ...extra };
 }
 
+/** Takes a folder of a test away. Agent programs may still write their last file while they end, and Windows keeps folders busy for a while. */
+export function sweep(dir: string): void {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  } catch {
+    /* It lies in a temporary place anyway. */
+  }
+}
+
 export interface TestOffice extends Office {
   dir: string;
+  script: ScriptedProvider;
   events: AgentEvent[];
   messages: ServerMessage[];
   hire(o: Partial<EmployeeCreate> & { name: string }): Promise<Employee>;
@@ -50,14 +61,16 @@ export async function newDatabase(): Promise<string> {
 }
 export const dropDatabase = (url: string): Promise<void> => sql(`DROP DATABASE IF EXISTS ${new URL(url).pathname.slice(1)} WITH (FORCE)`);
 
-export async function testOffice(opts: { env?: Record<string, string>; demoSpeed?: number; config?: Partial<Config>; restartOf?: TestOffice; onDisk?: boolean } = {}): Promise<TestOffice> {
+export async function testOffice(opts: { env?: Record<string, string>; speed?: number; config?: Partial<Config>; restartOf?: TestOffice; onDisk?: boolean } = {}): Promise<TestOffice> {
   const dir = opts.restartOf?.dir ?? mkdtempSync(path.join(os.tmpdir(), 'agentverse-'));
   const env = opts.restartOf?.config.env ?? cleanEnv(dir, opts.env);
   const databaseUrl = opts.config?.databaseUrl ?? opts.restartOf?.config.databaseUrl ?? (SERVER ? await newDatabase() : null);
-  const config: Config = { host: '127.0.0.1', port: 0, dataDir: dir, databaseUrl, redisUrl: null, origins: [], secret: Buffer.alloc(48, 7), secureCookies: false, trustProxy: false, logLevel: 'silent', claudePath: null, webDir: null, demoSpeed: opts.demoSpeed ?? 40, env, shellEnv: env, ...opts.config, ...(databaseUrl ? { databaseUrl } : {}) };
+  const config: Config = { host: '127.0.0.1', port: 0, dataDir: dir, databaseUrl, redisUrl: null, origins: [], secret: Buffer.alloc(48, 7), secureCookies: false, trustProxy: false, logLevel: 'silent', claudePath: null, codexPath: opts.restartOf?.config.codexPath ?? null, webDir: null, env, shellEnv: env, ...opts.config, ...(databaseUrl ? { databaseUrl } : {}) };
   const log = createLog(process.env.TEST_LOG ?? 'silent');
   const db = slow(await openDb(config, log, { memory: !config.databaseUrl && !opts.onDisk && !opts.restartOf }));
   const office = await createOffice(config, db, log);
+  const script = new ScriptedProvider(env, opts.speed ?? 40);
+  office.registry.register(script);
   const events: AgentEvent[] = [];
   const messages: ServerMessage[] = [];
   office.live.subscribe((m) => {
@@ -78,26 +91,21 @@ export async function testOffice(opts: { env?: Record<string, string>; demoSpeed
     }
   };
   return Object.assign(office, {
-    dir, events, messages, until,
-    hire: (o: Partial<EmployeeCreate> & { name: string }) => office.people.hire({ title: 'Backend Developer', departmentId: null, projectId: null, roomId: null, desk: null, personality: '', humor: 'dry', responsibilities: '', provider: 'demo', model: null, autonomy: 'full', ...o } as never),
+    dir, script, events, messages, until,
+    hire: (o: Partial<EmployeeCreate> & { name: string }) => office.people.hire({ title: 'Backend Developer', departmentId: null, projectId: null, roomId: null, desk: null, personality: '', humor: 'dry', responsibilities: '', provider: 'scripted', model: null, effort: null, autonomy: 'full', ...o } as never),
     of: (type: EventType, id?: string) => events.filter((e) => e.type === type && (!id || e.employeeId === id)),
     now: async (id: string) => office.sessions.liveEmployees().find((e) => e.id === id) ?? (await office.people.employee(id)),
     close: async (c: { keep?: boolean } = {}) => {
       await office.stop();
       if (c.keep) return;
       if (databaseUrl && SERVER) await dropDatabase(databaseUrl);
-      try {
-        // Agent programs may still write their last file while they end.
-        rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-      } catch {
-        /* it is only a temporary folder */
-      }
+      sweep(dir);
     },
   });
 }
 
 /** Stops the server and starts it again on the same data. The office must have been opened with `onDisk`. */
-export async function restart(o: TestOffice, opts: { demoSpeed?: number } = {}): Promise<TestOffice> {
+export async function restart(o: TestOffice, opts: { speed?: number } = {}): Promise<TestOffice> {
   await o.close({ keep: true });
   return testOffice({ restartOf: o, ...opts });
 }

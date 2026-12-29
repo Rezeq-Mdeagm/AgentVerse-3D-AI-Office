@@ -49,7 +49,8 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export interface Say {
   thinking?: string;
   text?: string;
-  tools?: { name: string; input: Record<string, unknown> }[];
+  /** With `code`, a tool that takes plain text instead of JSON, as Codex has them. */
+  tools?: { name: string; input: Record<string, unknown>; code?: string; namespace?: string }[];
   /** Wait this long before finishing, so a test can interrupt. */
   holdMs?: number;
   status?: number;
@@ -149,7 +150,14 @@ export function fakeOpenAi(script: Script): Promise<Fake> {
       ev('response.output_item.done', { output_index, item });
     }
     for (const [i, t] of (say.tools ?? []).entries()) {
-      const item = { id: `fc_${n}_${i}`, type: 'function_call', call_id: `call_${n}_${i}`, name: t.name, arguments: JSON.stringify(t.input), status: 'completed' };
+      if (t.code !== undefined) {
+        const item = { id: `ctc_${n}_${i}`, type: 'custom_tool_call', call_id: `call_${n}_${i}`, name: t.name, input: t.code, status: 'completed' };
+        const output_index = add(item);
+        ev('response.output_item.added', { output_index, item: { ...item, input: '', status: 'in_progress' } });
+        ev('response.output_item.done', { output_index, item });
+        continue;
+      }
+      const item = { id: `fc_${n}_${i}`, type: 'function_call', call_id: `call_${n}_${i}`, name: t.name, ...(t.namespace ? { namespace: t.namespace } : {}), arguments: JSON.stringify(t.input), status: 'completed' };
       const output_index = add(item);
       ev('response.output_item.added', { output_index, item: { ...item, arguments: '', status: 'in_progress' } });
       for (const p of pieces(item.arguments)) ev('response.function_call_arguments.delta', { output_index, item_id: item.id, delta: p });

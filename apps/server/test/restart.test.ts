@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,7 +8,7 @@ import { openDb } from '../src/db/db.ts';
 import { createLog } from '../src/lib/log.ts';
 import { claimDatabase, claimFolder, portFree, type Claim } from '../src/lib/claim.ts';
 import { fakeAnthropic, type Fake } from './fakes.ts';
-import { restart, testOffice, type TestOffice } from './harness.ts';
+import { restart, sweep, testOffice, type TestOffice } from './harness.ts';
 
 let o: TestOffice | null = null;
 let fake: Fake | null = null;
@@ -39,7 +39,7 @@ describe('after a restart of the server', () => {
   });
 
   it('says which work was cut off, and continues it when asked to', async () => {
-    o = await testOffice({ onDisk: true, demoSpeed: 1 });
+    o = await testOffice({ onDisk: true, speed: 1 });
     const alex = await o.hire({ name: 'Alex' });
     const t = await o.tasks.create({ title: 'Build a rate limiter', employeeId: alex.id });
     await o.until('work has begun', () => o!.of('tool.started', alex.id).length > 0);
@@ -54,12 +54,12 @@ describe('after a restart of the server', () => {
   });
 
   it('continues cut off work by itself when the CEO turned that on', async () => {
-    o = await testOffice({ onDisk: true, demoSpeed: 1 });
+    o = await testOffice({ onDisk: true, speed: 1 });
     await o.saveSettings({ resumeAfterRestart: true });
     const alex = await o.hire({ name: 'Alex' });
     const t = await o.tasks.create({ title: 'Build a rate limiter', employeeId: alex.id });
     await o.until('work has begun', () => o!.of('tool.started', alex.id).length > 0);
-    o = await restart(o, { demoSpeed: 40 });
+    o = await restart(o, { speed: 40 });
     await o.start();
     await o.until('finished', async () => (await o!.store.tasks.get(t.id))?.status === 'done');
   });
@@ -94,7 +94,7 @@ describe('two servers for one office', () => {
     const again = await claimFolder(dir, 'me');
     expect(again).toHaveProperty('release');
     await (again as Claim).release();
-    rmSync(dir, { recursive: true, force: true });
+    sweep(dir);
   });
 
   it('share a database only one after the other', async () => {

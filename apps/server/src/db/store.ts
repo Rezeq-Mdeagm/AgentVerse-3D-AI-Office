@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Approval, Artifact, Department, Employee, Meeting, Notification, Project, Room, SessionRecord, Task } from '@agentverse/shared';
+import type { Approval, Artifact, Attachment, Department, Employee, Floor, Meeting, Notification, Project, Room, SessionRecord, Task } from '@agentverse/shared';
 import { KeyedLock } from '../lib/async.ts';
 import type { Db, Row } from './db.ts';
 
@@ -7,7 +7,7 @@ const snake = (s: string): string => s.replace(/[A-Z]/g, (c) => '_' + c.toLowerC
 const camel = (s: string): string => s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 
 /** Columns stored as jsonb; everything else is passed through as is. */
-const JSON_COLS = new Set(['appearance', 'deskStyle', 'voice', 'stats', 'usage', 'dependsOn', 'steps', 'detail', 'participantIds', 'turns', 'body', 'payload', 'value', 'prefs', 'item']);
+const JSON_COLS = new Set(['appearance', 'deskStyle', 'voice', 'stats', 'usage', 'dependsOn', 'steps', 'detail', 'participantIds', 'turns', 'body', 'payload', 'value', 'prefs', 'item', 'context', 'attachments']);
 const encode = (key: string, v: unknown): unknown => (v !== null && v !== undefined && JSON_COLS.has(key) ? JSON.stringify(v) : v);
 
 /** A small typed table. Column names only ever come from code, never from a request. */
@@ -70,6 +70,7 @@ export interface Store {
   db: Db;
   departments: Table<Department>;
   projects: Table<Project>;
+  floors: Table<Floor>;
   rooms: Table<Room>;
   employees: Table<Employee>;
   sessions: Table<SessionRecord>;
@@ -78,14 +79,16 @@ export interface Store {
   artifacts: Table<Artifact>;
   notifications: Table<Notification>;
   meetings: Table<Meeting>;
+  attachments: Table<Attachment>;
 }
 
 export function createStore(db: Db): Store {
   return {
     db,
     departments: new Table<Department>(db, 'departments', ['created_at']),
-    projects: new Table<Project>(db, 'projects'),
-    rooms: new Table<Room>(db, 'rooms', ['created_at']),
+    projects: new Table<Project>(db, 'projects', ['auto']),
+    floors: new Table<Floor>(db, 'floors', ['created_at']),
+    rooms: new Table<Room>(db, 'rooms', ['created_at', 'auto']),
     employees: new Table<Employee>(db, 'employees', ['archived_at']),
     sessions: new Table<SessionRecord>(db, 'agent_sessions'),
     tasks: new Table<Task>(db, 'tasks'),
@@ -93,5 +96,6 @@ export function createStore(db: Db): Store {
     artifacts: new Table<Artifact>(db, 'artifacts', ['root']),
     notifications: new Table<Notification>(db, 'notifications'),
     meetings: new Table<Meeting>(db, 'meetings'),
+    attachments: new Table<Attachment>(db, 'attachments', ['created_at']),
   };
 }

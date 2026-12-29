@@ -4,6 +4,7 @@ import type { ResponseInputItem, ResponseOutputItem, ResponseStreamEvent, Tool }
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions/completions';
 import type { ModelClient, ModelStep, StepRequest } from './session.ts';
 import type { ToolCall } from './tools.ts';
+import type { Said } from '../pictures.ts';
 import { noUsage } from './session.ts';
 
 const CLEARED = '[cleared to save space]';
@@ -18,9 +19,13 @@ function parseCall(id: string, name: string, json: string): ToolCall {
   }
 }
 
+/** Models that think before they answer, and can be told how long. */
+export const REASONS = /^(gpt-[5-9]|gpt-\d{2}|o\d)/;
+
 /** OpenAI models through the Responses API. */
 export class ResponsesClient implements ModelClient {
   readonly model: string;
+  readonly window = null;
   private readonly sdk: OpenAI;
   private readonly cacheKey: string;
   private summaries: boolean;
@@ -28,7 +33,7 @@ export class ResponsesClient implements ModelClient {
     this.sdk = sdk;
     this.model = model;
     this.cacheKey = createHash('sha256').update(sessionId).digest('hex').slice(0, 32);
-    this.summaries = /^(gpt-[5-9]|gpt-\d{2}|o\d)/.test(model);
+    this.summaries = REASONS.test(model);
   }
 
   async step(req: StepRequest): Promise<ModelStep> {
@@ -58,7 +63,7 @@ export class ResponsesClient implements ModelClient {
         include: ['reasoning.encrypted_content'],
         prompt_cache_key: this.cacheKey,
         stream: true,
-        ...(this.summaries ? { reasoning: { summary: 'auto' as const } } : {}),
+        ...(this.summaries || req.effort ? { reasoning: { ...(this.summaries ? { summary: 'auto' as const } : {}), ...(req.effort ? { effort: req.effort as 'high' } : {}) } } : {}),
       },
       { signal: req.signal },
     );
@@ -125,11 +130,11 @@ export class ResponsesClient implements ModelClient {
     return { said, calls, usage, stop: calls.length ? 'tools' : stop, items: output };
   }
 
-  user(text: string): ResponseInputItem {
-    return { type: 'message', role: 'user', content: [{ type: 'input_text', text }] };
+  user(m: Said): ResponseInputItem {
+    return { type: 'message', role: 'user', content: [...m.pictures.map((p) => ({ type: 'input_image' as const, detail: 'auto' as const, image_url: `data:${p.mime};base64,${p.data}` })), { type: 'input_text', text: m.text }] };
   }
-  results(results: { call: ToolCall; ok: boolean; output: string }[], extra: string[]): ResponseInputItem[] {
-    return [...results.map((r): ResponseInputItem => ({ type: 'function_call_output', call_id: r.call.id, output: r.output || '[no output]' })), ...extra.map((t) => this.user(t))];
+  results(results: { call: ToolCall; ok: boolean; output: string }[], extra: Said[]): ResponseInputItem[] {
+    return [...results.map((r): ResponseInputItem => ({ type: 'function_call_output', call_id: r.call.id, output: r.output || '[no output]' })), ...extra.map((m) => this.user(m))];
   }
   openCalls(history: unknown[]): ToolCall[] {
     const items = history as ResponseInputItem[];
@@ -142,11 +147,18 @@ export class ResponsesClient implements ModelClient {
   }
 }
 
+const hasPicture = (m: ChatCompletionMessageParam): boolean => m.role === 'user' && Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url');
+const withoutPictures = (m: ChatCompletionMessageParam): ChatCompletionMessageParam =>
+  m.role === 'user' && Array.isArray(m.content) ? { ...m, content: m.content.map((p) => (p.type === 'image_url' ? { type: 'text' as const, text: '[A picture that this model cannot see]' } : p)) } : m;
+
 type LooseDelta = { content?: string | null; reasoning_content?: string | null; reasoning?: string | null; tool_calls?: { index: number; id?: string; function?: { name?: string; arguments?: string } }[] };
 
 /** Any server that speaks the Chat Completions protocol: Ollama, LM Studio, vLLM, OpenRouter, Groq and others. */
 export class ChatClient implements ModelClient {
   readonly model: string;
+  readonly window = null;
+  /** Set when the model turned out not to take pictures. */
+  private blind = false;
   private readonly sdk: OpenAI;
   constructor(sdk: OpenAI, model: string) {
     this.sdk = sdk;
@@ -154,10 +166,23 @@ export class ChatClient implements ModelClient {
   }
 
   async step(req: StepRequest): Promise<ModelStep> {
+    try {
+      return await this.request(req);
+    } catch (e) {
+      const status = (e as { status?: number }).status ?? 0;
+      if (this.blind || status < 400 || status === 401 || status === 403 || status === 429 || !(req.history as ChatCompletionMessageParam[]).some(hasPicture)) throw e;
+      this.blind = true;
+      return this.request(req);
+    }
+  }
+
+  private async request(req: StepRequest): Promise<ModelStep> {
+    const history = req.history as ChatCompletionMessageParam[];
     const stream = await this.sdk.chat.completions.create(
       {
         model: this.model,
-        messages: [{ role: 'system', content: req.system }, ...(req.history as ChatCompletionMessageParam[])],
+        messages: [{ role: 'system', content: req.system }, ...(this.blind ? history.map(withoutPictures) : history)],
+        ...(req.effort ? { reasoning_effort: req.effort as 'high' } : {}),
         ...(req.tools.length ? { tools: req.tools.map((t) => ({ type: 'function' as const, function: { name: t.name, description: t.description, parameters: t.schema } })) } : {}),
         ...(req.tools.length && req.forbidTools ? { tool_choice: 'none' as const } : {}),
         stream: true,
@@ -207,11 +232,11 @@ export class ChatClient implements ModelClient {
     return { said, calls, usage, stop: calls.length ? 'tools' : finish === 'length' ? 'length' : finish === 'content_filter' ? 'refusal' : 'end', items: text || made.length ? [item] : [] };
   }
 
-  user(text: string): ChatCompletionMessageParam {
-    return { role: 'user', content: text };
+  user(m: Said): ChatCompletionMessageParam {
+    return { role: 'user', content: m.pictures.length ? [{ type: 'text', text: m.text }, ...m.pictures.map((p) => ({ type: 'image_url' as const, image_url: { url: `data:${p.mime};base64,${p.data}` } }))] : m.text };
   }
-  results(results: { call: ToolCall; ok: boolean; output: string }[], extra: string[]): ChatCompletionMessageParam[] {
-    return [...results.map((r): ChatCompletionMessageParam => ({ role: 'tool', tool_call_id: r.call.id, content: r.output || '[no output]' })), ...extra.map((t) => this.user(t))];
+  results(results: { call: ToolCall; ok: boolean; output: string }[], extra: Said[]): ChatCompletionMessageParam[] {
+    return [...results.map((r): ChatCompletionMessageParam => ({ role: 'tool', tool_call_id: r.call.id, content: r.output || '[no output]' })), ...extra.map((m) => this.user(m))];
   }
   openCalls(history: unknown[]): ToolCall[] {
     const items = history as ChatCompletionMessageParam[];

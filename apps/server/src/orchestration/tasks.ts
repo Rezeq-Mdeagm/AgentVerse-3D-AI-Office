@@ -6,6 +6,7 @@ import { KeyedLock } from '../lib/async.ts';
 import { AppError, badRequest, conflict, errorMessage, notFound } from '../lib/errors.ts';
 import { addUsage } from '../providers/loop/session.ts';
 import type { SessionManager, TurnEnd } from '../sessions/manager.ts';
+import type { Attachments } from './attachments.ts';
 import type { Notifications } from './notifications.ts';
 
 const OPEN: ReadonlySet<Task['status']> = new Set(['backlog', 'queued', 'running', 'review', 'blocked']);
@@ -25,21 +26,21 @@ export class TaskBoard {
   private readonly sessions: SessionManager;
   private readonly notify: Notifications;
   private readonly settings: () => CompanySettings;
-  private readonly isDemo: (employeeId: string | null) => boolean;
+  private readonly attachments: Attachments;
   private readonly log: Log;
   private overBudget = false;
-  constructor(deps: { store: Store; bus: Live; sessions: SessionManager; notify: Notifications; settings: () => CompanySettings; isDemo: (employeeId: string | null) => boolean; log: Log }) {
+  constructor(deps: { store: Store; bus: Live; sessions: SessionManager; notify: Notifications; settings: () => CompanySettings; attachments: Attachments; log: Log }) {
     this.store = deps.store;
     this.bus = deps.bus;
     this.sessions = deps.sessions;
     this.notify = deps.notify;
     this.settings = deps.settings;
-    this.isDemo = deps.isDemo;
+    this.attachments = deps.attachments;
     this.log = deps.log;
   }
 
   private ctx(t: Task) {
-    return { employeeId: t.employeeId, sessionId: t.sessionId, taskId: t.id, demo: this.isDemo(t.employeeId) };
+    return { employeeId: t.employeeId, sessionId: t.sessionId, taskId: t.id };
   }
   private async save(id: string, patch: Partial<Task>): Promise<Task> {
     const t = await this.store.tasks.update(id, patch);
@@ -55,7 +56,7 @@ export class TaskBoard {
     for (const d of dependsOn) if (!(await this.store.tasks.get(d))) throw badRequest('A task this one waits for no longer exists.');
     const t = await this.store.tasks.insert({
       title: input.title, details: input.details ?? '', projectId: input.projectId ?? null, employeeId, priority: input.priority ?? 1, dependsOn,
-      requiresReview: input.requiresReview ?? false, status: employeeId ? 'queued' : 'backlog', createdByEmployeeId: by?.id ?? null, usage: EMPTY_USAGE, costUsd: 0,
+      requiresReview: input.requiresReview ?? false, effort: input.effort ?? null, attachments: await this.attachments.find(input.attachments ?? []), status: employeeId ? 'queued' : 'backlog', createdByEmployeeId: by?.id ?? null, usage: EMPTY_USAGE, costUsd: 0,
     });
     this.bus.upsert('tasks', t);
     void this.bus.record({ type: 'task.created', title: t.title, toEmployeeId: employeeId, byEmployeeId: by?.id ?? null }, this.ctx(t));
@@ -80,7 +81,8 @@ export class TaskBoard {
     const assigned = p.employeeId !== undefined ? p.employeeId : t.employeeId;
     if (p.employeeId) await this.person(p.employeeId);
     const status = t.status === 'backlog' && assigned ? 'queued' : t.status === 'queued' && !assigned ? 'backlog' : t.status;
-    const saved = await this.save(id, { ...p, status } as Partial<Task>);
+    const { attachments, ...rest } = p;
+    const saved = await this.save(id, { ...rest, ...(attachments ? { attachments: await this.attachments.find(attachments) } : {}), status } as Partial<Task>);
     if (saved.employeeId) this.pump(saved.employeeId);
     return saved;
   }
@@ -121,7 +123,7 @@ export class TaskBoard {
         continue;
       }
       if (deps.some((d) => d!.status !== 'done')) continue;
-      if (this.overBudget && !this.isDemo(employeeId)) return;
+      if (this.overBudget) return;
       await this.begin(t, deps as Task[]);
       return;
     }
@@ -139,8 +141,9 @@ export class TaskBoard {
     await this.save(t.id, { status: 'running', startedAt: t.startedAt ?? new Date().toISOString(), finishedAt: null, error: null, blocker: null });
     await this.sessions.setCurrentTask(e.id, t.id);
     try {
-      const cwd = project ? await this.sessions.workspaceFor(e, project.id) : undefined;
-      await this.sessions.deliver(e.id, { text, mode: from ? 'handoff' : 'task', from: from ? { kind: 'employee', id: from.id, name: from.name } : { kind: 'ceo', name: 'You' }, taskId: t.id }, cwd);
+      // Whoever stands for a session stays in it. Everybody else has a session per project folder.
+      const cwd = project && e.role === 'staff' ? await this.sessions.workspaceFor(e, project.id) : undefined;
+      await this.sessions.deliver(e.id, { text, mode: from ? 'handoff' : 'task', from: from ? { kind: 'employee', id: from.id, name: from.name } : { kind: 'ceo', name: 'You' }, taskId: t.id, effort: t.effort, attachments: t.attachments.map((a) => a.id) }, cwd);
       void this.bus.record({ type: 'task.started', title: t.title }, this.ctx(t));
     } catch (err) {
       await this.finish(t.id, 'failed', { error: errorMessage(err) });
@@ -183,7 +186,7 @@ export class TaskBoard {
     const taskId = this.sessions.currentTask(employeeId);
     const text = needs ? `${reason} Needs: ${needs}` : reason;
     const t = taskId ? await this.store.tasks.get(taskId) : null;
-    await this.bus.record({ type: 'blocker.reported', reason, needs }, { employeeId, taskId, demo: this.isDemo(employeeId) });
+    await this.bus.record({ type: 'blocker.reported', reason, needs }, { employeeId, taskId });
     if (t) {
       this.reported.add(t.id);
       await this.block(t, text);

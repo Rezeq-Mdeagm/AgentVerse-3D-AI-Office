@@ -21,15 +21,13 @@ export class Meetings {
   private readonly sessions: SessionManager;
   private readonly people: People;
   private readonly onEnd: (employeeId: string) => void;
-  private readonly isDemo: (employeeId: string | null) => boolean;
   private readonly log: Log;
-  constructor(store: Store, bus: Live, sessions: SessionManager, people: People, onEnd: (employeeId: string) => void, isDemo: (employeeId: string | null) => boolean, log: Log) {
+  constructor(store: Store, bus: Live, sessions: SessionManager, people: People, onEnd: (employeeId: string) => void, log: Log) {
     this.store = store;
     this.bus = bus;
     this.sessions = sessions;
     this.people = people;
     this.onEnd = onEnd;
-    this.isDemo = isDemo;
     this.log = log;
   }
 
@@ -67,7 +65,6 @@ export class Meetings {
   }
 
   private async run(m: Meeting, people: Employee[], rounds: number, signal: AbortSignal): Promise<void> {
-    const demo = people.every((p) => this.isDemo(p.id));
     const turns: MeetingTurn[] = [];
     const joined = new Set<string>();
     let summary: string | null = null;
@@ -88,7 +85,7 @@ export class Meetings {
         }
       }
       await this.save(m.id, { status: 'active' });
-      for (const p of people) void this.bus.record({ type: 'meeting.started', meetingId: m.id, topic: m.topic, participantIds: m.participantIds }, { employeeId: p.id, sessionId: p.sessionId, demo: this.isDemo(p.id) });
+      for (const p of people) void this.bus.record({ type: 'meeting.started', meetingId: m.id, topic: m.topic, participantIds: m.participantIds }, { employeeId: p.id, sessionId: p.sessionId });
 
       const speak = async (p: Employee, prompt: string): Promise<string> => {
         await this.save(m.id, { speakingId: p.id });
@@ -101,7 +98,7 @@ export class Meetings {
         if (r.outcome !== 'success') throw new Error(`${p.name} could not take part: ${r.error ?? r.outcome}`);
         turns.push({ employeeId: p.id, text: r.text, at: new Date().toISOString() });
         await this.save(m.id, { turns: [...turns] });
-        void this.bus.record({ type: 'meeting.spoke', meetingId: m.id, text: r.text }, { employeeId: p.id, sessionId: p.sessionId, demo: this.isDemo(p.id) });
+        void this.bus.record({ type: 'meeting.spoke', meetingId: m.id, text: r.text }, { employeeId: p.id, sessionId: p.sessionId });
         return r.text;
       };
       const heard = () => (turns.length ? `Said so far:\n${turns.map((t) => `${people.find((p) => p.id === t.employeeId)?.name}: ${t.text}`).join('\n\n')}` : 'You speak first.');
@@ -125,7 +122,7 @@ export class Meetings {
         this.sessions.setMeeting(p.id, null);
         this.onEnd(p.id);
       }
-      await this.bus.record({ type: 'meeting.ended', meetingId: m.id, topic: m.topic, summary: summary ?? error }, { employeeId: people[0]!.id, demo });
+      await this.bus.record({ type: 'meeting.ended', meetingId: m.id, topic: m.topic, summary: summary ?? error }, { employeeId: people[0]!.id });
     }
   }
 

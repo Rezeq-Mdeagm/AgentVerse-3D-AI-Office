@@ -29,7 +29,7 @@ describe.each(KINDS)('$provider adapter over HTTP', ({ provider, make, env, mode
   const open = async (script: Script, extra: object = {}) => {
     fake = await make(script);
     o = await testOffice({ env: env(fake.url), onDisk: true });
-    await o.seed({ companyName: 'T', withDemoTeam: false });
+    await o.seed({ companyName: 'T' });
     return o.hire({ name: 'Alex', provider, model, autonomy: 'full', ...extra });
   };
 
@@ -117,7 +117,7 @@ describe('provider status', () => {
     o = await testOffice();
     expect(await o.registry.check('anthropic')).toMatchObject({ state: 'needs_setup' });
     expect(await o.registry.check('openai')).toMatchObject({ state: 'needs_setup' });
-    expect(await o.registry.check('demo')).toMatchObject({ state: 'ready', demo: true });
+    expect(await o.registry.check('compatible')).toMatchObject({ state: 'needs_setup' });
     const alex = await o.hire({ name: 'Alex', provider: 'openai', autonomy: 'full' });
     const t = await o.tasks.create({ title: 'x', employeeId: alex.id });
     await o.until('failed', async () => (await o!.store.tasks.get(t.id))?.status === 'failed');

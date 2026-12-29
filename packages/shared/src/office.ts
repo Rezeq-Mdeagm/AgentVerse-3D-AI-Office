@@ -9,6 +9,8 @@ export const DOOR_WIDTH = 1.5;
 export const DOOR_HEIGHT = 2.25;
 export const DESK_WIDTH = 2;
 export const DESK_DEPTH = 0.85;
+/** From one floor to the next. */
+export const FLOOR_HEIGHT = 3.7;
 /** How far behind the desk centre the chair sits. */
 export const SEAT_OFFSET = 0.7;
 const ROW_PITCH = 2.75;
@@ -32,13 +34,17 @@ export interface Placement {
 export const ROOM_KINDS: Record<RoomKind, { label: string; minW: number; minD: number; w: number; d: number; desks: number; floor: FloorFinish; color: string; hint: string }> = {
   ceo: { label: 'CEO office', minW: 7, minD: 7, w: 10, d: 9, desks: 0, floor: 'walnut', color: '#24407a', hint: 'Your desk and the company screens' },
   team: { label: 'Team room', minW: 5, minD: 5, w: 12, d: 9, desks: 4, floor: 'carpet', color: '#2f7fb5', hint: 'Desks for a whole department' },
-  project: { label: 'Project room', minW: 5, minD: 5, w: 8, d: 9, desks: 3, floor: 'carpet', color: '#c9772e', hint: 'Desks around one project' },
+  project: { label: 'Folder room', minW: 5, minD: 5, w: 10, d: 9, desks: 6, floor: 'carpet', color: '#c9772e', hint: 'Desks for the sessions of one folder' },
   private: { label: 'Private office', minW: 4.5, minD: 4.5, w: 5, d: 9, desks: 1, floor: 'oak', color: '#7a5bb0', hint: 'A quiet office for one or two' },
   meeting: { label: 'Meeting room', minW: 5, minD: 5, w: 8, d: 9, desks: 0, floor: 'carpet', color: '#3f8f6b', hint: 'Where agents meet when they really talk' },
   kitchen: { label: 'Kitchen', minW: 5, minD: 5, w: 8, d: 9, desks: 0, floor: 'tile', color: '#d9a13b', hint: 'Coffee, fridge and a table' },
   recreation: { label: 'Recreation room', minW: 6, minD: 6, w: 10, d: 9, desks: 0, floor: 'oak', color: '#c9507a', hint: 'Ping-pong, arcade and sofas' },
   lounge: { label: 'Lounge', minW: 4, minD: 4, w: 7, d: 6, desks: 0, floor: 'oak', color: '#4f9a94', hint: 'Sofas and plants' },
+  lobby: { label: 'Front desk', minW: 8, minD: 10, w: 12, d: 14, desks: 0, floor: 'oak', color: '#24407a', hint: 'Where the leads of your connected tools wait for you' },
 };
+
+/** The lobby is a part of the hall and has no walls. */
+export const isOpen = (r: Pick<Room, 'kind'>): boolean => r.kind === 'lobby';
 
 export const DEFAULT_DESK_STYLE: DeskStyle = { top: 'oak', extra: 'plant', mat: '#33507a' };
 
@@ -128,7 +134,7 @@ export function seatOf(desk: Placement): Placement {
 }
 
 /** The outline of the building: every room plus walking space in front of every door. */
-export function footprint(rooms: Pick<Room, 'x' | 'z' | 'w' | 'd' | 'doorSide' | 'doorAt'>[]): Rect {
+export function footprint(rooms: Pick<Room, 'x' | 'z' | 'w' | 'd' | 'doorSide' | 'doorAt' | 'kind'>[]): Rect {
   if (rooms.length === 0) return { x: 0, z: 0, w: 14, d: 10 };
   let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
   const grow = (x: number, z: number) => {
@@ -140,6 +146,7 @@ export function footprint(rooms: Pick<Room, 'x' | 'z' | 'w' | 'd' | 'doorSide' |
   for (const r of rooms) {
     grow(r.x, r.z);
     grow(r.x + r.w, r.z + r.d);
+    if (isOpen(r)) continue;
     const d = doorOf(r);
     grow(d.x + d.nx * APRON, d.z + d.nz * APRON);
   }
@@ -152,7 +159,7 @@ export interface PlanProblem {
   text: string;
 }
 
-/** Checks a floor plan. Errors must be fixed before saving; warnings are shown. */
+/** Checks the plan of one floor. Errors must be fixed before saving; warnings are shown. */
 export function checkPlan(rooms: Room[]): PlanProblem[] {
   const out: PlanProblem[] = [];
   for (const r of rooms) {
@@ -170,10 +177,11 @@ export function checkPlan(rooms: Room[]): PlanProblem[] {
     }
   }
   for (const r of rooms) {
+    if (isOpen(r)) continue;
     const d = doorOf(r);
     for (const depth of [0.4, 1.1]) {
       const px = d.x + d.nx * depth, pz = d.z + d.nz * depth;
-      const hit = rooms.find((o) => o !== r && contains(o, px, pz, -0.01));
+      const hit = rooms.find((o) => o !== r && !isOpen(o) && contains(o, px, pz, -0.01));
       if (hit) {
         out.push({ roomId: r.id, level: 'warning', text: `The door of ${r.name} opens into ${hit.name}, so nobody can walk in from the hall.` });
         break;
@@ -188,9 +196,10 @@ export function checkPlan(rooms: Room[]): PlanProblem[] {
 }
 
 /** Flood fill through the shared space on a half-metre grid. */
-export function findUnreachable(rooms: Room[]): Room[] {
+export function findUnreachable(all: Room[]): Room[] {
+  const rooms = all.filter((r) => !isOpen(r));
   if (rooms.length < 2) return [];
-  const f = footprint(rooms);
+  const f = footprint(all);
   const step = 0.5;
   const nx = Math.ceil(f.w / step), nz = Math.ceil(f.d / step);
   const free = new Uint8Array(nx * nz);
@@ -233,31 +242,49 @@ export function findUnreachable(rooms: Room[]): Room[] {
   return rooms.filter((_, i) => !best.has(starts[i]!));
 }
 
+/** How deep the hall between two rows of rooms is. */
+const HALL = 5.5;
+/** A floor gets no longer than this by itself. After that, new rooms go to the next floor. */
+export const FLOOR_LENGTH = 54;
+
+function freeSpots(rooms: Room[], w: number, d: number): { x: number; z: number; doorSide: Side }[] {
+  const f = footprint(rooms), walled = rooms.filter((r) => !isOpen(r));
+  const fits = (rect: Rect) => !rooms.some((r) => overlaps(r, rect)) && !walled.some((r) => {
+    const o = doorOf(r);
+    return overlaps(rect, { x: o.x - 1 + Math.min(0, o.nx * 2.4), z: o.z - 1 + Math.min(0, o.nz * 2.4), w: 2 + Math.abs(o.nx) * 1.4, d: 2 + Math.abs(o.nz) * 1.4 });
+  });
+  const tops = walled.filter((r) => r.doorSide === 's'), bottoms = walled.filter((r) => r.doorSide === 'n');
+  const out: { x: number; z: number; doorSide: Side }[] = [];
+  const north = tops.length ? Math.max(...tops.map((r) => r.z + r.d)) : bottoms.length ? Math.min(...bottoms.map((r) => r.z)) - HALL : null;
+  const south = bottoms.length ? Math.min(...bottoms.map((r) => r.z)) : tops.length ? Math.max(...tops.map((r) => r.z + r.d)) + HALL : null;
+  for (let x = f.x; x <= f.x + f.w; x += 0.5) {
+    if (north !== null) out.push({ x, z: north - d, doorSide: 's' });
+    if (south !== null) out.push({ x, z: south, doorSide: 'n' });
+  }
+  if (!walled.length) out.push({ x: f.x + f.w, z: f.z, doorSide: 's' });
+  return out.filter((c) => fits({ x: c.x, z: c.z, w, d }));
+}
+
 /** Finds a free spot for a new room that keeps the hallway open. */
 export function suggestSpot(rooms: Room[], w: number, d: number): { x: number; z: number; doorSide: Side } {
   if (rooms.length === 0) return { x: 0, z: 0, doorSide: 's' };
   const f = footprint(rooms);
-  const fits = (rect: Rect) => !rooms.some((r) => overlaps(r, rect)) && !rooms.some((r) => {
-    const o = doorOf(r);
-    return overlaps(rect, { x: o.x - 1 + Math.min(0, o.nx * 2.4), z: o.z - 1 + Math.min(0, o.nz * 2.4), w: 2 + Math.abs(o.nx) * 1.4, d: 2 + Math.abs(o.nz) * 1.4 });
-  });
-  const tops = rooms.filter((r) => r.doorSide === 's'), bottoms = rooms.filter((r) => r.doorSide === 'n');
-  const candidates: { x: number; z: number; doorSide: Side }[] = [];
-  if (tops.length) {
-    const line = Math.max(...tops.map((r) => r.z + r.d));
-    for (let x = f.x; x <= f.x + f.w; x += 0.5) candidates.push({ x, z: line - d, doorSide: 's' });
-  }
-  if (bottoms.length) {
-    const line = Math.min(...bottoms.map((r) => r.z));
-    for (let x = f.x; x <= f.x + f.w; x += 0.5) candidates.push({ x, z: line, doorSide: 'n' });
-  }
-  candidates.push({ x: f.x + f.w, z: f.z, doorSide: 's' });
-  candidates.sort((a, b) => a.x - b.x);
-  return candidates.find((c) => fits({ x: c.x, z: c.z, w, d })) ?? { x: f.x + f.w, z: f.z, doorSide: 's' };
+  return freeSpots(rooms, w, d)[0] ?? { x: f.x + f.w, z: f.z, doorSide: 's' };
+}
+/** The same, but null when the floor would get too long. */
+export function spotOnFloor(rooms: Room[], w: number, d: number): { x: number; z: number; doorSide: Side } | null {
+  if (rooms.length === 0) return { x: 0, z: 0, doorSide: 's' };
+  const from = Math.min(...rooms.map((r) => r.x));
+  return freeSpots(rooms, w, d).find((c) => c.x + w - from <= FLOOR_LENGTH) ?? null;
 }
 
-/** Where the CEO appears when entering the office: the west end of the largest shared space. */
+/** Where the CEO steps out of the elevator: in the lobby, or at the west end of the largest shared space. */
 export function spawnPoint(rooms: Room[]): Placement {
+  const lobby = rooms.find(isOpen);
+  if (lobby) {
+    const { U, V, yawIn, at } = roomFrame(lobby);
+    return { ...at(U / 2, V - 1.9), yaw: yawIn + Math.PI };
+  }
   const f = footprint(rooms);
   for (let x = f.x + 1.6; x < f.x + f.w; x += 0.5) {
     let from: number | null = null;
@@ -274,21 +301,17 @@ export function spawnPoint(rooms: Room[]): Placement {
   return { x: f.x + f.w / 2, z: f.z + f.d + 2, yaw: Math.PI };
 }
 
-type Seed = Omit<Room, 'id' | 'departmentId' | 'projectId'> & { department?: string };
-/** The office a new company starts with. */
+type Seed = Omit<Room, 'id' | 'departmentId' | 'projectId' | 'floorId'>;
+/** The ground floor of a new company. Folders with sessions get their rooms next to these, then on the floors above. */
 export const STARTER_ROOMS: Seed[] = [
-  { name: 'CEO office', kind: 'ceo', x: 0, z: 0, w: 10, d: 9, doorSide: 's', doorAt: 0.5, color: ROOM_KINDS.ceo.color, floor: 'walnut', desks: 0 },
-  { name: 'Boardroom', kind: 'meeting', x: 10, z: 0, w: 8, d: 9, doorSide: 's', doorAt: 0.5, color: ROOM_KINDS.meeting.color, floor: 'carpet', desks: 0 },
-  { name: 'Game Development', kind: 'team', x: 18, z: 0, w: 12, d: 9, doorSide: 's', doorAt: 0.5, color: '#2f7fb5', floor: 'carpet', desks: 4, department: 'Game Development' },
-  { name: 'Research', kind: 'team', x: 30, z: 0, w: 10, d: 9, doorSide: 's', doorAt: 0.5, color: '#4f8f5b', floor: 'carpet', desks: 3, department: 'Research' },
-  { name: 'Kitchen', kind: 'kitchen', x: 0, z: 14.5, w: 8, d: 8, doorSide: 'n', doorAt: 0.5, color: ROOM_KINDS.kitchen.color, floor: 'tile', desks: 0 },
-  { name: 'Recreation', kind: 'recreation', x: 8, z: 14.5, w: 10, d: 8, doorSide: 'n', doorAt: 0.5, color: ROOM_KINDS.recreation.color, floor: 'oak', desks: 0 },
-  { name: 'Personal Projects', kind: 'team', x: 18, z: 14.5, w: 10, d: 8, doorSide: 'n', doorAt: 0.5, color: '#c9772e', floor: 'carpet', desks: 3, department: 'Personal Projects' },
-  { name: 'Project room', kind: 'project', x: 28, z: 14.5, w: 7, d: 8, doorSide: 'n', doorAt: 0.5, color: '#8a5fc0', floor: 'carpet', desks: 2 },
-  { name: 'Private office', kind: 'private', x: 35, z: 14.5, w: 5, d: 8, doorSide: 'n', doorAt: 0.5, color: '#4a6fa8', floor: 'oak', desks: 1 },
+  { name: 'Front desk', kind: 'lobby', x: 0, z: 0, w: 12, d: 23.5, doorSide: 'e', doorAt: 0.5, color: ROOM_KINDS.lobby.color, floor: 'oak', desks: 0 },
+  { name: 'CEO office', kind: 'ceo', x: 12, z: 0, w: 10, d: 9, doorSide: 's', doorAt: 0.5, color: ROOM_KINDS.ceo.color, floor: 'walnut', desks: 0 },
+  { name: 'Boardroom', kind: 'meeting', x: 22, z: 0, w: 8, d: 9, doorSide: 's', doorAt: 0.5, color: ROOM_KINDS.meeting.color, floor: 'carpet', desks: 0 },
+  { name: 'Kitchen', kind: 'kitchen', x: 12, z: 14.5, w: 8, d: 9, doorSide: 'n', doorAt: 0.5, color: ROOM_KINDS.kitchen.color, floor: 'tile', desks: 0 },
+  { name: 'Recreation', kind: 'recreation', x: 20, z: 14.5, w: 12, d: 9, doorSide: 'n', doorAt: 0.5, color: ROOM_KINDS.recreation.color, floor: 'oak', desks: 0 },
 ];
-export const STARTER_DEPARTMENTS = [
-  { name: 'Game Development', color: '#2f7fb5' },
-  { name: 'Research', color: '#4f8f5b' },
-  { name: 'Personal Projects', color: '#c9772e' },
-] as const;
+/** Adds a lobby to a ground floor that has none, at its west end. */
+export function lobbyFor(rooms: Room[]): Seed {
+  const f = footprint(rooms), d = Math.min(40, Math.max(ROOM_KINDS.lobby.minD, f.d)), w = 12;
+  return { ...STARTER_ROOMS[0]!, x: Math.round((f.x - w) * 2) / 2, z: Math.round((f.z + (f.d - d) / 2) * 2) / 2, w, d: Math.round(d * 2) / 2 };
+}

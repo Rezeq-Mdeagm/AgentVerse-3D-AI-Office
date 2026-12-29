@@ -62,7 +62,7 @@ describe('carrying out a plan', () => {
   afterEach(() => o.close());
   it('creates the project and tasks, in order, and reports each step', async () => {
     o = await testOffice();
-    await o.seed({ companyName: 'T', withDemoTeam: false });
+    await o.seed({ companyName: 'T' });
     for (const [name, title] of [['Alex', 'Backend Developer'], ['Sarah', 'Frontend Developer'], ['Daniel', 'QA Engineer']] as const) await o.hire({ name, title });
     const plan = await o.planner.interpret('Create a new project called E-commerce Website. Assign Alex to the backend, Sarah to the frontend, and Daniel to testing.');
     expect(plan.source).toBe('rules');
@@ -75,7 +75,7 @@ describe('carrying out a plan', () => {
   });
   it('stops steps whose project could not be made', async () => {
     o = await testOffice();
-    await o.seed({ companyName: 'T', withDemoTeam: false });
+    await o.seed({ companyName: 'T' });
     await o.hire({ name: 'Alex' });
     await o.people.addProject({ name: 'Shop', description: '', workspacePath: '' });
     const alex = (await o.people.byName('Alex'))!;

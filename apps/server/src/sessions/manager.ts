@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import {
-  EMPTY_USAGE, clip, deriveStatus, oneLine, slugify, toolCategory,
-  type Approval, type ApprovalDecision, type CompanySettings, type Employee, type EmployeeStatus, type EventBody, type MessageInput, type MessageMode,
-  type Sender, type SessionRecord, type ToolCategory, type Usage,
+  EMPTY_USAGE, clip, deriveStatus, headline, oneLine, slugify,
+  type Approval, type ApprovalDecision, type CompanySettings, type Employee, type EmployeeStatus, type EventBody, type Helper, type MessageInput, type MessageMode,
+  type Sender, type SessionRecord, type Usage,
 } from '@agentverse/shared';
 import type { Config } from '../config.ts';
 import type { Store } from '../db/store.ts';
@@ -14,10 +14,12 @@ import { KeyedLock } from '../lib/async.ts';
 import { AppError, badRequest, conflict, errorMessage, isAbort, notFound } from '../lib/errors.ts';
 import { JsonFieldStream } from '../lib/json-stream.ts';
 import type { ProviderRegistry } from '../providers/registry.ts';
-import type { AgentInput, AgentProvider, AgentSession, ApprovalAnswer, ApprovalRequest, HistoryStore, OfficeTool, ProviderEvent, SessionContext } from '../providers/types.ts';
+import type { AgentInput, AgentProvider, AgentSession, ApprovalAnswer, ApprovalRequest, GivenFile, HistoryStore, OfficeTool, ProviderEvent, SessionContext } from '../providers/types.ts';
 import { addUsage, noUsage } from '../providers/loop/session.ts';
+import { filesNote } from '../providers/pictures.ts';
 import { ASIDE_NOTE, REPORT_NOTE, SPOKEN_NOTE, roleUpdate, systemPrompt } from './persona.ts';
-import { summarizeTool, trimInput, trimOutput } from './describe.ts';
+import { summarizeTool } from './describe.ts';
+import { Story } from './story.ts';
 
 export interface TurnResult {
   outcome: 'success' | 'interrupted' | 'error' | 'limit';
@@ -43,6 +45,12 @@ interface Deliver {
   voice?: boolean;
   taskId?: string | null;
   interrupt?: boolean;
+  /** Ids of files that go along with the text. */
+  attachments?: string[];
+  /** Only for this turn. Afterwards the agent thinks as hard as usual again. */
+  effort?: string | null;
+  /** Go on here although another program has the session open. */
+  takeOver?: boolean;
 }
 
 interface Runtime {
@@ -54,9 +62,12 @@ interface Runtime {
   /** Accepted by the runtime, but its turn has not begun yet. */
   next: { mode: MessageMode; taskId: string | null; waiters: ((r: TurnResult) => void)[] } | null;
   streaming: boolean;
-  open: Map<string, { name: string; category: ToolCategory; startedAt: number }>;
+  story: Story;
   writing: Map<string, { json: JsonFieldStream; path: string | null; shown: boolean }>;
-  approvals: Map<string, { kind: Approval['kind']; settle: (a: ApprovalAnswer) => void }>;
+  approvals: Map<string, { kind: Approval['kind']; title: string; settle: (a: ApprovalAnswer) => void }>;
+  helpers: Map<string, Helper>;
+  /** How many subagents there were so far. */
+  called: number;
   paused: boolean;
   meetingId: string | null;
   blocked: string | null;
@@ -65,15 +76,24 @@ interface Runtime {
   detail: string;
   notes: string[];
   closing: boolean;
+  /** Set while a task runs with an effort of its own. */
+  borrowedEffort: boolean;
 }
 
+const ELSEWHERE = { code: 'elsewhere', hint: 'Close it there first. Or continue here anyway, but then both programs write to the same session.' };
+/** Tool output of old sessions is kept shorter, because there is a lot of it. */
+const PAST_OUTPUT = 4000;
+
 export interface ManagerHooks {
-  tools(employeeId: string): OfficeTool[];
+  tools(e: Employee): OfficeTool[];
   onTurnStart(e: { employeeId: string; taskId: string | null }): void;
   onTurnEnd(e: TurnEnd): void;
   onFile(e: { employeeId: string; sessionId: string; taskId: string | null; root: string; path: string; op: 'create' | 'edit' | 'delete' }): void;
   onPlan(taskId: string, steps: Extract<ProviderEvent, { type: 'plan' }>['steps']): void;
   onApproval(a: Approval, employee: Employee): void;
+  /** You worked with someone who stands for a session, so they keep their desk. */
+  onTouched(record: SessionRecord): void;
+  files(ids: string[]): Promise<GivenFile[]>;
   settings(): CompanySettings;
 }
 
@@ -131,6 +151,15 @@ export class SessionManager {
   isObserved(id: string): boolean {
     return this.live.get(id)?.record.origin === 'observed';
   }
+  /** Whether a session runs under this office right now. */
+  holds(provider: string, providerSessionId: string): boolean {
+    return [...this.live.values()].some((r) => r.record.provider === provider && r.record.providerSessionId === providerSessionId && r.record.origin !== 'observed');
+  }
+  /** Whether another program has the session open at this moment. */
+  private async elsewhere(record: SessionRecord): Promise<'busy' | 'idle' | null> {
+    if (!record.providerSessionId || this.holds(record.provider, record.providerSessionId)) return null;
+    return (await this.registry.get(record.provider).openElsewhere?.().catch(() => null))?.get(record.providerSessionId) ?? null;
+  }
 
   /* ---------- opening and closing sessions ---------- */
 
@@ -178,8 +207,13 @@ export class SessionManager {
     };
   }
 
-  private async context(e: Employee, record: SessionRecord): Promise<{ ctx: SessionContext; bind: (rt: Runtime) => void }> {
+  private get filesDir(): string {
+    return path.join(this.config.dataDir, 'attachments');
+  }
+
+  private async context(e: Employee, record: SessionRecord, about: string): Promise<{ ctx: SessionContext; bind: (rt: Runtime) => void }> {
     const [dept, project] = await Promise.all([e.departmentId ? this.store.departments.get(e.departmentId) : null, e.projectId ? this.store.projects.get(e.projectId) : null]);
+    await fs.mkdir(this.filesDir, { recursive: true });
     let rt: Runtime | null = null;
     const early: ProviderEvent[] = [];
     const ctx: SessionContext = {
@@ -187,10 +221,14 @@ export class SessionManager {
       employeeName: e.name,
       title: e.title,
       cwd: record.cwd,
+      filesDir: this.filesDir,
       model: record.model,
+      effort: e.effort,
       autonomy: e.autonomy,
-      systemPrompt: systemPrompt(e, this.hooks.settings(), dept, project),
-      tools: this.hooks.tools(e.id),
+      // A session that stands for itself is named by the tool, as it always is.
+      sessionTitle: e.role === 'session' ? null : about ? `${e.name}: ${headline(about)}` : `AgentVerse: ${e.name}, ${e.title}`,
+      systemPrompt: systemPrompt(e, this.hooks.settings(), dept, project, this.registry.get(e.provider).label),
+      tools: this.hooks.tools(e),
       resumeId: record.providerSessionId,
       history: this.history(record.id),
       // An adapter may report things while it is still opening.
@@ -207,12 +245,14 @@ export class SessionManager {
     };
   }
 
-  private async start(e: Employee, record: SessionRecord): Promise<Runtime> {
+  private async start(e: Employee, record: SessionRecord, o: { about?: string; quiet?: boolean } = {}): Promise<Runtime> {
     if (this.closed) throw conflict('The server is stopping.');
     const holder = record.providerSessionId && record.origin !== 'observed' ? [...this.live.values()].find((r) => r.record.providerSessionId === record.providerSessionId && r.employee.id !== e.id && r.record.origin !== 'observed') : undefined;
     if (holder) throw conflict(`${holder.employee.name} holds this session now.`, `Disconnect it from ${holder.employee.name} first, or start a new session.`);
     const provider = this.registry.get(record.provider);
-    const { ctx, bind } = await this.context(e, record);
+    // What happened before comes first, so the history stays in order.
+    if (record.providerSessionId) await this.importPast(e, record).catch((err) => this.log.warn({ err: errorMessage(err) }, 'could not read the history of a session'));
+    const { ctx, bind } = await this.context(e, record, o.about ?? '');
     let session: AgentSession;
     try {
       if (record.origin === 'observed') {
@@ -233,17 +273,17 @@ export class SessionManager {
       throw err;
     }
     const rt: Runtime = {
-      employee: e, provider, record, session, turn: null, next: null, streaming: false, open: new Map(), writing: new Map(), approvals: new Map(),
-      paused: false, meetingId: null, blocked: null, lastOutcome: null, lastTurnAt: null, detail: '', notes: this.pendingNotes.get(e.id) ?? [], closing: false,
+      employee: e, provider, record, session, turn: null, next: null, streaming: false, story: new Story(record.cwd), writing: new Map(), approvals: new Map(), helpers: new Map(), called: 0,
+      paused: false, meetingId: null, blocked: null, lastOutcome: null, lastTurnAt: null, detail: '', notes: this.pendingNotes.get(e.id) ?? [], closing: false, borrowedEffort: false,
     };
     this.pendingNotes.delete(e.id);
     this.live.set(e.id, rt);
-    const saved = await this.store.sessions.update(record.id, { state: 'ready', error: null, endedAt: null });
+    const saved = await this.store.sessions.update(record.id, { state: 'ready', origin: record.origin, error: null, endedAt: null, ...(record.origin === 'observed' ? {} : { elsewhere: null }) });
     if (saved) rt.record = saved;
     this.bus.upsert('sessions', rt.record);
     const emp = await this.store.employees.update(e.id, { sessionId: record.id });
     if (emp) rt.employee = emp;
-    void this.bus.record({ type: 'session.started', provider: provider.id, model: record.model, providerSessionId: record.providerSessionId, origin: record.origin, cwd: record.cwd }, this.ctxOf(e, record, null));
+    if (!o.quiet) void this.bus.record({ type: 'session.started', provider: provider.id, model: record.model, providerSessionId: record.providerSessionId, origin: record.origin, cwd: record.cwd }, this.ctxOf(e, record, null));
     rt.detail = record.origin === 'observed' ? 'Watching for activity' : 'Ready for work';
     bind(rt);
     await this.refresh(rt);
@@ -258,6 +298,7 @@ export class SessionManager {
   launch(employeeId: string, cwd?: string): Promise<SessionRecord> {
     return this.locks.run(employeeId, async () => {
       const e = await this.employee(employeeId);
+      if (e.role === 'session' && e.sessionId) throw conflict(`${e.name} stands for one session.`, 'Start a new session in this folder instead. It gets someone of its own.');
       await this.stop(employeeId, 'disconnected', 'A new session was started');
       const dir = cwd ?? (await this.workspaceFor(e));
       return (await this.start(e, await this.newRecord(e, { cwd: dir }))).record;
@@ -265,36 +306,94 @@ export class SessionManager {
   }
 
   /** Connects a session that already exists in the runtime, to control it or only to watch it. */
-  attach(employeeId: string, providerSessionId: string, mode: 'attach' | 'observe'): Promise<SessionRecord> {
+  attach(employeeId: string, found: { id: string; title: string; cwd: string | null; gitBranch: string | null }, mode: 'attach' | 'observe'): Promise<SessionRecord> {
     return this.locks.run(employeeId, async () => {
       const e = await this.employee(employeeId);
+      if (e.role !== 'staff') throw badRequest(`${e.name} already stands for something else.`, 'Hire someone for this session, or give it a desk of its own.');
       const provider = this.registry.get(e.provider);
-      if (!provider.capabilities.attachExisting || !provider.existingSessions) throw badRequest(`${provider.label} has no sessions that can be connected.`, 'Only runtimes that keep their own sessions, such as Claude Code, can do this.');
-      const taken = [...this.live.values()].find((r) => r.record.providerSessionId === providerSessionId && r.employee.id !== employeeId);
+      if (!provider.capabilities.attachExisting) throw badRequest(`${provider.label} has no sessions that can be connected.`, 'Only tools that keep their own sessions, such as Claude Code and Codex, can do this.');
+      const taken = [...this.live.values()].find((r) => r.record.providerSessionId === found.id && r.employee.id !== employeeId);
       if (taken) throw conflict(`${taken.employee.name} already holds this session.`, `Disconnect it from ${taken.employee.name} first.`);
-      const found = (await provider.existingSessions(500)).find((s) => s.id === providerSessionId);
-      if (!found) throw new AppError(404, 'That session was not found on this computer.');
       const cwd = found.cwd ?? (await this.workspaceFor(e));
       if (!(await fs.stat(cwd).catch(() => null))) throw conflict(`The session worked in ${cwd}, but that folder no longer exists.`);
       await this.stop(employeeId, 'disconnected', 'Another session was connected');
-      const [known] = await this.store.sessions.where('WHERE employee_id = $1 AND provider_session_id = $2 ORDER BY created_at DESC LIMIT 1', [employeeId, providerSessionId]);
+      const [known] = await this.store.sessions.where('WHERE employee_id = $1 AND provider_session_id = $2 ORDER BY created_at DESC LIMIT 1', [employeeId, found.id]);
       const origin = mode === 'observe' ? 'observed' : 'attached';
-      const record = known
-        ? (await this.store.sessions.update(known.id, { origin, state: 'starting', endedAt: null }))!
-        : await this.newRecord(e, { cwd, providerSessionId, origin, title: found.title });
-      const rt = await this.start(e, record);
-      if (!known && provider.readHistory) await this.importHistory(rt, providerSessionId);
-      return rt.record;
+      const record = known ? (await this.store.sessions.update(known.id, { origin, state: 'starting', endedAt: null }))! : await this.newRecord(e, { cwd, providerSessionId: found.id, origin, title: found.title, gitBranch: found.gitBranch });
+      return (await this.start(e, record)).record;
     });
   }
 
-  private async importHistory(rt: Runtime, id: string): Promise<void> {
-    const items = await rt.provider.readHistory!(id, 60);
-    for (const m of items) {
-      const body: EventBody = m.role === 'user' ? { type: 'message.sent', text: clip(m.text, 20_000), from: { kind: 'ceo', name: 'You' }, mode: 'instruction', delivery: 'now' } : { type: 'message.reply', messageId: randomUUID(), text: clip(m.text, 20_000) };
-      void this.bus.record(body, this.ctxOf(rt.employee, rt.record, null));
-    }
-    await this.bus.record({ type: 'session.history', imported: items.length }, this.ctxOf(rt.employee, rt.record, null));
+  /** Every session an employee has had, the latest first. */
+  async sessionsOf(employeeId: string): Promise<SessionRecord[]> {
+    const now = this.live.get(employeeId)?.record;
+    return (await this.store.sessions.where('WHERE employee_id = $1 ORDER BY last_active_at DESC LIMIT 60', [employeeId])).map((s) => (s.id === now?.id ? now : s));
+  }
+  /** Goes back to an earlier session of the same employee. */
+  switchTo(employeeId: string, sessionId: string): Promise<SessionRecord> {
+    return this.locks.run(employeeId, async () => {
+      const e = await this.employee(employeeId), s = await this.store.sessions.get(sessionId);
+      if (!s || s.employeeId !== employeeId) throw notFound('That session');
+      if (this.live.get(employeeId)?.record.id === sessionId) return this.live.get(employeeId)!.record;
+      if (s.provider !== e.provider) throw conflict(`That session belongs to ${this.registry.get(s.provider).label}, but ${e.name} runs on ${this.registry.get(e.provider).label} now.`, 'Change the provider back first.');
+      await this.stop(employeeId, 'disconnected', 'Went back to an earlier session');
+      return (await this.start(e, { ...s, model: e.model, origin: s.origin === 'observed' ? 'attached' : s.origin })).record;
+    });
+  }
+
+  /* ---------- sessions that another program runs ---------- */
+
+  /** Watches a session that is open somewhere else, so its work shows up in the office as it happens. */
+  watch(employeeId: string): Promise<void> {
+    return this.locks.run(employeeId, async () => {
+      if (this.live.has(employeeId)) return;
+      const e = await this.employee(employeeId), s = e.sessionId ? await this.store.sessions.get(e.sessionId) : null;
+      if (s?.providerSessionId) await this.start(e, { ...s, origin: 'observed' }, { quiet: true });
+    });
+  }
+  /** The other program closed it. */
+  unwatch(employeeId: string): Promise<void> {
+    return this.locks.run(employeeId, async () => {
+      const rt = this.live.get(employeeId);
+      if (rt?.record.origin !== 'observed') return;
+      await this.stop(employeeId, 'disconnected', '', true);
+      const s = await this.store.sessions.update(rt.record.id, { origin: 'attached', elsewhere: null });
+      if (s) this.bus.upsert('sessions', s);
+    });
+  }
+  /** What the other program says about itself. */
+  owner(employeeId: string, state: 'busy' | 'idle' | null): void {
+    const rt = this.live.get(employeeId);
+    if (rt?.record.origin === 'observed') rt.session.owner?.(state);
+  }
+
+  /** Keeps what the tool itself knows about a session: its title, its branch, and whether it is open elsewhere. */
+  async known(record: SessionRecord, p: Partial<Pick<SessionRecord, 'title' | 'gitBranch' | 'elsewhere' | 'lastActiveAt' | 'context'>>): Promise<void> {
+    const rt = this.live.get(record.employeeId);
+    if (rt?.record.id === record.id) rt.record = { ...rt.record, ...p };
+    const s = await this.store.sessions.update(record.id, p);
+    if (s) this.bus.upsert('sessions', rt?.record.id === record.id ? rt.record : s);
+  }
+
+  /** Reads what a stored session says about the time it was not here. Returns how much was new. */
+  async loadPast(employeeId: string): Promise<number> {
+    const e = await this.employee(employeeId), s = e.sessionId ? await this.store.sessions.get(e.sessionId) : null;
+    // While it is open here, everything is written down as it happens.
+    return s?.providerSessionId && !this.live.has(employeeId) ? this.importPast(e, s) : 0;
+  }
+  private importPast(e: Employee, record: SessionRecord): Promise<number> {
+    return this.locks.run(`past|${record.id}`, async () => {
+      const provider = this.registry.get(record.provider);
+      if (!provider.readPast) return 0;
+      const [last] = await this.store.db.query<{ at: string | null }>(`SELECT max(at) AS at FROM events WHERE session_id = $1 AND type IN ('message.sent','message.reply','tool.started','tool.ended','reasoning.summary','file.changed','turn.ended')`, [record.id]);
+      const story = new Story(record.cwd, PAST_OUTPUT), written: Promise<unknown>[] = [];
+      await provider.readPast(record.providerSessionId!, record.cwd, last?.at ? Date.parse(last.at) : null, (ev, at) => {
+        const body = ev.type === 'notice' ? null : story.tell(ev, Date.parse(at));
+        if (body) written.push(this.bus.record(body, { employeeId: e.id, sessionId: record.id, past: true, at }));
+      });
+      await Promise.all(written);
+      return written.length;
+    });
   }
 
   /** Opens the employee's stored session again, or a new one when there is none. */
@@ -302,21 +401,25 @@ export class SessionManager {
     return this.locks.run(employeeId, async () => (await this.ensure(employeeId)).record);
   }
 
-  private async ensure(employeeId: string, cwd?: string): Promise<Runtime> {
+  private async ensure(employeeId: string, cwd?: string, o: { about?: string; takeOver?: boolean } = {}): Promise<Runtime> {
     const now = this.live.get(employeeId);
-    if (now && (!cwd || now.record.cwd === cwd)) return now;
+    const watched = now?.record.origin === 'observed';
+    if (now && !(watched && o.takeOver) && (!cwd || now.record.cwd === cwd)) return now;
     const e = await this.employee(employeeId);
-    if (now) await this.stop(employeeId, 'disconnected', 'Switched to another project folder');
+    if (now) await this.stop(employeeId, 'disconnected', watched ? 'Goes on in the office' : 'Switched to another project folder');
     const canResume = this.registry.get(e.provider).capabilities.resumeSessions;
     const [last] = await this.store.sessions.where(
-      `WHERE employee_id = $1 AND provider = $2 AND state <> 'ended' AND ($3::text IS NULL OR cwd = $3) ORDER BY last_active_at DESC LIMIT 1`,
-      [employeeId, e.provider, cwd ?? null],
+      `WHERE employee_id = $1 AND provider = $2 AND state <> 'ended' AND ($3::text IS NULL OR cwd = $3) ORDER BY id = $4 DESC, last_active_at DESC LIMIT 1`,
+      [employeeId, e.provider, cwd ?? null, e.sessionId],
     );
-    if (last && canResume && (last.providerSessionId || last.id === e.sessionId)) return this.start(e, { ...last, model: e.model });
-    return this.start(e, await this.newRecord(e, { cwd: cwd ?? (await this.workspaceFor(e)) }));
+    if (last && canResume && (last.providerSessionId || last.id === e.sessionId)) {
+      if (!o.takeOver && (await this.elsewhere(last))) throw new AppError(409, `${e.name}'s session is open in another program right now, for example in a terminal.`, ELSEWHERE);
+      return this.start(e, { ...last, model: e.model, origin: last.origin === 'observed' ? 'attached' : last.origin }, o);
+    }
+    return this.start(e, await this.newRecord(e, { cwd: cwd ?? (await this.workspaceFor(e)) }), o);
   }
 
-  private async stop(employeeId: string, state: 'disconnected' | 'ended', reason: string): Promise<void> {
+  private async stop(employeeId: string, state: 'disconnected' | 'ended', reason: string, quiet = false): Promise<void> {
     const rt = this.live.get(employeeId);
     if (!rt) return;
     rt.closing = true;
@@ -324,12 +427,22 @@ export class SessionManager {
     await rt.session.close().catch((err) => this.log.warn({ err: errorMessage(err) }, 'closing a session failed'));
     if (rt.turn) this.endTurn(rt, { outcome: 'interrupted', text: '', error: null });
     this.dropNext(rt, reason);
+    this.dismissHelpers(rt);
     this.live.delete(employeeId);
     const saved = await this.store.sessions.update(rt.record.id, { state, ...(state === 'ended' ? { endedAt: new Date().toISOString() } : {}) });
     if (saved) this.bus.upsert('sessions', saved);
-    void this.bus.record({ type: state === 'ended' ? 'session.ended' : 'session.disconnected', reason }, this.ctxOf(rt.employee, rt.record, null));
+    if (!quiet) void this.bus.record({ type: state === 'ended' ? 'session.ended' : 'session.disconnected', reason }, this.ctxOf(rt.employee, rt.record, null));
     if (state === 'ended') await this.store.employees.update(employeeId, { sessionId: null });
-    await this.saveStatus(rt.employee, 'offline', reason, null, null);
+    await this.saveStatus(rt.employee, 'offline', quiet || rt.employee.role === 'session' ? '' : reason, null, null);
+  }
+
+  /** Closes sessions that have been quiet for a while. The next message opens them again where they were. */
+  async rest(afterMs: number): Promise<void> {
+    for (const rt of [...this.live.values()]) {
+      if (rt.employee.role === 'staff' || rt.record.origin === 'observed' || rt.turn || rt.next || rt.paused || rt.meetingId || rt.approvals.size || rt.helpers.size) continue;
+      if (Date.now() - (rt.lastTurnAt ?? Date.parse(rt.record.lastActiveAt)) < afterMs) continue;
+      await this.locks.run(rt.employee.id, () => (rt.turn || rt.next ? Promise.resolve() : this.stop(rt.employee.id, 'disconnected', '', true)));
+    }
   }
 
   /** Closes the connection. The session itself stays and can be reconnected. */
@@ -365,10 +478,12 @@ export class SessionManager {
   /** After a crash or restart nothing is live, whatever the database says. Returns the work and the people that were cut off. */
   async recover(): Promise<{ tasks: string[]; employees: string[] }> {
     const { db } = this.store;
+    // Watching starts again by itself, when the other program is still there.
+    await db.query(`UPDATE agent_sessions SET state = 'disconnected', origin = 'attached', elsewhere = NULL WHERE origin = 'observed'`);
     const cut = await db.query<{ id: string }>(`UPDATE agent_sessions SET state = 'disconnected' WHERE state IN ('starting','ready','running','paused') RETURNING id`);
     const people = cut.length ? await db.query<{ id: string }>(`SELECT id FROM employees WHERE archived_at IS NULL AND session_id = ANY($1::uuid[])`, [cut.map((c) => c.id)]) : [];
     await db.query(`UPDATE approvals SET status = 'expired', decided_at = now() WHERE status = 'pending'`);
-    await db.query(`UPDATE employees SET status = 'offline', status_detail = CASE WHEN session_id IS NULL THEN 'No session yet' ELSE 'Disconnected when the server restarted' END, status_since = now(), current_tool = NULL WHERE archived_at IS NULL AND status <> 'offline'`);
+    await db.query(`UPDATE employees SET status = 'offline', status_detail = CASE WHEN role = 'session' THEN '' WHEN session_id IS NULL THEN 'No session yet' ELSE 'Disconnected when the server restarted' END, status_since = now(), current_tool = NULL WHERE archived_at IS NULL AND status <> 'offline'`);
     return { tasks: (await db.query<{ id: string }>(`SELECT id FROM tasks WHERE status = 'running'`)).map((r) => r.id), employees: people.map((r) => r.id) };
   }
 
@@ -388,12 +503,18 @@ export class SessionManager {
   /** Sends text to an agent. Resolves as soon as the runtime accepted it. */
   deliver(employeeId: string, d: Deliver, cwd?: string): Promise<{ delivery: 'now' | 'queued'; result: Promise<TurnResult> }> {
     return this.locks.run(employeeId, async () => {
-      const rt = await this.ensure(employeeId, cwd);
+      const files = d.attachments?.length ? await this.hooks.files(d.attachments) : [];
+      const rt = await this.ensure(employeeId, cwd, { about: d.text, ...(d.takeOver ? { takeOver: true } : {}) });
+      if (rt.record.origin === 'observed') throw new AppError(409, `${rt.employee.name}'s session is open in another program right now, for example in a terminal.`, ELSEWHERE);
       if (d.interrupt && rt.turn) await this.interruptNow(rt);
+      if (d.effort && !rt.turn && rt.session.setEffort && d.effort !== rt.employee.effort) {
+        await rt.session.setEffort(d.effort);
+        rt.borrowedEffort = true;
+      }
       const joins = !!rt.turn || !!rt.next;
       const extra = rt.notes.splice(0);
-      const text = [...extra, d.voice ? SPOKEN_NOTE : '', d.text].filter(Boolean).join('\n\n');
-      const input: AgentInput = { id: randomUUID(), text, mode: d.mode };
+      const text = [...extra, d.voice ? SPOKEN_NOTE : '', d.text, filesNote(files)].filter(Boolean).join('\n\n');
+      const input: AgentInput = { id: randomUUID(), text, mode: d.mode, files };
       rt.blocked = null;
       let settle!: (r: TurnResult) => void;
       const result = new Promise<TurnResult>((resolve) => (settle = resolve));
@@ -402,7 +523,9 @@ export class SessionManager {
       if (joins) (rt.turn ?? rt.next)!.waiters.push(settle);
       else rt.next = { mode: d.mode, taskId, waiters: [settle] };
       // Written before sending, so the instruction always precedes what it causes.
-      void this.bus.record({ type: 'message.sent', text: d.text, from: d.from, mode: d.mode, ...(d.voice ? { voice: true } : {}), delivery: joins ? 'queued' : 'now' }, this.ctxOf(rt.employee, rt.record, taskId));
+      void this.bus.record({ type: 'message.sent', text: d.text, from: d.from, mode: d.mode, ...(d.voice ? { voice: true } : {}), ...(files.length ? { attachments: files.map(({ path: _path, ...f }) => f) } : {}), delivery: joins ? 'queued' : 'now' }, this.ctxOf(rt.employee, rt.record, taskId));
+      if (rt.employee.role === 'session') this.hooks.onTouched(rt.record);
+      if (!rt.record.title && d.from.kind === 'ceo' && d.text) await this.known(rt.record, { title: headline(d.text, 90) });
       try {
         await rt.session.send(input);
       } catch (err) {
@@ -416,12 +539,12 @@ export class SessionManager {
   }
 
   /** What the CEO types or says to one employee. */
-  async message(employeeId: string, m: Required<Pick<MessageInput, 'text'>> & { mode: 'instruction' | 'question' | 'feedback' | 'report'; interrupt: boolean; voice: boolean }, from: Sender, taskId: string | null): Promise<{ delivery: 'now' | 'queued' | 'aside'; reply?: string }> {
+  async message(employeeId: string, m: Pick<MessageInput, 'text' | 'attachments' | 'takeOver'> & { mode: 'instruction' | 'question' | 'feedback' | 'report'; interrupt: boolean; voice: boolean }, from: Sender, taskId: string | null): Promise<{ delivery: 'now' | 'queued' | 'aside'; reply?: string }> {
     const rt = this.live.get(employeeId);
-    const passing = (m.mode === 'question' || m.mode === 'report') && !!rt && (!!rt.turn || rt.record.origin === 'observed') && !m.interrupt && !!rt.session.aside;
+    const passing = (m.mode === 'question' || m.mode === 'report') && !!rt && (!!rt.turn || rt.record.origin === 'observed') && !m.interrupt && !m.takeOver && !m.attachments?.length && !!rt.session.aside;
     if (passing) return { delivery: 'aside', reply: await this.ask(employeeId, m.mode === 'report' ? REPORT_NOTE : m.text, from, { voice: m.voice, mode: m.mode }) };
     const text = m.mode === 'report' ? `${REPORT_NOTE}${m.text && m.text !== REPORT_NOTE ? `\n${m.text}` : ''}` : m.text;
-    const { delivery } = await this.deliver(employeeId, { text, mode: m.mode, from, voice: m.voice, interrupt: m.interrupt, taskId });
+    const { delivery } = await this.deliver(employeeId, { text, mode: m.mode, from, voice: m.voice, interrupt: m.interrupt, taskId, ...(m.attachments ? { attachments: m.attachments } : {}), ...(m.takeOver ? { takeOver: true } : {}) });
     return { delivery };
   }
 
@@ -516,6 +639,32 @@ export class SessionManager {
     await this.refresh(rt);
   }
 
+  /** Sums up a long conversation, so there is room again. */
+  async compact(employeeId: string): Promise<void> {
+    const rt = await this.locks.run(employeeId, () => this.ensure(employeeId));
+    if (!rt.session.compact || rt.record.origin === 'observed') throw badRequest(`${rt.provider.label} cannot sum up this conversation from here.`);
+    if (rt.turn) throw conflict(`${rt.employee.name} is working right now.`, 'Wait until this turn is done.');
+    rt.next ??= { mode: 'instruction', taskId: null, waiters: [] };
+    await rt.session.compact();
+    void this.bus.record({ type: 'control', action: 'compact' }, this.ctxOf(rt.employee, rt.record, null));
+  }
+
+  /** Gives the current session another title, in the tool that keeps it as well. */
+  async rename(employeeId: string, title: string): Promise<SessionRecord> {
+    const e = await this.employee(employeeId);
+    const s = this.live.get(employeeId)?.record ?? (e.sessionId ? await this.store.sessions.get(e.sessionId) : null);
+    if (!s) throw conflict(`${e.name} has no session yet.`);
+    const provider = this.registry.get(s.provider);
+    if (s.providerSessionId && provider.rename) await provider.rename(s.providerSessionId, title);
+    await this.known(s, { title });
+    if (e.role === 'session') {
+      this.hooks.onTouched(s);
+      const saved = await this.store.employees.update(employeeId, { title });
+      if (saved) await this.profileChanged(saved, saved);
+    }
+    return { ...s, title };
+  }
+
   setMeeting(employeeId: string, meetingId: string | null): void {
     const rt = this.live.get(employeeId);
     if (!rt) return;
@@ -550,13 +699,19 @@ export class SessionManager {
       }
       void this.bus.record({ type: 'control', action: 'model', detail: e.model ?? 'default' }, ctx);
     }
+    if (e.effort !== before.effort) {
+      if (!rt.session.setEffort && e.effort) throw badRequest(`${rt.provider.label} has no effort setting.`);
+      await rt.session.setEffort?.(e.effort);
+      rt.borrowedEffort = false;
+      void this.bus.record({ type: 'control', action: 'effort', detail: e.effort ?? 'default' }, ctx);
+    }
     if (e.autonomy !== before.autonomy) {
       await rt.session.setAutonomy?.(e.autonomy);
       void this.bus.record({ type: 'control', action: 'autonomy', detail: e.autonomy, autonomy: e.autonomy }, ctx);
     }
     const changed = (['name', 'title', 'personality', 'responsibilities'] as const).filter((k) => e[k] !== before[k]);
-    if (changed.length) rt.notes.push(roleUpdate(e, changed));
-    rt.employee = { ...e, status: rt.employee.status, statusDetail: rt.employee.statusDetail, statusSince: rt.employee.statusSince, stats: rt.employee.stats, currentTool: rt.employee.currentTool, currentTaskId: rt.employee.currentTaskId, sessionId: rt.employee.sessionId };
+    if (changed.length && e.role !== 'session') rt.notes.push(roleUpdate(e, changed));
+    rt.employee = { ...e, status: rt.employee.status, statusDetail: rt.employee.statusDetail, statusSince: rt.employee.statusSince, stats: rt.employee.stats, currentTool: rt.employee.currentTool, currentTaskId: rt.employee.currentTaskId, sessionId: rt.employee.sessionId, helpers: rt.employee.helpers ?? [] };
     this.bus.upsert('employees', rt.employee);
   }
 
@@ -571,7 +726,7 @@ export class SessionManager {
         if (!rt.approvals.delete(a.id)) return;
         resolve(x);
       };
-      rt.approvals.set(a.id, { kind: req.kind, settle });
+      rt.approvals.set(a.id, { kind: req.kind, title: a.title, settle });
       signal?.addEventListener('abort', () => settle({ decision: 'expired' }), { once: true });
       this.bus.upsert('approvals', a);
       void this.bus.record({ type: 'approval.requested', approvalId: a.id, title: a.title }, this.ctxOf(rt.employee, rt.record, taskId));
@@ -611,17 +766,20 @@ export class SessionManager {
   /* ---------- what adapters report ---------- */
 
   private ctxOf(e: Employee, record: SessionRecord, taskId: string | null) {
-    return { employeeId: e.id, sessionId: record.id, taskId, demo: this.registry.get(record.provider).demo };
+    return { employeeId: e.id, sessionId: record.id, taskId };
   }
 
   private onEvent(rt: Runtime, e: ProviderEvent): void {
     const id = rt.employee.id;
     const ctx = this.ctxOf(rt.employee, rt.record, rt.turn?.taskId ?? null);
-    const record = (b: EventBody) => void this.bus.record(b, ctx).catch(() => undefined);
+    const record = (b: EventBody | null) => {
+      if (b) void this.bus.record(b, ctx).catch(() => undefined);
+    };
     switch (e.type) {
       case 'ready':
         if (rt.record.providerSessionId !== e.providerSessionId) {
           rt.record = { ...rt.record, providerSessionId: e.providerSessionId };
+          if (rt.employee.role === 'session') this.hooks.onTouched(rt.record);
           void this.store.sessions.update(rt.record.id, { providerSessionId: e.providerSessionId }).then((s) => s && this.bus.upsert('sessions', { ...s, state: rt.record.state }));
         }
         return;
@@ -633,6 +791,9 @@ export class SessionManager {
         void this.bus.record({ type: 'turn.started', mode: rt.turn.mode }, { ...ctx, taskId: rt.turn.taskId });
         this.hooks.onTurnStart({ employeeId: id, taskId: rt.turn.taskId });
         break;
+      case 'prompt':
+        record(rt.story.tell(e));
+        return;
       case 'text-delta':
         rt.streaming = true;
         this.bus.delta({ kind: 'text', employeeId: id, id: e.id, text: e.text });
@@ -640,10 +801,12 @@ export class SessionManager {
         rt.detail = 'Writing a reply';
         break;
       case 'text':
-        rt.streaming = false;
-        this.bus.delta({ kind: 'end', employeeId: id, id: e.id });
-        record({ type: 'message.reply', messageId: e.id, text: trimOutput(e.text, 60_000), ...(e.subagent ? { subagent: e.subagent } : {}) });
-        rt.detail = oneLine(e.text, 200);
+        if (!e.subagent) {
+          rt.streaming = false;
+          this.bus.delta({ kind: 'end', employeeId: id, id: e.id });
+        }
+        record(rt.story.tell(e));
+        rt.detail = oneLine(e.subagent ? `${e.subagent}: ${e.text}` : e.text, 200);
         break;
       case 'reasoning-delta':
         rt.streaming = false;
@@ -652,7 +815,7 @@ export class SessionManager {
         break;
       case 'reasoning':
         this.bus.delta({ kind: 'end', employeeId: id, id: e.id });
-        record({ type: 'reasoning.summary', text: trimOutput(e.text, 12_000) });
+        record(rt.story.tell(e));
         return;
       case 'tool-input-delta':
         this.writing(rt, e.callId, e.name, e.json);
@@ -660,32 +823,39 @@ export class SessionManager {
       case 'tool-start': {
         rt.streaming = false;
         if (rt.writing.delete(e.callId)) this.bus.delta({ kind: 'end', employeeId: id, id: e.callId });
-        const category = toolCategory(e.name, e.input);
-        const summary = summarizeTool(e.name, e.input, rt.record.cwd);
-        rt.open.set(e.callId, { name: e.name, category, startedAt: Date.now() });
-        rt.detail = summary;
+        const body = rt.story.tell(e) as Extract<EventBody, { type: 'tool.started' }>;
+        rt.detail = body.summary;
         rt.employee.stats.toolCalls++;
-        record({ type: 'tool.started', callId: e.callId, name: e.name, category, summary, input: trimInput(e.input), ...(e.subagent ? { subagent: e.subagent } : {}) });
+        record(body);
+        const helper = e.subagent && [...rt.helpers.values()].find((h) => h.name === e.subagent);
+        if (helper) {
+          helper.doing = body.summary;
+          this.showHelpers(rt);
+        }
         break;
       }
+      case 'helper':
+        if (e.running ? rt.helpers.has(e.id) : !rt.helpers.delete(e.id)) return;
+        if (e.running) rt.helpers.set(e.id, { id: e.id, n: rt.called++, name: e.name, doing: '' });
+        this.showHelpers(rt);
+        return;
       case 'tool-output-delta':
         this.bus.delta({ kind: 'output', employeeId: id, id: e.callId, text: e.text });
         return;
       case 'tool-end': {
-        const t = rt.open.get(e.callId);
-        rt.open.delete(e.callId);
+        const t = rt.story.open.get(e.callId);
         this.bus.delta({ kind: 'end', employeeId: id, id: e.callId });
-        record({ type: 'tool.ended', callId: e.callId, name: t?.name ?? 'tool', category: t?.category ?? 'other', ok: e.ok, output: trimOutput(e.output), ...(e.exitCode !== undefined ? { exitCode: e.exitCode } : {}), durationMs: t ? Date.now() - t.startedAt : 0 });
-        if (!e.ok && t) rt.detail = `${t.name.replace(/^mcp__office__/, '')} did not succeed`;
+        record(rt.story.tell(e));
+        if (!e.ok && t && !t.subagent) rt.detail = `${t.name.replace(/^mcp__office__/, '')} did not succeed`;
         break;
       }
       case 'file':
         rt.employee.stats.filesChanged++;
-        record({ type: 'file.changed', path: e.path, op: e.op, diff: trimOutput(e.diff, 80_000), added: e.added, removed: e.removed });
+        record(rt.story.tell(e));
         this.hooks.onFile({ employeeId: id, sessionId: rt.record.id, taskId: ctx.taskId, root: rt.record.cwd, path: e.path, op: e.op });
         return;
       case 'plan':
-        record({ type: 'plan.updated', steps: e.steps });
+        record(rt.story.tell(e));
         if (rt.turn?.taskId) this.hooks.onPlan(rt.turn.taskId, e.steps);
         return;
       case 'usage':
@@ -710,7 +880,10 @@ export class SessionManager {
         this.bus.upsert('employees', rt.employee);
         return;
       case 'notice':
-        record({ type: 'notice', level: e.level, text: e.text });
+        record(rt.story.tell(e));
+        return;
+      case 'context':
+        void this.known(rt.record, { context: { used: e.used, max: e.max } });
         return;
       case 'turn-end':
         this.endTurn(rt, { outcome: e.outcome, text: e.text, error: e.error ?? null });
@@ -720,6 +893,16 @@ export class SessionManager {
         return;
     }
     void this.refresh(rt);
+  }
+
+  private showHelpers(rt: Runtime): void {
+    rt.employee = { ...rt.employee, helpers: [...rt.helpers.values()].map((h) => ({ ...h })) };
+    this.bus.upsert('employees', rt.employee);
+  }
+  /** Subagents live in the program that started them. When it ends, they are gone too. */
+  private dismissHelpers(rt: Runtime): void {
+    rt.helpers.clear();
+    rt.employee = { ...rt.employee, helpers: [] };
   }
 
   /** Shows code and commands while the model is still typing them. */
@@ -750,8 +933,12 @@ export class SessionManager {
     if (!t) return;
     rt.turn = null;
     rt.streaming = false;
-    rt.open.clear();
+    rt.story.open.clear();
     rt.writing.clear();
+    if (rt.borrowedEffort) {
+      rt.borrowedEffort = false;
+      void rt.session.setEffort?.(rt.employee.effort).catch((err) => this.log.warn({ err: errorMessage(err) }, 'could not set the effort back'));
+    }
     rt.lastOutcome = r.outcome;
     rt.lastTurnAt = Date.now();
     const durationMs = Date.now() - t.startedAt;
@@ -770,6 +957,7 @@ export class SessionManager {
 
   private async lost(rt: Runtime, message: string, hint?: string): Promise<void> {
     if (rt.closing || this.live.get(rt.employee.id) !== rt) return;
+    this.dismissHelpers(rt);
     this.live.delete(rt.employee.id);
     for (const a of [...rt.approvals.values()]) a.settle({ decision: 'expired' });
     if (rt.turn) this.endTurn(rt, { outcome: 'error', text: '', error: message });
@@ -805,7 +993,7 @@ export class SessionManager {
       hasSession: true,
       turnActive: !!rt.turn,
       streamingText: rt.streaming,
-      openTools: [...rt.open.values()].map((o) => o.category),
+      openTools: [...rt.story.open.values()].map((o) => o.category),
       pendingApproval: kinds.some((k) => k !== 'question'),
       pendingQuestion: kinds.includes('question'),
       paused: rt.paused,
@@ -814,8 +1002,10 @@ export class SessionManager {
       lastOutcome: rt.lastOutcome,
       sinceLastTurn: rt.lastTurnAt === null ? null : Date.now() - rt.lastTurnAt,
     });
-    const tool = [...rt.open.values()].at(-1)?.name.replace(/^mcp__office__/, '') ?? null;
-    const detail = clip(status === 'blocked' ? (rt.blocked ?? '') : rt.detail, 400);
+    const tool = [...rt.story.open.values()].at(-1)?.name.replace(/^mcp__office__/, '') ?? null;
+    // While something waits for you, that is what counts, whatever subagents do in the meantime.
+    const asks = status === 'waiting_approval' || status === 'waiting_input' ? [...rt.approvals.values()][0]?.title : undefined;
+    const detail = clip(status === 'blocked' ? (rt.blocked ?? '') : (asks ?? rt.detail), 400);
     const state: SessionRecord['state'] = rt.paused ? 'paused' : rt.turn ? 'running' : 'ready';
     if (rt.record.state !== state) {
       rt.record = { ...rt.record, state };

@@ -30,8 +30,6 @@ export const setupSchema = credentialsSchema.extend({
   displayName: name,
   companyName: name,
   setupCode: z.string().max(64).optional(),
-  /** Fill the office with labelled demo employees so there is something to see. */
-  withDemoTeam: z.boolean(),
 });
 export const userSchema = credentialsSchema.extend({
   password: z.string().min(10, 'Use at least 10 characters').max(200),
@@ -39,9 +37,11 @@ export const userSchema = credentialsSchema.extend({
   role: z.enum(['manager', 'viewer', 'owner']),
 });
 
+const effort = z.string().trim().regex(/^[a-z]{2,20}$/).nullable();
 export const employeeCreateSchema = z.object({
-  name,
-  title: z.string().trim().min(1, 'Enter a job title').max(80),
+  /** Left empty, the office finds a name and a title that fit the responsibilities. */
+  name: z.string().trim().max(60).default(''),
+  title: z.string().trim().max(80).default(''),
   departmentId: id.nullable().default(null),
   projectId: id.nullable().default(null),
   roomId: id.nullable().default(null),
@@ -54,10 +54,13 @@ export const employeeCreateSchema = z.object({
   voice: voiceSchema.optional(),
   provider: z.string().min(1).max(60),
   model: z.string().trim().max(120).nullable().default(null),
+  effort: effort.default(null),
   autonomy: autonomySchema.default('ask'),
 });
 export type EmployeeCreate = z.input<typeof employeeCreateSchema>;
 export const employeePatchSchema = employeeCreateSchema.partial().extend({
+  name: name.optional(),
+  title: z.string().trim().min(1, 'Enter a job title').max(80).optional(),
   /** Changing provider ends the link to the current session; the person has to say so. */
   confirmProviderChange: z.boolean().optional(),
 });
@@ -67,16 +70,51 @@ export const sessionStartSchema = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('launch') }),
   z.object({ mode: z.literal('attach'), providerSessionId: z.string().min(1).max(200) }),
   z.object({ mode: z.literal('observe'), providerSessionId: z.string().min(1).max(200) }),
+  /** Back to an earlier session of the same employee. */
+  z.object({ mode: z.literal('open'), sessionId: id }),
 ]);
 export type SessionStart = z.input<typeof sessionStartSchema>;
 
+const files = z.array(id).max(20, 'Attach at most 20 files').default([]);
+/** A new session in a folder, with someone at a desk for it. */
+export const sessionCreateSchema = z.object({
+  provider: z.string().min(1).max(60),
+  projectId: id.nullable().default(null),
+  /** A folder that has no room yet. */
+  path: z.string().trim().max(1000).default(''),
+  model: z.string().trim().max(120).nullable().default(null),
+  effort: effort.default(null),
+  autonomy: autonomySchema.default('ask'),
+  text: z.string().trim().max(20_000).default(''),
+  attachments: files,
+});
+export type SessionCreate = z.input<typeof sessionCreateSchema>;
+
+/** One session of a tool, by the tool's own id. */
+export const foundSessionSchema = z.object({ provider: z.string().min(1).max(60), id: z.string().min(1).max(200) });
+export const suggestSchema = z.object({
+  description: z.string().trim().min(1, 'Describe the job first').max(4000),
+  provider: z.string().max(60).default(''),
+  /** Ask a small model of a connected tool. Otherwise simple rules answer at once. */
+  ai: z.boolean().default(false),
+});
+export interface Suggestion {
+  name: string;
+  title: string;
+  /** Which tool thought of it. Null when rules did. */
+  by: string | null;
+}
+
 export const messageSchema = z.object({
-  text: z.string().trim().min(1, 'Write a message first').max(20_000),
+  text: z.string().trim().max(20_000),
   mode: z.enum(['instruction', 'question', 'feedback', 'report']).default('instruction'),
   /** Stop what the agent is doing and handle this first. */
   interrupt: z.boolean().default(false),
   voice: z.boolean().default(false),
-});
+  attachments: files,
+  /** Continue a session here although another program still has it open. */
+  takeOver: z.boolean().default(false),
+}).refine((m) => m.text || m.attachments.length || m.mode === 'report', { message: 'Write a message first', path: ['text'] });
 export type MessageInput = z.input<typeof messageSchema>;
 
 export const taskCreateSchema = z.object({
@@ -87,6 +125,8 @@ export const taskCreateSchema = z.object({
   priority: priority.default(1),
   dependsOn: z.array(id).max(30).default([]),
   requiresReview: z.boolean().default(false),
+  effort: effort.default(null),
+  attachments: files,
   /** Interrupt the current task and do this one now. The interrupted task goes back in the queue. */
   interrupt: z.boolean().default(false),
 });
@@ -99,6 +139,8 @@ export const taskPatchSchema = z.object({
   priority: priority.optional(),
   dependsOn: z.array(id).max(30).optional(),
   requiresReview: z.boolean().optional(),
+  effort: effort.optional(),
+  attachments: z.array(id).max(20).optional(),
 });
 export type TaskPatch = z.input<typeof taskPatchSchema>;
 export const taskActionSchema = z.object({
@@ -120,9 +162,11 @@ export const reviewSchema = z.object({
   note: z.string().max(4000).optional(),
 });
 
+export const floorSchema = z.object({ name: z.string().trim().max(60).default('') });
 export const roomSchema = z.object({
   name,
-  kind: z.enum(['ceo', 'team', 'project', 'private', 'meeting', 'kitchen', 'recreation', 'lounge']),
+  kind: z.enum(['ceo', 'team', 'project', 'private', 'meeting', 'kitchen', 'recreation', 'lounge', 'lobby']),
+  floorId: id,
   departmentId: id.nullable().default(null),
   projectId: id.nullable().default(null),
   x: z.number().min(-200).max(200),
@@ -136,8 +180,8 @@ export const roomSchema = z.object({
   desks: z.number().int().min(0).max(60),
 });
 export type RoomInput = z.input<typeof roomSchema>;
-export const roomCreateSchema = roomSchema.partial().extend({ name, kind: roomSchema.shape.kind });
-export const planSchema = z.object({ rooms: z.array(roomSchema.extend({ id: z.string().min(1).max(60) })).max(120) });
+export const roomCreateSchema = roomSchema.partial().extend({ name, kind: roomSchema.shape.kind, /** Makes it the room of this folder. */ path: z.string().trim().max(1000).optional() });
+export const planSchema = z.object({ floorId: id, rooms: z.array(roomSchema.extend({ id: z.string().min(1).max(60) })).max(120) });
 
 export const departmentSchema = z.object({ name, color: hex });
 export const projectSchema = z.object({
@@ -171,6 +215,9 @@ export const settingsPatchSchema = z.object({
   reconnectOnStart: z.boolean().optional(),
   resumeAfterRestart: z.boolean().optional(),
   monthlyBudgetUsd: z.number().min(0).max(1_000_000).nullable().optional(),
+  showSessions: z.boolean().optional(),
+  sessionDays: z.number().int().min(1).max(3650).optional(),
+  sessionsPerRoom: z.number().int().min(1).max(12).optional(),
 });
 
 export const commandSchema = z.object({ text: z.string().trim().min(1).max(4000) });

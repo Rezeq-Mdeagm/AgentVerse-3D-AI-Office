@@ -2,6 +2,7 @@ import { EMPTY_USAGE, estimateCost, type Autonomy, type Usage } from '@agentvers
 import type { AgentInput, AgentSession, AsideResult, SessionContext } from '../types.ts';
 import { Gate } from '../../lib/async.ts';
 import { AppError, errorMessage, isAbort } from '../../lib/errors.ts';
+import { said, type Said } from '../pictures.ts';
 import { ToolRunner, type ToolCall, type ToolSpec } from './tools.ts';
 
 export type StreamPart =
@@ -28,6 +29,7 @@ export interface StepRequest {
   tools: ToolSpec[];
   /** Tools stay declared, because the history mentions them, but may not be called. */
   forbidTools?: boolean;
+  effort?: string | null;
   signal: AbortSignal;
   emit(p: StreamPart): void;
 }
@@ -35,10 +37,12 @@ export interface StepRequest {
 /** One model API. It owns the shape of the history it is given. */
 export interface ModelClient {
   readonly model: string;
+  /** How many tokens a conversation may have, where that is known. */
+  readonly window: number | null;
   step(req: StepRequest): Promise<ModelStep>;
-  user(text: string): unknown;
+  user(m: Said): unknown;
   /** Tool results, followed by anything the CEO said in the meantime. */
-  results(results: { call: ToolCall; ok: boolean; output: string }[], extra: string[]): unknown[];
+  results(results: { call: ToolCall; ok: boolean; output: string }[], extra: Said[]): unknown[];
   /** Tool calls in the history that never got a result, for example after an interruption. */
   openCalls(history: unknown[]): ToolCall[];
   /** Replaces the text of old tool results to make room. */
@@ -65,11 +69,13 @@ export class LoopSession implements AgentSession {
   private readonly ctx: SessionContext;
   private readonly makeClient: (model: string | null) => Promise<ModelClient>;
   private client: ModelClient;
+  private effort: string | null;
 
   private constructor(ctx: SessionContext, client: ModelClient, makeClient: (model: string | null) => Promise<ModelClient>, env: NodeJS.ProcessEnv) {
     this.ctx = ctx;
     this.client = client;
     this.makeClient = makeClient;
+    this.effort = ctx.effort;
     this.tools = new ToolRunner(ctx, env);
   }
 
@@ -103,6 +109,9 @@ export class LoopSession implements AgentSession {
   async setModel(model: string | null): Promise<void> {
     this.client = await this.makeClient(model);
   }
+  async setEffort(effort: string | null): Promise<void> {
+    this.effort = effort;
+  }
   async setAutonomy(a: Autonomy): Promise<void> {
     this.tools.setAutonomy(a);
   }
@@ -113,10 +122,10 @@ export class LoopSession implements AgentSession {
   }
 
   async aside(question: string, onText: (t: string) => void, signal: AbortSignal): Promise<AsideResult> {
-    const open = this.client.openCalls(this.history);
+    const open = this.client.openCalls(this.history), asked = { text: question, pictures: [] };
     const history = [
       ...this.history,
-      ...(open.length ? this.client.results(open.map((call) => ({ call, ok: false, output: 'Still running.' })), [question]) : [this.client.user(question)]),
+      ...(open.length ? this.client.results(open.map((call) => ({ call, ok: false, output: 'Still running.' })), [asked]) : [this.client.user(asked)]),
     ];
     const r = await this.client.step({
       system: this.ctx.systemPrompt,
@@ -134,6 +143,11 @@ export class LoopSession implements AgentSession {
     if (!items.length) return;
     this.history.push(...items);
     await this.ctx.history.append(items);
+  }
+
+  /** What the CEO said since the last look. */
+  private heard(): Promise<Said[]> {
+    return Promise.all(this.inbox.splice(0).map(said));
   }
 
   private async checkpoint(signal: AbortSignal): Promise<void> {
@@ -159,9 +173,9 @@ export class LoopSession implements AgentSession {
     ctx.emit({ type: 'turn-start' });
     try {
       const open = this.client.openCalls(this.history);
-      const texts = this.inbox.splice(0).map((i) => i.text);
-      if (open.length) await this.add(this.client.results(open.map((call) => ({ call, ok: false, output: 'This was interrupted and did not finish.' })), texts));
-      else await this.add(texts.map((t) => this.client.user(t)));
+      const heard = await this.heard();
+      if (open.length) await this.add(this.client.results(open.map((call) => ({ call, ok: false, output: 'This was interrupted and did not finish.' })), heard));
+      else await this.add(heard.map((m) => this.client.user(m)));
 
       for (let step = 0; ; step++) {
         if (step >= MAX_STEPS) {
@@ -173,11 +187,14 @@ export class LoopSession implements AgentSession {
           system: ctx.systemPrompt,
           history: this.history,
           tools: this.tools.specs(),
+          effort: this.effort,
           signal,
           emit: (p) => this.forward(p),
         });
         await this.add(r.items);
         ctx.emit({ type: 'usage', usage: r.usage, model: this.client.model, costUsd: estimateCost(this.client.model, r.usage) });
+        const read = r.usage.inputTokens + r.usage.cacheReadTokens + r.usage.cacheWriteTokens;
+        if (this.client.window && read) ctx.emit({ type: 'context', used: read + r.usage.outputTokens, max: this.client.window });
         for (const s of r.said) {
           if (!s.text.trim()) continue;
           ctx.emit({ type: s.kind, id: s.id, text: s.text });
@@ -187,7 +204,7 @@ export class LoopSession implements AgentSession {
           ctx.emit({ type: 'turn-end', outcome: 'error', text: lastText, error: 'The model declined to continue with this request.' });
           return;
         }
-        if (r.usage.inputTokens + r.usage.cacheReadTokens + r.usage.cacheWriteTokens > SHRINK_AT_TOKENS) {
+        if (read > SHRINK_AT_TOKENS) {
           this.history = this.client.shrink(this.history, 12);
           await ctx.history.replace(this.history);
           ctx.emit({ type: 'notice', level: 'info', text: 'The conversation is getting long, so older tool output was cleared from memory.' });
@@ -195,7 +212,7 @@ export class LoopSession implements AgentSession {
         if (r.calls.length === 0) {
           if (r.stop === 'continue') continue;
           if (this.inbox.length) {
-            await this.add(this.inbox.splice(0).map((i) => this.client.user(i.text)));
+            await this.add((await this.heard()).map((m) => this.client.user(m)));
             continue;
           }
           if (r.stop === 'length') {
@@ -209,7 +226,7 @@ export class LoopSession implements AgentSession {
           await this.checkpoint(signal);
           results.push({ call, ...(await this.tools.run(call, signal)) });
         }
-        await this.add(this.client.results(results, this.inbox.splice(0).map((i) => i.text)));
+        await this.add(this.client.results(results, await this.heard()));
       }
       ctx.emit({ type: 'turn-end', outcome: 'success', text: lastText });
     } catch (e) {
@@ -237,7 +254,7 @@ export class LoopSession implements AgentSession {
 export function explain(e: unknown): string {
   const status = (e as { status?: number }).status;
   const msg = errorMessage(e).replace(/^\d{3}\s*/, '');
-  if (status === 401) return 'The API key was not accepted. Check it in the settings, under Agents and keys.';
+  if (status === 401) return 'The API key was not accepted. Check it in the settings, under Tools and keys.';
   if (status === 403) return `The provider refused access: ${msg}`;
   if (status === 404) return `The model or address was not found: ${msg}`;
   if (status === 429) return `The provider's rate or spending limit was reached: ${msg}`;

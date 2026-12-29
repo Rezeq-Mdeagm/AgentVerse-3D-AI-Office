@@ -1,12 +1,13 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import net, { type AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import type { Artifact, Employee, ServerMessage, Snapshot, Task } from '@agentverse/shared';
-import { cleanEnv, dropDatabase, newDatabase } from './harness.ts';
+import { fakeOpenAi } from './fakes.ts';
+import { cleanEnv, dropDatabase, newDatabase, sweep } from './harness.ts';
 
 /* Real processes, like in production. */
 
@@ -24,7 +25,7 @@ class Server {
     const dir = env.DATA_DIR ?? mkdtempSync(path.join(os.tmpdir(), 'agentverse-server-'));
     folders.push(dir);
     this.url = `http://127.0.0.1:${port}`;
-    this.child = spawn(process.execPath, ['--import', 'tsx', 'apps/server/src/index.ts'], { cwd: root, env: { ...cleanEnv(dir), HOST: '127.0.0.1', PORT: String(port), DATA_DIR: dir, DEMO_SPEED: '20', LOG_FORMAT: 'text', AGENTVERSE_SECRET: 'only for tests, 32 characters or more', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    this.child = spawn(process.execPath, ['--import', 'tsx', 'apps/server/src/index.ts'], { cwd: root, env: { ...cleanEnv(dir), HOST: '127.0.0.1', PORT: String(port), DATA_DIR: dir, LOG_FORMAT: 'text', AGENTVERSE_SECRET: 'only for tests, 32 characters or more', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
     this.child.stdout!.on('data', (d) => (this.log += String(d)));
     this.child.stderr!.on('data', (d) => (this.log += String(d)));
     this.gone = new Promise((r) => this.child.once('exit', r));
@@ -56,7 +57,7 @@ afterEach(async () => {
     s.child.kill('SIGKILL');
     await s.gone;
   }
-  for (const d of folders.splice(0)) rmSync(d, { recursive: true, force: true, maxRetries: 5 });
+  for (const d of folders.splice(0)) sweep(d);
 });
 
 describe('starting a second server by accident', () => {
@@ -77,21 +78,23 @@ describe('starting a second server by accident', () => {
 describe.skipIf(!process.env.TEST_DATABASE_URL || !REDIS)('several servers with Postgres and Redis', () => {
   it('show the same office, pass work on, and one takes over when the other dies', async () => {
     const DATABASE_URL = await newDatabase();
+    const fake = await fakeOpenAi((b) => (JSON.stringify(b.input.at(-1)).includes('New task') ? { text: 'I write it.', tools: [{ name: 'write_file', input: { path: 'src/limiter.mjs', content: 'export class RateLimiter {}\n' } }] } : { text: 'Done.' }));
+    const env = { DATABASE_URL, REDIS_URL: REDIS!, OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: `${fake.url}/v1` };
     try {
-      const a = new Server(await freePort(), { DATABASE_URL, REDIS_URL: REDIS! });
+      const a = new Server(await freePort(), env);
       await until('the first server', () => a.log.includes('is running at'));
-      const b = new Server(await freePort(), { DATABASE_URL, REDIS_URL: REDIS! });
+      const b = new Server(await freePort(), env);
       await until('the second server', () => b.log.includes('another server runs the agents'));
 
       // Everything below goes through the second server, which runs no agents itself.
-      const { cookie } = await b.call('POST', '/api/setup', { username: 'boss', password: 'correct horse battery', displayName: 'Boss', companyName: 'Two', withDemoTeam: false });
+      const { cookie } = await b.call('POST', '/api/setup', { username: 'boss', password: 'correct horse battery', displayName: 'Boss', companyName: 'Two' });
       expect((await b.call('GET', '/api/me', undefined, cookie)).body.user.username).toBe('boss');
       const messages: ServerMessage[] = [];
       const ws = new WebSocket(`${b.url.replace('http', 'ws')}/ws`, { headers: { cookie, origin: b.url } });
       ws.on('message', (m) => messages.push(JSON.parse(String(m)) as ServerMessage));
       await until('the office arrives', () => messages.some((m) => m.t === 'snapshot'));
 
-      const alex = (await b.call<Employee>('POST', '/api/employees', { name: 'Alex', title: 'Backend Developer', departmentId: null, projectId: null, roomId: null, desk: null, personality: '', humor: 'dry', responsibilities: '', provider: 'demo', model: null, autonomy: 'full' }, cookie)).body;
+      const alex = (await b.call<Employee>('POST', '/api/employees', { name: 'Alex', title: 'Backend Developer', departmentId: null, projectId: null, roomId: null, desk: null, personality: '', humor: 'dry', responsibilities: '', provider: 'openai', model: null, autonomy: 'full' }, cookie)).body;
       ws.send(JSON.stringify({ t: 'watch', employeeIds: [alex.id] }));
       const task = (await b.call<Task>('POST', '/api/tasks', { title: 'Build a rate limiter', employeeId: alex.id }, cookie)).body;
       await until('the task is done', () => messages.some((m) => m.t === 'upsert' && m.entity === 'tasks' && (m.items as Task[]).some((t) => t.id === task.id && t.status === 'done')));
@@ -100,7 +103,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL || !REDIS)('several servers with 
       const file = (await state(b)).artifacts.find((f: Artifact) => f.path.endsWith('.mjs'))!;
       const content = await b.call('GET', `/api/artifacts/${file.id}/content`, undefined, cookie);
       expect(content).toMatchObject({ status: 200, body: expect.stringContaining('RateLimiter') });
-      expect((await b.call('POST', '/api/employees', { name: '' }, cookie)).status).toBe(400);
+      expect((await b.call('POST', '/api/employees', { name: 'X' }, cookie)).status).toBe(400);
+      // Files travel through the second server unchanged.
+      const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 255, 10, 13]);
+      const sent = await fetch(`${b.url}/api/attachments?name=a.png`, { method: 'POST', headers: { cookie, 'content-type': 'application/octet-stream' }, body: bytes });
+      const { id } = (await sent.json()) as { id: string };
+      expect(Buffer.from(await (await fetch(`${b.url}/api/attachments/${id}`, { headers: { cookie } })).arrayBuffer()).equals(bytes)).toBe(true);
       expect((await b.call('GET', '/api/state')).status).toBe(401);
 
       // The server with the agents dies without warning.
@@ -116,6 +124,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL || !REDIS)('several servers with 
       for (const s of running) s.child.kill('SIGKILL');
       await Promise.all(running.map((s) => s.gone));
       await dropDatabase(DATABASE_URL);
+      await fake.close();
     }
   }, 120_000);
 });
