@@ -845,7 +845,11 @@ export class SessionManager {
       this.bus.upsert('employees', rt.employee);
     }
     const saved = await this.store.employees.update(employeeId, { currentTaskId: taskId });
-    if (!rt && saved) this.bus.upsert('employees', saved);
+    if (!rt && saved) await this.showIfHere(saved);
+  }
+  /** Someone without an open session may have left a moment ago. Then they must not appear again. */
+  private async showIfHere(e: Employee): Promise<void> {
+    if ((await this.store.db.query('SELECT 1 FROM employees WHERE id = $1 AND archived_at IS NULL', [e.id])).length) this.bus.upsert('employees', e);
   }
 
   async countTask(employeeId: string, ok: boolean): Promise<void> {
@@ -855,7 +859,8 @@ export class SessionManager {
     if (ok) e.stats.tasksDone++;
     else e.stats.tasksFailed++;
     await this.store.employees.update(employeeId, { stats: e.stats });
-    this.bus.upsert('employees', { ...e });
+    if (rt) this.bus.upsert('employees', { ...rt.employee });
+    else await this.showIfHere(e);
   }
 
   /** "Completed" turns into "Idle" after a while. Called by the scheduler. */

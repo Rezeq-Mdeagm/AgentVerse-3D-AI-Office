@@ -224,6 +224,8 @@ export class TaskBoard {
     const before = await this.store.tasks.get(id);
     if (!before) throw notFound('That task');
     const steps = status === 'done' || status === 'review' ? before.steps : before.steps.map((s) => (s.status === 'active' ? { ...s, status: 'pending' as const } : s));
+    // Counted first: whoever sees the finished task also sees the right number.
+    if (before.employeeId && (status === 'done' || status === 'failed')) await this.sessions.countTask(before.employeeId, status === 'done');
     const t = await this.save(id, { status, steps, finishedAt: status === 'review' ? null : now, blocker: null, ...extra });
     const durationMs = t.startedAt ? Date.parse(now) - Date.parse(t.startedAt) : null;
     void this.bus.record({ type: 'task.finished', title: t.title, status, ...(extra.error ? { note: extra.error } : {}), durationMs }, this.ctx(t));
@@ -232,7 +234,6 @@ export class TaskBoard {
     if (status === 'done') await this.notify.add('task_done', `${name} finished "${t.title}"`, t.result ?? '', ref);
     else if (status === 'review') await this.notify.add('review', `"${t.title}" is ready for your review`, t.result ?? '', ref);
     else if (status === 'failed') await this.notify.add('error', `${name} could not finish "${t.title}"`, t.error ?? '', ref);
-    if (t.employeeId && (status === 'done' || status === 'failed')) await this.sessions.countTask(t.employeeId, status === 'done');
     if (status !== 'review') {
       await this.release(t);
       if (status === 'done') await this.milestones(t, name);
