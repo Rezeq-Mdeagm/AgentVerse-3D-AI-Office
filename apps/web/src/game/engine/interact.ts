@@ -35,6 +35,7 @@ export const sameTarget = (a: Target | null, b: Target | null): boolean => a ===
 export function interact(): void {
   const t = useGame.getState().target;
   if (game.player?.seat) {
+    leaveScreens();
     game.player.stand();
     return;
   }
@@ -71,7 +72,7 @@ function use(u: Usable): void {
         rig.yaw = s.at.yaw;
         rig.pitch = 0.2;
         input.release();
-        useUi.setState({ command: { open: true, text: '' } });
+        useGame.setState({ mode: 'focus', focus: `${u.roomId}:ceo`, target: null });
       }
       return;
     }
@@ -116,8 +117,9 @@ const deskKey = (id: string): string | null => {
 
 /** Moves the view to the screens of an employee, or back. */
 export function lookAtScreens(id?: string): void {
-  const g = useGame.getState();
+  const g = useGame.getState(), seat = game.player?.seat?.id;
   if (g.mode === 'focus' && !id) return leaveScreens();
+  if (!id && seat?.endsWith(':ceo')) return useGame.setState({ mode: 'focus', focus: seat, target: null });
   const t = g.target;
   if (!id && t?.kind === 'usable' && t.usable.key === 'F') return use(t.usable);
   const who = id ?? (t?.kind === 'employee' ? t.id : nearestDesk());
@@ -128,7 +130,8 @@ export function lookAtScreens(id?: string): void {
 }
 export function leaveScreens(): void {
   const g = useGame.getState();
-  if (g.mode === 'focus') useGame.setState({ mode: lastWalk, focus: null, hover: null });
+  if (g.mode !== 'focus') return;
+  useGame.setState({ mode: lastWalk, focus: null, hover: null });
 }
 let lastWalk: 'third' | 'first' = 'third';
 export function setWalkCamera(m: 'third' | 'first'): void {

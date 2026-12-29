@@ -99,6 +99,8 @@ export interface WallScreen {
   yaw: number;
   w: number;
   h: number;
+  /** Monitors on a desk have their own case already. */
+  bare?: boolean;
 }
 
 export interface WorldPlan {
@@ -231,8 +233,37 @@ export function planWorld(rooms: Room[]): WorldPlan {
   buildWalls(rooms, foot, plan);
   for (const r of rooms) furnish(r, plan);
   furnishHall(rooms, plan);
+  piers(plan);
   plan.nav = new NavGrid(foot, plan.solids);
   return plan;
+}
+
+/** How much wall each of these needs behind it, so nothing hangs on a window. */
+const NEEDS_WALL: Partial<Record<PropType, number>> = { bookshelf: 1.8, trophyShelf: 1.7, pictureA: 1.05, pictureB: 1.05, pictureC: 1.05, whiteboard: 2.1, kanban: 1.9, fridge: 1.0, arcade: 0.95 };
+
+/** Closes the window band behind things that hang on an outer wall. */
+function piers(plan: WorldPlan): void {
+  const f = plan.foot;
+  plan.groups.forEach((g, group) => {
+    const alongX = g.az === g.bz, at = alongX ? g.az : g.ax, a = alongX ? g.ax : g.az, b = alongX ? g.bx : g.bz;
+    if (!(alongX ? [f.z, f.z + f.d] : [f.x, f.x + f.w]).some((v) => Math.abs(v - at) < 0.02)) return;
+    const spans: [number, number][] = [];
+    for (const p of plan.props) {
+      const w = (NEEDS_WALL[p.type] ?? 0) * (p.scale ?? 1), c = alongX ? p.x : p.z;
+      const across = alongX ? Math.abs(Math.sin(p.yaw)) < 0.1 : Math.abs(Math.cos(p.yaw)) < 0.1;
+      if (w && across && Math.abs((alongX ? p.z : p.x) - at) < 0.65 && c > a && c < b) spans.push([Math.max(a + 0.1, c - w / 2), Math.min(b - 0.1, c + w / 2)]);
+    }
+    spans.sort((p, q) => p[0] - q[0]);
+    for (let i = 0; i < spans.length; i++) {
+      let [s0, s1] = spans[i]!;
+      // A sliver of glass between two of them would look like a mistake.
+      while (spans[i + 1] && spans[i + 1]![0] - s1 < 0.45) s1 = Math.max(s1, spans[++i]![1]);
+      const put = (kind: WallPiece['kind'], from: number, to: number, thick: number, color: string) => plan.walls.push({ kind, x: alongX ? (from + to) / 2 : at, y: (SILL + HEAD) / 2, z: alongX ? at : (from + to) / 2, w: alongX ? to - from : thick, h: HEAD - SILL, d: alongX ? thick : to - from, color, group });
+      put('wall', s0, s1, T, PAINT);
+      put('frame', s0 - 0.03, s0, 0.07, FRAME);
+      put('frame', s1, s1 + 0.03, 0.07, FRAME);
+    }
+  });
 }
 
 /* ---------- furniture ---------- */
@@ -339,6 +370,11 @@ function furnish(r: Room, plan: WorldPlan): void {
       const d = at(cu, dv);
       place(plan, 'ceoDesk', d.x, d.z, toDoor);
       place(plan, 'ceoChair', seat.x, seat.z, toDoor);
+      // The three monitors on the desk face the chair. Seen from there, the first one is on the left.
+      (['projects', 'overview', 'activity'] as const).forEach((kind, i) => {
+        const k = 1 - i, turn = toDoor + k * 0.32, lx = k * 0.79 - Math.sin(k * 0.32) * 0.0135, lz = 0.24 - Math.abs(k) * 0.12 - Math.cos(k * 0.32) * 0.0135;
+        plan.screens.push({ kind, roomId: r.id, bare: true, x: d.x + Math.cos(toDoor) * lx + Math.sin(toDoor) * lz, y: 1.1, z: d.z - Math.sin(toDoor) * lx + Math.cos(toDoor) * lz, yaw: turn + Math.PI, w: 0.76, h: 0.43 });
+      });
       const s: Spot = { id: `${r.id}:ceo`, roomId: r.id, use: 'ceo', at: { ...seat, yaw: toDoor }, from: at(cu + 1.9, dv + 0.86), seated: true, lift: 0.02, action: 'type' };
       plan.spots.push(s);
       usable('ceo-desk', 'Sit at your desk', cu, dv + 1.0, 1.7, s.id);

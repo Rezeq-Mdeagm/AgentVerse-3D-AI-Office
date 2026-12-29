@@ -198,3 +198,53 @@ export function confetti(at: THREE.Vector3, n = 90): void {
     flecks.push({ pos: at.clone(), vel: new THREE.Vector3(Math.cos(a) * r, 2.4 + Math.random() * 2.6, Math.sin(a) * r), rot: Math.random() * 6, color: pick(PARTY), born: game.time });
   }
 }
+
+/* ---------- paper planes ---------- */
+
+/** Something that really went from one agent to another: work, a file or a question. */
+export interface Plane {
+  from: THREE.Vector3;
+  to: string;
+  born: number;
+  seconds: number;
+  top: number;
+  color: THREE.Color;
+  pos: THREE.Vector3;
+  dir: THREE.Vector3;
+  trail: number;
+}
+export const planes: Plane[] = [];
+const PLANE = { work: '#ffd23f', file: '#ffffff', question: '#8fb6ff', answer: '#a6e8c6' };
+export function sendPlane(fromId: string, toId: string, what: keyof typeof PLANE): void {
+  const a = game.actors.get(fromId), b = game.actors.get(toId);
+  if (!a || !b || planes.length > 30) return;
+  const from = new THREE.Vector3(a.pos.x, a.headY + 0.15, a.pos.z), d = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
+  // High enough to clear the walls when they sit in different rooms.
+  planes.push({ from, to: toId, born: game.time, seconds: Math.min(4.5, Math.max(1.3, d / 6)), top: d > 5 ? 3.9 : 2.3, color: new THREE.Color(PLANE[what]), pos: from.clone(), dir: new THREE.Vector3(0, 0, 1), trail: 0 });
+  sound('throw', from, fromId);
+}
+const goal = new THREE.Vector3(), was = new THREE.Vector3();
+export function movePlanes(): void {
+  for (let i = planes.length - 1; i >= 0; i--) {
+    const p = planes[i]!, b = game.actors.get(p.to), t = (game.time - p.born) / p.seconds;
+    if (!b || t >= 1) {
+      if (b) {
+        goal.set(b.pos.x, b.headY, b.pos.z);
+        sound('paper', goal, p.to);
+        for (let k = 0; k < 10 && flecks.length < 400; k++) flecks.push({ pos: goal.clone(), vel: new THREE.Vector3((Math.random() - 0.5) * 1.6, 1 + Math.random(), (Math.random() - 0.5) * 1.6), rot: Math.random() * 6, color: p.color, born: game.time - 2.6 });
+      }
+      planes.splice(i, 1);
+      continue;
+    }
+    was.copy(p.pos);
+    const k = t * t * (3 - 2 * t), up = Math.sin(Math.PI * t) ** 0.7;
+    goal.set(b.pos.x, b.headY + 0.1, b.pos.z);
+    p.pos.lerpVectors(p.from, goal, k);
+    p.pos.y += up * Math.max(0, p.top - Math.max(p.from.y, goal.y));
+    if (p.pos.distanceToSquared(was) > 1e-6) p.dir.lerp(was.subVectors(p.pos, was).normalize(), 0.35).normalize();
+    if (game.time - p.trail > 0.07 && flecks.length < 400) {
+      p.trail = game.time;
+      flecks.push({ pos: p.pos.clone(), vel: new THREE.Vector3(0, 0.1, 0), rot: Math.random() * 6, color: p.color, born: game.time - 3.6 });
+    }
+  }
+}

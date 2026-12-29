@@ -6,7 +6,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { streamOf, useOffice } from '../../state/office.ts';
 import { CELL_H, CELL_W, deskData, paintDesk, paintWall } from '../screens/draw.ts';
 import { SCREENS, SCREEN_H, SCREEN_W } from '../world/props.ts';
-import type { DeskPlace, WorldPlan } from '../world/plan.ts';
+import type { DeskPlace, WallScreen, WorldPlan } from '../world/plan.ts';
 import { game, useGame } from '../engine/state.ts';
 import type { QualitySettings } from './quality.ts';
 
@@ -166,6 +166,17 @@ export function screenAt(plan: WorldPlan, deskKey: string, ray: THREE.Raycaster)
   return best;
 }
 
+/** Which of your own monitors is under the mouse. */
+export function ownScreenAt(plan: WorldPlan, focus: string, ray: THREE.Raycaster): WallScreen | null {
+  const hit = new THREE.Vector3(), plane = new THREE.Plane(), n = new THREE.Vector3();
+  return plan.screens.filter((s) => s.bare && `${s.roomId}:ceo` === focus).find((s) => {
+    n.set(Math.sin(s.yaw), 0, Math.cos(s.yaw));
+    plane.setFromNormalAndCoplanarPoint(n, hit.set(s.x, s.y, s.z));
+    if (!ray.ray.intersectPlane(plane, hit)) return false;
+    return Math.abs((hit.x - s.x) * Math.cos(s.yaw) - (hit.z - s.z) * Math.sin(s.yaw)) < s.w / 2 && Math.abs(hit.y - s.y) < s.h / 2;
+  }) ?? null;
+}
+
 export function WallScreens({ plan }: { plan: WorldPlan }) {
   const items = useMemo(() => plan.screens.map((s) => {
     const canvas = document.createElement('canvas');
@@ -198,11 +209,13 @@ export function WallScreens({ plan }: { plan: WorldPlan }) {
   });
   return items.map((i, k) => (
     <group key={k} ref={(g) => void (groups.current[k] = g)} position={[i.s.x, i.s.y, i.s.z]} rotation-y={i.s.yaw}>
-      <mesh position-z={-0.012}>
-        <boxGeometry args={[i.s.w + 0.07, i.s.h + 0.07, 0.03]} />
-        <meshStandardMaterial color="#151a24" roughness={0.35} />
-      </mesh>
-      <mesh position-z={0.006}>
+      {!i.s.bare && (
+        <mesh position-z={-0.012}>
+          <boxGeometry args={[i.s.w + 0.07, i.s.h + 0.07, 0.03]} />
+          <meshStandardMaterial color="#151a24" roughness={0.35} />
+        </mesh>
+      )}
+      <mesh position-z={i.s.bare ? 0 : 0.006}>
         <planeGeometry args={[i.s.w, i.s.h]} />
         <meshBasicMaterial map={i.map} toneMapped={false} />
       </mesh>

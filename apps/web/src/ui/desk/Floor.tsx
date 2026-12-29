@@ -4,7 +4,7 @@ import { visit } from '../../state/stage.ts';
 import { api } from '../../net/api.ts';
 import { list, useCanManage, useOffice } from '../../state/office.ts';
 import { attempt, go, openEmployee, useUi, type DeskPage } from '../../state/ui.ts';
-import { Ago, Button, DemoBadge, Empty, IconButton, StatusText, cx } from '../kit.tsx';
+import { Ago, Button, DemoBadge, Empty, IconButton, StatusIcon, StatusText, cx } from '../kit.tsx';
 import { PersonLink, Section, Steps, useNamed } from '../parts.tsx';
 import { Portrait } from '../portrait.tsx';
 import { countText, tone, useCounts } from '../hud/TopBar.tsx';
@@ -61,6 +61,7 @@ export function Floor() {
               </div>
             )}
           </div>
+          <Statuses f={f} set={setF} />
           <FilterRow f={f} set={setF} />
           {groups.map(([id, people]) => (
             <div key={id ?? 'none'} className="overflow-hidden rounded-lg border border-rule bg-sheet">
@@ -72,6 +73,28 @@ export function Floor() {
         </section>
         <NeedsYou />
       </div>
+    </div>
+  );
+}
+
+/** How many people are in each state. Pressing one shows only them. */
+function Statuses({ f, set }: { f: Filters; set: (f: Filters) => void }) {
+  const all = useOffice((s) => s.employees);
+  const n = useMemo(() => {
+    const c = new Map<EmployeeStatus, number>();
+    for (const e of list(all)) c.set(e.status, (c.get(e.status) ?? 0) + 1);
+    return c;
+  }, [all]);
+  // These three are always listed, because they are the first thing a CEO asks about.
+  const shown = EMPLOYEE_STATUSES.filter((s) => n.get(s) || f.status === s || s === 'working' || s === 'waiting_input' || s === 'waiting_approval');
+  const order = ['waiting_approval', 'waiting_input', 'error', 'blocked', 'working', 'generating', 'executing', 'thinking', 'meeting', 'completed', 'paused', 'idle', 'offline'];
+  return (
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show only one status">
+      {shown.sort((a, b) => order.indexOf(a) - order.indexOf(b)).map((s) => (
+        <button key={s} type="button" aria-pressed={f.status === s} onClick={() => set({ ...f, status: f.status === s ? '' : s })} className={cx('flex min-h-8 items-center gap-1.5 rounded-full border py-0.5 pl-1 pr-3 text-[14.5px]', f.status === s ? 'border-pen bg-pen-soft' : 'border-rule bg-sheet hover:bg-well', !n.get(s) && 'text-ink3')}>
+          <StatusIcon status={s} size={20} />{STATUS_LABEL[s]} <b className="font-head font-semibold tabular-nums">{n.get(s) ?? 0}</b>
+        </button>
+      ))}
     </div>
   );
 }
@@ -89,7 +112,6 @@ function FilterRow({ f, set }: { f: Filters; set: (f: Filters) => void }) {
       {Sel({ k: 'department', label: 'Department', items: departments })}
       {Sel({ k: 'project', label: 'Project', items: projects })}
       {Sel({ k: 'provider', label: 'Runs on', items: list(providers).map((p) => ({ id: p.id, name: p.label })) })}
-      {Sel({ k: 'status', label: 'Status', items: EMPLOYEE_STATUSES.map((s: EmployeeStatus) => ({ id: s, name: STATUS_LABEL[s] })) })}
       {Sel({ k: 'priority', label: 'Task priority', items: ([3, 2, 1, 0] as const).map((p) => ({ id: String(p), name: PRIORITY_LABEL[p] })) })}
       {Object.values(f).some(Boolean) && <Button small look="quiet" onClick={() => set(NONE)}>Remove filters</Button>}
     </div>

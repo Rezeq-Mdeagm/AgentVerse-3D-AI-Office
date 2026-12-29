@@ -35,6 +35,7 @@ export function Activity({ e, small }: { e: Employee; small?: boolean }) {
     ['Tool', e.currentTool ?? 'None'],
     ['Files in this turn', files.length ? files.slice(-4).join(', ') + (files.length > 4 ? ` and ${files.length - 4} more` : '') : 'None'],
     ['Running for', busy && turn ? formatDuration(now - Date.parse(turn.at)) : 'Not running'],
+    ['Time on this task', task?.startedAt ? formatDuration((task.finishedAt ? Date.parse(task.finishedAt) : now) - Date.parse(task.startedAt)) : 'No task'],
     ['Latest event', latest ? agoText(latest.at, now) : 'None'],
   ];
   if (!small) rows.push(['Model', `${session?.model ?? e.model ?? provider?.defaultModel ?? 'Default of the runtime'} (${provider?.label ?? e.provider})`], ['Session', session?.providerSessionId ?? session?.id ?? 'None'], ['Folder', session?.cwd ?? 'None'], ['Tokens in this session', session ? `${formatTokens(session.usage.inputTokens + session.usage.cacheReadTokens + session.usage.cacheWriteTokens)} in, ${formatTokens(session.usage.outputTokens)} out` : 'None']);
@@ -158,11 +159,12 @@ const GROUPS: { id: string; label: string; icon: IconName; types: AgentEvent['ty
   { id: 'tools', label: 'Tools', icon: 'terminal', types: ['tool.started', 'tool.ended'] },
   { id: 'files', label: 'Files', icon: 'file', types: ['file.changed', 'artifact.saved', 'artifact.reviewed', 'artifact.shared'] },
   { id: 'messages', label: 'Messages', icon: 'chat', types: ['message.sent', 'message.reply', 'meeting.spoke'] },
+  { id: 'tasks', label: 'Tasks', icon: 'flag', types: ['task.created', 'task.started', 'task.finished'] },
   { id: 'team', label: 'Team', icon: 'people', types: ['handoff', 'colleague.asked', 'meeting.started', 'meeting.ended'] },
   { id: 'decisions', label: 'Decisions', icon: 'hand', types: ['approval.requested', 'approval.decided', 'blocker.reported', 'control'] },
 ];
 const groupOf = (t: AgentEvent['type']) => GROUPS.find((g) => g.types.includes(t));
-const DOT: Record<string, string> = { thoughts: '#c4a5ff', plans: '#8492ab', tools: '#6fb3ff', files: '#5fd6a0', messages: '#dbe4f3', team: '#ffb27a', decisions: '#ffd23f' };
+const DOT: Record<string, string> = { thoughts: '#c4a5ff', plans: '#8492ab', tools: '#6fb3ff', files: '#5fd6a0', messages: '#dbe4f3', tasks: '#ff9ac1', team: '#ffb27a', decisions: '#ffd23f' };
 
 export function Timeline({ e, small }: { e: Employee; small?: boolean }) {
   const events = useEvents(e.id);

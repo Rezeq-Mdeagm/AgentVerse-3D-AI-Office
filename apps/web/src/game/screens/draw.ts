@@ -336,12 +336,14 @@ function wrapTurns(turns: [string, string][], max: number): [string, string][] {
   return out.slice(-max);
 }
 
-export function paintWall(c: Ctx, screen: WallScreen, w: number, h: number): void {
+export function paintWall(c: Ctx, screen: WallScreen, width: number, height: number): void {
+  // Your own monitors are small, so everything on them is larger.
+  const zoom = screen.bare ? 1.42 : 1, w = width / zoom, h = height / zoom;
   const s = useOffice.getState();
   const meeting = screen.kind === 'meeting' ? Object.values(s.meetings).find((m) => m.roomId === screen.roomId && (m.status === 'active' || m.status === 'gathering')) : undefined;
   // An empty meeting room shows the task board.
   const kind = screen.kind === 'meeting' && !meeting ? 'projects' : screen.kind;
-  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.setTransform(zoom, 0, 0, zoom, 0, 0);
   const people = Object.values(s.employees), tasks = Object.values(s.tasks);
   const all = { x: 0, y: 0, w, h };
   if (kind === 'overview') {
@@ -353,7 +355,9 @@ export function paintWall(c: Ctx, screen: WallScreen, w: number, h: number): voi
       text(c, String(n), x, b.y + 52, { size: 54, weight: 700, font: HEADING, color: n ? col : FAINT });
       text(c, k, x, b.y + 78, { size: 18, color: DIM });
     });
-    people.slice(0, 7).forEach((e, i) => {
+    // Whoever needs something comes first, because the list may not fit.
+    const order: StatusTone[] = ['needs-you', 'trouble', 'busy'], rank = (e: (typeof people)[number]) => (order.indexOf(STATUS_TONE[e.status]) + 4) % 4;
+    [...people].sort((p, q) => rank(p) - rank(q)).slice(0, Math.max(0, Math.floor((b.h - 116) / 27))).forEach((e, i) => {
       const y = b.y + 118 + i * 27;
       pill(c, b.x, y - 12, 12, 12, TONE[STATUS_TONE[e.status]]);
       text(c, e.name, b.x + 22, y, { size: 18, weight: 600, max: 120 });

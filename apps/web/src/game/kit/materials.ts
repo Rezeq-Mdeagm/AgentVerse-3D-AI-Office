@@ -48,7 +48,7 @@ export const personMaterial = patched(new THREE.MeshStandardMaterial({ vertexCol
 
 /** Walls between the camera and the player sink, so you always see yourself. */
 export const CUT_LOW = 0.32;
-function cutaway(shader: THREE.WebGLProgramParametersWithUniforms): void {
+const cutaway = (low: number) => (shader: THREE.WebGLProgramParametersWithUniforms): void => {
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nattribute float aCut;\nvarying float vTop;')
     .replace(
@@ -57,17 +57,21 @@ function cutaway(shader: THREE.WebGLProgramParametersWithUniforms): void {
 #ifdef USE_INSTANCING
   mvPosition = instanceMatrix * mvPosition;
 #endif
-  float limitY = mix( 50.0, ${CUT_LOW.toFixed(2)}, 1.0 );
+  float limitY = ${low.toFixed(3)};
   float fullY = mvPosition.y;
   mvPosition.y = min( fullY, mix( fullY, limitY, aCut ) );
   vTop = step( 0.5, normal.y );
   mvPosition = modelViewMatrix * mvPosition;
-  gl_Position = projectionMatrix * mvPosition;`,
+  gl_Position = projectionMatrix * mvPosition;
+#ifdef USE_INSTANCING
+  // Pieces that begin above the cut are gone. Flattened, they would flicker on top of the wall below.
+  if ( aCut > 0.97 && instanceMatrix[ 3 ].y - 0.5 * instanceMatrix[ 1 ].y > limitY ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
+#endif`,
     );
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying float vTop;')
     .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.105, 0.135, 0.21 ), vTop * 0.92 );');
-}
-export const wallMaterial = patched(new THREE.MeshStandardMaterial({ roughness: 0.92 }), 'wall', cutaway);
-export const glassMaterial = patched(new THREE.MeshStandardMaterial({ color: '#cfe6f2', roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.22, depthWrite: false }), 'glass', cutaway);
-export const frameMaterial = patched(new THREE.MeshStandardMaterial({ color: '#2a3346', roughness: 0.45, metalness: 0.4 }), 'frame', cutaway);
+};
+export const wallMaterial = patched(new THREE.MeshStandardMaterial({ roughness: 0.92 }), 'wall', cutaway(CUT_LOW));
+export const glassMaterial = patched(new THREE.MeshStandardMaterial({ color: '#cfe6f2', roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.22, depthWrite: false }), 'glass', cutaway(CUT_LOW));
+export const frameMaterial = patched(new THREE.MeshStandardMaterial({ color: '#2a3346', roughness: 0.45, metalness: 0.4 }), 'frame', cutaway(CUT_LOW + 0.008));

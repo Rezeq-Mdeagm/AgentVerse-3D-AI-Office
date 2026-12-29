@@ -131,6 +131,10 @@ function SessionPart({ e }: { e: Employee }) {
               <>
                 {s.origin === 'observed' && <Button small look="primary" icon="hand" onClick={() => takeOver(e, s.providerSessionId!)}>Take over</Button>}
                 <Button small icon="unlink" onClick={() => attempt(() => api.session(e.id, 'disconnect'), 'Disconnected. The session is kept.')}>Disconnect</Button>
+                {s.origin !== 'observed' && p?.capabilities.resumeSessions && <Button small icon="redo" title="Closes the connection and opens the same session again. Helps when an agent hangs." onClick={() => attempt(async () => {
+                  await api.session(e.id, 'disconnect');
+                  await api.session(e.id, 'reconnect');
+                }, `${e.name} was restarted, with the same session`)}>Restart</Button>}
               </>
             ) : <Button small look="primary" icon="link" onClick={() => attempt(() => api.session(e.id, 'reconnect'), `${e.name} is connected`)}>{s ? 'Reconnect' : 'Start a session'}</Button>}
             {p?.capabilities.attachExisting && <Button small icon="terminal" onClick={() => useUi.setState({ dialog: { kind: 'connect', employeeId: e.id } })}>Connect an existing session</Button>}

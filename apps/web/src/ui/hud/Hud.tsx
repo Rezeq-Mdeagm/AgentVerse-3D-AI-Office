@@ -38,7 +38,9 @@ function Board() {
   const all = useOffice((s) => s.employees), company = useOffice((s) => s.settings.companyName);
   const narrow = useNarrow(900), may = useCanManage();
   const [open, setOpen] = useState(!narrow), [find, setFind] = useState('');
-  useEffect(() => setOpen(!narrow), [narrow]);
+  // While you read somebody's screens, the list makes room for them.
+  const reading = useGame((s) => s.mode === 'focus');
+  useEffect(() => setOpen(!narrow && !reading), [narrow, reading]);
   const n = useCounts();
   const people = useMemo(() => list(all).filter((e) => `${e.name} ${e.title}`.toLowerCase().includes(find.trim().toLowerCase())).sort(byNeed(tone)), [all, find]);
   return (
@@ -65,14 +67,18 @@ function Board() {
 /* ---------- what you can do here ---------- */
 
 function Prompt() {
-  const { target, mode, sitting } = useGame();
+  const { target, mode, sitting, focus } = useGame(), may = useCanManage();
   const keys = usePrefs((s) => s.keys), busy = useUi((s) => s.menu || s.command.open || !!s.wheel || !!s.dialog);
   const e = useOffice((s) => (target?.kind === 'employee' ? s.employees[target.id] : undefined));
   if (busy) return null;
   const row: { key: string; label: string; run: () => void }[] = [];
-  if (mode === 'focus') row.push({ key: keyName(keys.screens), label: 'Step back', run: leaveScreens });
+  const up = { key: keyName(keys.interact), label: 'Stand up', run: () => input.press('interact') };
+  if (mode === 'focus' && focus?.endsWith(':ceo')) {
+    if (may) row.push({ key: keyName(keys.command), label: 'Give a command', run: () => useUi.setState({ command: { open: true, text: '' } }) }, { key: '', label: 'New task', run: () => useUi.setState({ dialog: { kind: 'task' } }) });
+    row.push(up);
+  } else if (mode === 'focus') row.push({ key: keyName(keys.screens), label: 'Step back', run: leaveScreens });
   else if (mode === 'overview') row.push({ key: keyName(keys.overview), label: 'Back to walking', run: toggleOverview });
-  else if (sitting) row.push({ key: keyName(keys.interact), label: 'Stand up', run: () => input.press('interact') });
+  else if (sitting) row.push(up, ...(sitting.endsWith(':ceo') ? [{ key: keyName(keys.screens), label: 'Look at your screens', run: () => lookAtScreens() }] : []));
   else if (e) row.push({ key: keyName(keys.interact), label: `Interact with ${e.name}`, run: () => input.press('interact') }, { key: keyName(keys.screens), label: 'Look at the screens', run: () => lookAtScreens(e.id) });
   else if (target?.kind === 'usable') row.push({ key: keyName(target.usable.key === 'F' ? keys.screens : keys.interact), label: target.usable.label, run: () => input.press(target.usable.key === 'F' ? 'screens' : 'interact') });
   if (!row.length) return null;
@@ -81,7 +87,7 @@ function Prompt() {
       {mode === 'focus' && <p className="rounded-md bg-[#0f1522]/80 px-3 py-1 text-[14.5px] text-white">Click a screen to open it large</p>}
       {mode === 'overview' && <p className="rounded-md bg-[#0f1522]/80 px-3 py-1 text-[14.5px] text-white">Click a person or a room to go there</p>}
       <div className="pointer-events-auto flex flex-wrap justify-center gap-2">
-        {row.map((r) => <button key={r.label} type="button" onClick={r.run} className="flex min-h-10 items-center gap-2 rounded-lg bg-sheet py-1 pl-2 pr-3.5 font-head text-[16px] font-medium shadow-win hover:bg-well [@media(pointer:coarse)]:px-3.5"><span className="[@media(pointer:coarse)]:hidden"><Key>{r.key}</Key></span>{r.label}</button>)}
+        {row.map((r) => <button key={r.label} type="button" onClick={r.run} className="flex min-h-10 items-center gap-2 rounded-lg bg-sheet px-3.5 py-1 has-[kbd]:pl-2 font-head text-[16px] font-medium shadow-win hover:bg-well [@media(pointer:coarse)]:px-3.5">{r.key && <span className="[@media(pointer:coarse)]:hidden"><Key>{r.key}</Key></span>}{r.label}</button>)}
       </div>
     </div>
   );

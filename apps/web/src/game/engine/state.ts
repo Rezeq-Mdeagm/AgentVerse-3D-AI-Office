@@ -10,7 +10,7 @@ export type Target = { kind: 'employee'; id: string } | { kind: 'usable'; usable
 
 interface GameUi {
   mode: CameraMode;
-  /** The desk whose screens fill the view, as `room:desk`. */
+  /** The desk whose screens fill the view, as `room:desk`, or `room:ceo` for your own. */
   focus: string | null;
   target: Target | null;
   locked: boolean;

@@ -62,11 +62,13 @@ class Input {
         return;
       }
       this.down.add(e.code);
+      // A button reached with the Tab key gets its Space and Enter, not the game.
+      if ((e.code === 'Space' || e.code === 'Enter') && document.activeElement?.matches(':focus-visible:is(button, a, summary, [role])')) return;
       const keys = usePrefs.getState().keys;
       for (const [a, code] of Object.entries(keys) as [ActionKey, string][]) {
-        if (code !== e.code) continue;
-        if (a !== 'menu' && isBusyUi()) continue;
-        if (['Space', 'Slash', 'Tab'].includes(code)) e.preventDefault();
+        if (code !== e.code || a === 'menu' || isBusyUi()) continue;
+        // Without this, a key that opens a text field would also be typed into it.
+        e.preventDefault();
         this.press(a);
       }
     };

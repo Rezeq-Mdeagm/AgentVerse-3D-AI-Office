@@ -32,9 +32,11 @@ export function Furniture({ plan }: { plan: WorldPlan }) {
   const meshes = useMemo(() => {
     const by = new Map<PropType, Placed[]>();
     for (const p of plan.props) by.set(p.type, [...(by.get(p.type) ?? []), p]);
+    let chair: THREE.InstancedMesh | null = null;
     const out = [...by].map(([t, list]) => {
-      const def = PROPS[t] as PropDef;
-      return instances(propGeometry(t), list, def.shadow !== false, def.wall);
+      const def = PROPS[t] as PropDef, m = instances(propGeometry(t), list, def.shadow !== false, def.wall);
+      if (t === 'ceoChair') chair = m;
+      return m;
     });
     const tables = plan.meetingTables.map((t) => {
       const m = new THREE.Mesh(meetingTable(t.w, t.d), surfaceMaterial);
@@ -43,8 +45,12 @@ export function Furniture({ plan }: { plan: WorldPlan }) {
       m.castShadow = m.receiveShadow = true;
       return m;
     });
-    return { out, tables };
+    return { out, tables, chair: chair as THREE.InstancedMesh | null };
   }, [plan]);
+  useFrame(() => {
+    // The view from your own chair is not a view of its back.
+    if (meshes.chair) meshes.chair.visible = !useGame.getState().focus?.endsWith(':ceo');
+  });
   useEffect(() => () => {
     meshes.out.forEach((m) => m.dispose());
     meshes.tables.forEach((m) => m.geometry.dispose());

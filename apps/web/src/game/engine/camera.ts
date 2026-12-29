@@ -62,6 +62,15 @@ export class CameraRig {
       eye.set(this.pan.x, this.height, this.pan.z + this.height * 0.52);
       look.set(this.pan.x, 0, this.pan.z);
       fov = 46;
+    } else if (mode === 'focus' && focus?.endsWith(':ceo')) {
+      // Your own three monitors, from your chair.
+      const s = w.screens.find((x) => x.bare && x.kind === 'overview' && `${x.roomId}:ceo` === focus);
+      if (s) {
+        const t = Math.tan((50 * Math.PI) / 360), back = Math.max(1.24 / (cam.aspect * t), 0.42 / t);
+        eye.set(s.x + Math.sin(s.yaw) * back, 1.27, s.z + Math.cos(s.yaw) * back);
+        look.set(s.x, 1.02, s.z);
+        fov = 50;
+      }
     } else if (mode === 'focus' && focus) {
       const d = w.desks.find((x) => x.key === focus);
       if (d) {

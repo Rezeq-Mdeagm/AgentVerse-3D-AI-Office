@@ -11,7 +11,7 @@ import { cyl, join, ring } from '../kit/geo.ts';
 import { surfaceMaterial } from '../kit/materials.ts';
 import { updateActors } from '../engine/actors.ts';
 import { rig } from '../engine/camera.ts';
-import { balls, confetti, flecks, moveBalls } from '../engine/fun.ts';
+import { balls, confetti, flecks, moveBalls, movePlanes, planes, sendPlane } from '../engine/fun.ts';
 import { input } from '../engine/input.ts';
 import { findTarget, sameTarget } from '../engine/interact.ts';
 import { Player } from '../engine/player.ts';
@@ -67,6 +67,11 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
         confetti(at);
         sound('cheer', at, e.employeeId);
       }
+    } else if (e.employeeId && e.type === 'handoff') sendPlane(e.employeeId, e.toEmployeeId, 'work');
+    else if (e.employeeId && e.type === 'artifact.shared') sendPlane(e.employeeId, e.toEmployeeId, 'file');
+    else if (e.employeeId && e.type === 'colleague.asked') {
+      if (e.answer === null) sendPlane(e.employeeId, e.toEmployeeId, 'question');
+      else sendPlane(e.toEmployeeId, e.employeeId, 'answer');
     }
   }), []);
 
@@ -89,6 +94,7 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
     rig.update(camera as THREE.PerspectiveCamera, dt);
     updateActors(people.current, plan, dt, game.time, camera.position, quality.detail);
     moveBalls(dt);
+    movePlanes();
 
     // The CEO
     const m = motion.current;
@@ -123,7 +129,7 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
     me.current.position.copy(p.pos);
     me.current.rotation.y = p.yaw;
     const eye = camera.position;
-    me.current.visible = mode !== 'first' && !(mode === 'third' && Math.hypot(eye.x - p.pos.x, eye.z - p.pos.z) < 0.55 && eye.y < p.pos.y + 2.1);
+    me.current.visible = mode !== 'first' && !(mode === 'focus' && p.seat) && !(mode === 'third' && Math.hypot(eye.x - p.pos.x, eye.z - p.pos.z) < 0.55 && eye.y < p.pos.y + 2.1);
     const { employees } = useOffice.getState();
     for (const a of game.actors.values()) {
       // Never look through the inside of somebody's head, and never past it at their screens.
@@ -164,14 +170,29 @@ const ballShape = (() => {
   g.computeVertexNormals();
   return g;
 })();
+/** A folded sheet: two wings and a keel, nose along +z. */
+const planeShape = (() => {
+  const g = new THREE.BufferGeometry(), nose = [0, 0, 0.2], tail = [0, 0.012, -0.16], l = [0.13, 0.045, -0.16], r = [-0.13, 0.045, -0.16], keel = [0, -0.055, -0.15];
+  g.setAttribute('position', new THREE.Float32BufferAttribute([nose, tail, l, nose, r, tail, nose, keel, tail].flat(), 3));
+  g.computeVertexNormals();
+  return g;
+})();
+const FORWARD = new THREE.Vector3(0, 0, 1);
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
 
 /** Paper balls and confetti. */
 function Loose() {
-  const paper = useRef<THREE.InstancedMesh>(null), party = useRef<THREE.InstancedMesh>(null);
+  const paper = useRef<THREE.InstancedMesh>(null), party = useRef<THREE.InstancedMesh>(null), air = useRef<THREE.InstancedMesh>(null);
   useFrame((_, dt) => {
-    const a = paper.current, b = party.current;
-    if (!a || !b) return;
+    const a = paper.current, b = party.current, c = air.current;
+    if (!a || !b || !c) return;
+    c.count = planes.length;
+    planes.forEach((x, i) => {
+      c.setMatrixAt(i, m4.compose(x.pos, q.setFromUnitVectors(FORWARD, x.dir), v.setScalar(1.35)));
+      c.setColorAt(i, x.color);
+    });
+    c.instanceMatrix.needsUpdate = true;
+    if (c.instanceColor) c.instanceColor.needsUpdate = true;
     a.count = balls.length;
     balls.forEach((x, i) => a.setMatrixAt(i, m4.compose(x.pos, q.setFromEuler(e.set(x.spin, x.spin * 0.7, 0)), one)));
     a.instanceMatrix.needsUpdate = true;
@@ -201,6 +222,9 @@ function Loose() {
     <>
       <instancedMesh ref={paper} args={[ballShape, undefined, 40]} castShadow frustumCulled={false}>
         <meshStandardMaterial color="#f7f6f1" roughness={0.95} flatShading />
+      </instancedMesh>
+      <instancedMesh ref={air} args={[planeShape, undefined, 32]} castShadow frustumCulled={false}>
+        <meshStandardMaterial roughness={0.9} side={THREE.DoubleSide} flatShading />
       </instancedMesh>
       <instancedMesh ref={party} args={[undefined, undefined, 400]} frustumCulled={false}>
         <planeGeometry args={[0.05, 0.03]} />

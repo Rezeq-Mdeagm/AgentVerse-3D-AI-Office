@@ -6,7 +6,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { live } from '../net/live.ts';
 import { list, useOffice } from '../state/office.ts';
 import { setPref, usePrefs, type Quality } from '../state/prefs.ts';
-import { MONITORS, openEmployee, openMonitor, toast, useUi } from '../state/ui.ts';
+import { MONITORS, go, openEmployee, openMonitor, toast, useUi } from '../state/ui.ts';
 import { forgetPlaces } from './engine/actors.ts';
 import { input } from './engine/input.ts';
 import { goToPerson, goToRoom, interact, leaveScreens, lookAtScreens, setWalkCamera, toggleOverview } from './engine/interact.ts';
@@ -19,7 +19,7 @@ import { LabelMover, Labels } from './scene/Labels.tsx';
 import { Lights, MOODS, moodFor } from './scene/Lights.tsx';
 import { Outside } from './scene/Outside.tsx';
 import { Life } from './scene/People.tsx';
-import { DeskScreens, WallScreens, screenAt } from './scene/Screens.tsx';
+import { DeskScreens, WallScreens, ownScreenAt, screenAt } from './scene/Screens.tsx';
 import { QUALITY } from './scene/quality.ts';
 import { escape } from '../ui/keys.ts';
 import { planWorld } from './world/plan.ts';
@@ -85,9 +85,11 @@ function Stage() {
       const { mode, focus } = useGame.getState();
       if (mode !== 'focus' || !focus) return;
       aim(x, y);
-      const h = screenAt(game.world!, focus, ray);
+      const own = focus.endsWith(':ceo') ? ownScreenAt(game.world!, focus, ray) : null;
+      const h = own ? game.world!.screens.indexOf(own) : screenAt(game.world!, focus, ray);
       if (h !== hovered.current) {
         hovered.current = h;
+        gl.domElement.style.cursor = h === null ? '' : 'pointer';
         useGame.setState({ hover: h });
       }
     };
@@ -95,6 +97,12 @@ function Stage() {
       const { mode, focus } = useGame.getState();
       if (document.pointerLockElement) return interact();
       aim(x, y);
+      if (mode === 'focus' && focus?.endsWith(':ceo')) {
+        const s = ownScreenAt(game.world!, focus, ray);
+        if (s) go('desk', s.kind === 'projects' ? 'projects' : s.kind === 'activity' ? 'activity' : 'floor');
+        else leaveScreens();
+        return;
+      }
       if (mode === 'focus' && focus) {
         const h = screenAt(game.world!, focus, ray), e = ownerOf(focus);
         if (h !== null && e) openMonitor(e.id, MONITORS[h]!.id, true);
