@@ -1,7 +1,7 @@
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
-import type { AgentEvent, ClientMessage, EntityName, LiveDelta, ServerMessage, User } from '@agentverse/shared';
+import type { AgentEvent, ClientMessage, EntityName, LiveDelta, ServerMessage, Snapshot, User } from '@agentverse/shared';
 import type { Office } from '../office.ts';
 import { errorMessage } from '../lib/errors.ts';
 
@@ -21,6 +21,7 @@ const SLOW_BYTES = 1_000_000;
 export interface HubAuth {
   allowed(req: IncomingMessage): boolean;
   token(req: IncomingMessage): string | undefined;
+  snapshot(token: string): Promise<Snapshot>;
 }
 
 /** Streams the office to browsers. Changes within one tick are merged into one message. */
@@ -76,8 +77,16 @@ export class Hub {
       else if (m.t === 'watch' && Array.isArray(m.employeeIds)) c.watching = new Set(m.employeeIds.slice(0, 200).map(String));
     });
     this.sendTo(c, { t: 'hello', user, version: '0.1.0', serverTime: new Date().toISOString() });
-    void this.office
-      .snapshot()
+    this.load(c);
+  }
+
+  /** Sends the whole office to everyone again, for example after this server took over from another one. */
+  refresh(): void {
+    for (const c of this.clients) this.load(c);
+  }
+  private load(c: Client): void {
+    void this.auth
+      .snapshot(c.token)
       .then((snapshot) => {
         // Marked ready first: anything that changed meanwhile is sent again and is never older.
         c.ready = true;
@@ -85,7 +94,7 @@ export class Hub {
       })
       .catch((e) => {
         this.office.log.error({ err: errorMessage(e) }, 'snapshot failed');
-        ws.close(1011, 'snapshot failed');
+        c.ws.close(1011, 'snapshot failed');
       });
   }
 

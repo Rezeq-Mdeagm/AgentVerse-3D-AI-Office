@@ -4,7 +4,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { EmployeeCreate } from '@agentverse/shared';
 import { fakeAnthropic, type Fake, type Say } from './fakes.ts';
-import { testOffice, type TestOffice } from './harness.ts';
+import { restart, testOffice, type TestOffice } from './harness.ts';
 
 /* These tests start the real Claude Code program that ships with the Agent SDK.
  * Only the model behind it is fake, on this computer, so no account is used. */
@@ -25,7 +25,7 @@ async function open(script: (body: any, step: number) => Say, extra: Partial<Emp
   let step = 0;
   // Claude Code also makes small side requests, for example for titles. They have no tools.
   fake = await fakeAnthropic((b) => (b.tools?.length ? script(b, step++) : { text: 'side answer' }));
-  o = await testOffice({ env: { ANTHROPIC_BASE_URL: fake.url, ANTHROPIC_API_KEY: 'test-key' } });
+  o = await testOffice({ env: { ANTHROPIC_BASE_URL: fake.url, ANTHROPIC_API_KEY: 'test-key' }, onDisk: true });
   await o.seed({ companyName: 'T', withDemoTeam: false });
   // Listing sessions happens in this process, so it has to look in the test's folder too.
   process.env.CLAUDE_CONFIG_DIR = o.config.env.CLAUDE_CONFIG_DIR;
@@ -135,7 +135,7 @@ describe('Claude Code sessions', () => {
     const alex = await open((b, n) => ({ text: n === 0 ? 'The word is maple.' : JSON.stringify(b).includes('maple') ? 'I remember maple.' : 'I forgot.' }));
     await say(alex.id, 'Pick a word');
     const before = (await o.store.sessions.where(''))[0]!.providerSessionId;
-    await o.sessions.shutdown();
+    o = await restart(o);
     expect((await say(alex.id, 'Which word?')).text).toBe('I remember maple.');
     const all = await o.store.sessions.where('');
     expect(all).toHaveLength(1);

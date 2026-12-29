@@ -13,6 +13,8 @@ export interface Config {
   origins: string[];
   secret: Buffer;
   secureCookies: boolean;
+  /** Set when a reverse proxy sits in front, so its X-Forwarded headers can be believed. */
+  trustProxy: boolean;
   logLevel: string;
   claudePath: string | null;
   webDir: string | null;
@@ -64,6 +66,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     origins: (env.ALLOWED_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173').split(',').map((s) => s.trim()).filter(Boolean),
     secret: loadSecret(dataDir, env.AGENTVERSE_SECRET),
     secureCookies: env.SECURE_COOKIES === 'true',
+    trustProxy: env.TRUST_PROXY === 'true',
     logLevel: env.LOG_LEVEL || 'info',
     claudePath: env.CLAUDE_CODE_PATH || null,
     webDir,

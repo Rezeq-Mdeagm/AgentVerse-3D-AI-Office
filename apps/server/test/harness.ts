@@ -1,6 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import pg from 'pg';
 import type { AgentEvent, Employee, EmployeeCreate, EventType, ServerMessage } from '@agentverse/shared';
 import type { Config } from '../src/config.ts';
 import { openDb } from '../src/db/db.ts';
@@ -21,15 +23,33 @@ export interface TestOffice extends Office {
   until<T>(what: string, fn: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>;
   of(type: EventType, employeeId?: string): AgentEvent[];
   now(id: string): Promise<Employee>;
-  close(): Promise<void>;
+  /** With `keep` the data stays, so another office can be opened on it: a restart. */
+  close(o?: { keep?: boolean }): Promise<void>;
 }
 
-export async function testOffice(opts: { env?: Record<string, string>; demoSpeed?: number; config?: Partial<Config> } = {}): Promise<TestOffice> {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'agentverse-'));
-  const env = cleanEnv(dir, opts.env);
-  const config: Config = { host: '127.0.0.1', port: 0, dataDir: dir, databaseUrl: process.env.TEST_DATABASE_URL ?? null, redisUrl: null, origins: [], secret: Buffer.alloc(48, 7), secureCookies: false, logLevel: 'silent', claudePath: null, webDir: null, demoSpeed: opts.demoSpeed ?? 40, env, shellEnv: env, ...opts.config };
+/** Set TEST_DATABASE_URL to run the tests on a real Postgres server. Every office gets a database of its own. */
+const SERVER = process.env.TEST_DATABASE_URL ?? null;
+export async function sql(text: string): Promise<void> {
+  const c = new pg.Client({ connectionString: SERVER! });
+  await c.connect();
+  await c.query(text).finally(() => c.end());
+}
+export async function newDatabase(): Promise<string> {
+  const name = `agentverse_test_${randomBytes(6).toString('hex')}`;
+  await sql(`CREATE DATABASE ${name}`);
+  const url = new URL(SERVER!);
+  url.pathname = `/${name}`;
+  return url.href;
+}
+export const dropDatabase = (url: string): Promise<void> => sql(`DROP DATABASE IF EXISTS ${new URL(url).pathname.slice(1)} WITH (FORCE)`);
+
+export async function testOffice(opts: { env?: Record<string, string>; demoSpeed?: number; config?: Partial<Config>; restartOf?: TestOffice; onDisk?: boolean } = {}): Promise<TestOffice> {
+  const dir = opts.restartOf?.dir ?? mkdtempSync(path.join(os.tmpdir(), 'agentverse-'));
+  const env = opts.restartOf?.config.env ?? cleanEnv(dir, opts.env);
+  const databaseUrl = opts.config?.databaseUrl ?? opts.restartOf?.config.databaseUrl ?? (SERVER ? await newDatabase() : null);
+  const config: Config = { host: '127.0.0.1', port: 0, dataDir: dir, databaseUrl, redisUrl: null, origins: [], secret: Buffer.alloc(48, 7), secureCookies: false, trustProxy: false, logLevel: 'silent', claudePath: null, webDir: null, demoSpeed: opts.demoSpeed ?? 40, env, shellEnv: env, ...opts.config, ...(databaseUrl ? { databaseUrl } : {}) };
   const log = createLog(process.env.TEST_LOG ?? 'silent');
-  const db = await openDb(config, log, { memory: !config.databaseUrl });
+  const db = await openDb(config, log, { memory: !config.databaseUrl && !opts.onDisk && !opts.restartOf });
   const office = await createOffice(config, db, log);
   const events: AgentEvent[] = [];
   const messages: ServerMessage[] = [];
@@ -51,9 +71,22 @@ export async function testOffice(opts: { env?: Record<string, string>; demoSpeed
     hire: (o: Partial<EmployeeCreate> & { name: string }) => office.people.hire({ title: 'Backend Developer', departmentId: null, projectId: null, roomId: null, desk: null, personality: '', humor: 'dry', responsibilities: '', provider: 'demo', model: null, autonomy: 'full', ...o } as never),
     of: (type: EventType, id?: string) => events.filter((e) => e.type === type && (!id || e.employeeId === id)),
     now: async (id: string) => office.sessions.liveEmployees().find((e) => e.id === id) ?? (await office.people.employee(id)),
-    close: async () => {
+    close: async (c: { keep?: boolean } = {}) => {
       await office.stop();
-      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+      if (c.keep) return;
+      if (databaseUrl && SERVER) await dropDatabase(databaseUrl);
+      try {
+        // Agent programs may still write their last file while they end.
+        rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+      } catch {
+        /* it is only a temporary folder */
+      }
     },
   });
+}
+
+/** Stops the server and starts it again on the same data. The office must have been opened with `onDisk`. */
+export async function restart(o: TestOffice, opts: { demoSpeed?: number } = {}): Promise<TestOffice> {
+  await o.close({ keep: true });
+  return testOffice({ restartOf: o, ...opts });
 }

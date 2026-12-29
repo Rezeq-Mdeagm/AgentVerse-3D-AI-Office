@@ -71,7 +71,7 @@ describe('carrying out a plan', () => {
     await o.until('all done', async () => (await o.store.tasks.where(`WHERE status = 'done'`)).length === 3, 40_000);
     const order = o.of('task.finished').map((e) => e.type === 'task.finished' && e.title);
     expect(order.at(-1)).toBe('Testing');
-    expect((await o.store.notifications.where(`WHERE kind = 'milestone'`))[0]?.title).toContain('E-commerce Website');
+    expect(await o.until('milestone', async () => (await o.store.notifications.where(`WHERE kind = 'milestone'`))[0]?.title)).toContain('E-commerce Website');
   });
   it('stops steps whose project could not be made', async () => {
     o = await testOffice();

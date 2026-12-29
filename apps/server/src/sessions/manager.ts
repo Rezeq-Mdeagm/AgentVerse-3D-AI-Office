@@ -84,6 +84,8 @@ export interface ManagerHooks {
  */
 export class SessionManager {
   private readonly live = new Map<string, Runtime>();
+  private closed = false;
+  private reopening: Promise<void> = Promise.resolve();
   private readonly locks = new KeyedLock();
   private readonly pendingNotes = new Map<string, string[]>();
   hooks!: ManagerHooks;
@@ -206,6 +208,7 @@ export class SessionManager {
   }
 
   private async start(e: Employee, record: SessionRecord): Promise<Runtime> {
+    if (this.closed) throw conflict('The server is stopping.');
     const provider = this.registry.get(record.provider);
     const { ctx, bind } = await this.context(e, record);
     let session: AgentSession;
@@ -214,6 +217,10 @@ export class SessionManager {
         if (!provider.observe || !record.providerSessionId) throw badRequest(`${provider.label} cannot watch sessions.`);
         session = await provider.observe({ ...ctx, resumeId: record.providerSessionId });
       } else session = await provider.open(ctx);
+      if (this.closed) {
+        await session.close();
+        throw conflict('The server is stopping.');
+      }
     } catch (err) {
       const message = errorMessage(err);
       const failed = await this.store.sessions.update(record.id, { state: 'failed', error: message });
@@ -345,6 +352,8 @@ export class SessionManager {
   }
 
   async shutdown(): Promise<void> {
+    this.closed = true;
+    await this.reopening;
     const open = this.liveSessions().map((s) => s.id);
     await Promise.all([...this.live.keys()].map((id) => this.stop(id, 'disconnected', 'The server was stopped')));
     // Left marked as open, as after a crash, so the next start knows whom to connect again.
@@ -362,10 +371,12 @@ export class SessionManager {
   }
 
   /** Opens the sessions that were open before a restart, two at a time. Nothing is sent to the agents. */
-  async reopen(employeeIds: string[]): Promise<void> {
-    const left = [...employeeIds];
+  reopen(employeeIds: string[]): Promise<void> {
+    return (this.reopening = this.reopenAll([...employeeIds]));
+  }
+  private async reopenAll(left: string[]): Promise<void> {
     const work = async () => {
-      for (let id = left.shift(); id; id = left.shift()) await this.reconnect(id).catch((err) => this.log.warn({ err: errorMessage(err), employee: id }, 'could not reconnect a session'));
+      for (let id = left.shift(); id && !this.closed; id = left.shift()) await this.reconnect(id).catch((err) => this.log.warn({ err: errorMessage(err), employee: id }, 'could not reconnect a session'));
     };
     await Promise.all([work(), work()]);
   }
@@ -748,7 +759,8 @@ export class SessionManager {
     void this.store.sessions.update(rt.record.id, { lastActiveAt: new Date().toISOString() });
     const result: TurnResult = { ...r, usage: t.usage, costUsd: t.cost, durationMs };
     for (const w of t.waiters) w(result);
-    this.hooks.onTurnEnd({ ...result, employeeId: rt.employee.id, taskId: t.taskId, mode: t.mode, startedAt: t.startedAt });
+    // When the server stops, the task stays marked as running, so the next start knows it was cut off.
+    if (!this.closed || r.outcome === 'success') this.hooks.onTurnEnd({ ...result, employeeId: rt.employee.id, taskId: t.taskId, mode: t.mode, startedAt: t.startedAt });
     void this.refresh(rt);
   }
 

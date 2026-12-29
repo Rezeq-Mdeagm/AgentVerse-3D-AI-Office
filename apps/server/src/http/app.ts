@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import path from 'node:path';
@@ -13,7 +13,7 @@ import { z } from 'zod';
 import {
   approvalDecisionSchema, baseName, commandSchema, credentialsSchema, departmentSchema, employeeCreateSchema, employeePatchSchema, meetingSchema, messageSchema, planSchema, projectPatchSchema, projectSchema,
   providerConfigSchema, reviewSchema, roomCreateSchema, roomSchema, sessionStartSchema, settingsPatchSchema, setupSchema, speakSchema, taskActionSchema, taskCreateSchema, taskPatchSchema, userSchema,
-  type ApiError, type CommandAction, type Role, type User,
+  type ApiError, type CommandAction, type Role, type Snapshot, type User,
 } from '@agentverse/shared';
 import { atLeast } from '../auth/auth.ts';
 import { isLoopback } from '../config.ts';
@@ -38,12 +38,14 @@ const idParam = z.object({ id: z.uuid('That link is not valid.') });
 export interface App {
   http: FastifyInstance;
   hub: Hub;
+  /** Starts answering the other servers of this office. Call it on the one that runs the agents. */
+  lead(): Promise<void>;
 }
 
 export async function createApp(office: Office): Promise<App> {
   const { config, auth, sessions, people, tasks, store } = office;
   const local = isLoopback(config.host);
-  const http = Fastify({ loggerInstance: office.log.child({ part: 'http' }) as FastifyBaseLogger, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 2 * 1024 * 1024, trustProxy: !local });
+  const http = Fastify({ loggerInstance: office.log.child({ part: 'http' }) as FastifyBaseLogger, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 2 * 1024 * 1024, trustProxy: config.trustProxy });
   const voice = new Voice(office.registry.settingsFor('openai'), config.env);
 
   await http.register(cookie);
@@ -68,10 +70,14 @@ export async function createApp(office: Office): Promise<App> {
     return new URL(origin).host === host || config.origins.includes(origin);
   };
 
+  // Requests that another server of this office has already checked. Only this process knows the token.
+  const passOn = randomBytes(24).toString('hex');
+  const relayed = (req: FastifyRequest): boolean => req.headers['x-agentverse-relay'] === passOn;
+
   http.decorateRequest('user', null);
   http.addHook('onRequest', async (req, reply) => {
-    if (!hostOk(req.headers.host)) throw new AppError(403, 'This address is not allowed.', { hint: 'Open AgentVerse through localhost, or add the address to ALLOWED_ORIGINS.' });
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !originOk(req.headers.origin, req.headers.host)) throw new AppError(403, 'Requests from other sites are not allowed.');
+    if (!relayed(req) && !hostOk(req.headers.host)) throw new AppError(403, 'This address is not allowed.', { hint: 'Open AgentVerse through localhost, or add the address to ALLOWED_ORIGINS.' });
+    if (!relayed(req) && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !originOk(req.headers.origin, req.headers.host)) throw new AppError(403, 'Requests from other sites are not allowed.');
     reply.header('content-security-policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: data:; connect-src 'self' ws: wss: data: blob:; worker-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     reply.header('permissions-policy', 'microphone=(self), camera=(), geolocation=()');
     if (req.url.startsWith('/api/')) {
@@ -101,6 +107,28 @@ export async function createApp(office: Office): Promise<App> {
     if (req.url.startsWith('/api/') || !config.webDir) return reply.status(404).send({ error: 'There is nothing at this address.' });
     return reply.type('text/html').sendFile('index.html');
   });
+
+  /* ---------- several servers for one office ---------- */
+
+  const { relay } = office;
+  // These need only the database and the voice service, so every server answers them itself.
+  const OWN = /^\/api\/(health|me|login|logout|voice)(\/|\?|$)/;
+  const KEEP = ['content-type', 'content-disposition', 'content-security-policy', 'cross-origin-resource-policy', 'access-control-allow-origin', 'x-frame-options', 'set-cookie'];
+  if (relay) http.addHook('preHandler', async (req, reply) => {
+    if (office.leads() || !/^\/(api|preview)\//.test(req.url) || OWN.test(req.url)) return;
+    const head = (k: string) => (req.headers[k] ? { [k]: String(req.headers[k]) } : {});
+    const r = await relay.call({ method: req.method, url: req.url, headers: { ...head('cookie'), ...head('host'), ...head('user-agent'), 'x-agentverse-proto': req.protocol, ...(req.body === undefined ? {} : { 'content-type': 'application/json' }) }, body: req.body === undefined ? null : JSON.stringify(req.body) });
+    return reply.status(r.status).headers(r.headers).send(Buffer.from(r.body, 'base64'));
+  });
+  const lead = async (): Promise<void> => relay?.serve(async (c) => {
+    const r = await http.inject({ method: c.method as 'GET', url: c.url, headers: { ...c.headers, 'x-agentverse-relay': passOn }, ...(c.body === null ? {} : { payload: c.body }) });
+    return { status: r.statusCode, headers: Object.fromEntries(KEEP.flatMap((k) => (r.headers[k] ? [[k, String(r.headers[k])]] : []))), body: r.rawPayload.toString('base64') };
+  });
+  const snapshot = async (token: string): Promise<Snapshot> => {
+    if (!relay || office.leads()) return office.snapshot();
+    const r = await relay.call({ method: 'GET', url: '/api/state', headers: { cookie: `${COOKIE}=${token}` }, body: null });
+    return JSON.parse(Buffer.from(r.body, 'base64').toString()) as Snapshot;
+  };
 
   /* ---------- small helpers ---------- */
 
@@ -303,7 +331,7 @@ export async function createApp(office: Office): Promise<App> {
     const [file] = await store.artifacts.where('WHERE employee_id = $1 AND path = $2 AND root = (SELECT root FROM artifacts WHERE id = $3)', [main.employeeId, wanted, main.id]);
     if (!file) throw notFound('That file');
     const f = await office.artifacts.open(file.id);
-    const self = `${req.protocol}://${req.headers.host}/preview/${p.id}/`;
+    const self = `${relayed(req) ? String(req.headers['x-agentverse-proto']) : req.protocol}://${req.headers.host}/preview/${p.id}/`;
     reply.header('content-security-policy', `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' ${self}; style-src 'unsafe-inline' ${self}; img-src data: blob: ${self}; font-src data: ${self}; media-src data: blob: ${self}; frame-ancestors 'self'`);
     reply.header('cross-origin-resource-policy', 'cross-origin');
     reply.header('access-control-allow-origin', '*');
@@ -350,9 +378,9 @@ export async function createApp(office: Office): Promise<App> {
 
   await http.ready();
   const parseCookies = (req: IncomingMessage): string | undefined => http.parseCookie(req.headers.cookie ?? '')[COOKIE];
-  const hub = new Hub(http.server, office, { allowed: (req) => hostOk(req.headers.host) && !!req.headers.origin && originOk(req.headers.origin, req.headers.host), token: parseCookies });
+  const hub = new Hub(http.server, office, { allowed: (req) => hostOk(req.headers.host) && !!req.headers.origin && originOk(req.headers.origin, req.headers.host), token: parseCookies, snapshot });
   http.addHook('onClose', async () => hub.close());
-  return { http, hub };
+  return { http, hub, lead };
 }
 
 const pid = (req: FastifyRequest): string => z.object({ pid: z.string().regex(/^[a-z0-9-]{1,60}$/) }).parse(req.params).pid;

@@ -11,25 +11,47 @@ export interface Db {
   readonly kind: 'postgres' | 'embedded';
   query<T extends Row = Row>(sql: string, params?: unknown[]): Promise<T[]>;
   tx<T>(fn: (db: Db) => Promise<T>): Promise<T>;
+  /** Resolves when nothing has used the database for a moment. Lets work that is just ending save itself. */
+  settle(): Promise<void>;
   close(): Promise<void>;
+}
+
+const QUIET_MS = 80, PATIENCE_MS = 4000;
+
+/** Counts what is running, so closing never cuts something off. */
+function watched(db: Omit<Db, 'settle'>): Db {
+  let running = 0, last = 0;
+  const track = <T>(p: Promise<T>): Promise<T> => {
+    running++;
+    return p.finally(() => {
+      running--;
+      last = Date.now();
+    });
+  };
+  const settle = async (): Promise<void> => {
+    for (const end = Date.now() + PATIENCE_MS; Date.now() < end && (running > 0 || Date.now() - last < QUIET_MS); ) await new Promise((r) => setTimeout(r, 15));
+  };
+  return { kind: db.kind, query: (sql, params) => track(db.query(sql, params)), tx: (fn) => track(db.tx(fn)), settle, close: () => settle().then(() => db.close()) };
 }
 
 // Timestamps travel as ISO strings, 64-bit integers as numbers.
 pg.types.setTypeParser(pg.types.builtins.TIMESTAMPTZ, (v) => new Date(v).toISOString());
 pg.types.setTypeParser(pg.types.builtins.INT8, (v) => Number(v));
 
+const nothing = async (): Promise<void> => undefined;
+
 function overPool(pool: pg.Pool): Db {
-  const wrap = (c: pg.Pool | pg.PoolClient): Omit<Db, 'tx' | 'close'> => ({
+  const wrap = (c: pg.Pool | pg.PoolClient): Pick<Db, 'kind' | 'query'> => ({
     kind: 'postgres',
     query: async <T extends Row>(sql: string, params: unknown[] = []) => (await c.query(sql, params)).rows as T[],
   });
-  return {
+  return watched({
     ...wrap(pool),
     async tx(fn) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        const inner: Db = { ...wrap(client), tx: (f) => f(inner), close: async () => undefined };
+        const inner: Db = { ...wrap(client), tx: (f) => f(inner), settle: nothing, close: nothing };
         const out = await fn(inner);
         await client.query('COMMIT');
         return out;
@@ -41,25 +63,25 @@ function overPool(pool: pg.Pool): Db {
       }
     },
     close: () => pool.end(),
-  };
+  });
 }
 
 function overPglite(lite: PGlite): Db {
   const parsers = { [pg.types.builtins.TIMESTAMPTZ]: (v: string) => new Date(v).toISOString(), [pg.types.builtins.INT8]: (v: string) => Number(v) };
   type Runner = Pick<PGlite, 'query'>;
-  const wrap = (c: Runner): Omit<Db, 'tx' | 'close'> => ({
+  const wrap = (c: Runner): Pick<Db, 'kind' | 'query'> => ({
     kind: 'embedded',
     query: async <T extends Row>(sql: string, params: unknown[] = []) => (await c.query<T>(sql, params, { parsers })).rows,
   });
-  return {
+  return watched({
     ...wrap(lite),
     tx: (fn) =>
       lite.transaction(async (t) => {
-        const inner: Db = { ...wrap(t as unknown as Runner), tx: (f) => f(inner), close: async () => undefined };
+        const inner: Db = { ...wrap(t as unknown as Runner), tx: (f) => f(inner), settle: nothing, close: nothing };
         return fn(inner);
       }) as never,
     close: () => lite.close(),
-  };
+  });
 }
 
 /** Uses DATABASE_URL when set, otherwise an embedded Postgres stored in the data folder. */

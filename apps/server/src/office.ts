@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { DEFAULT_SETTINGS, STARTER_DEPARTMENTS, STARTER_ROOMS, type CompanySettings, type Snapshot, type UsageBucket, type UsageReport } from '@agentverse/shared';
 import { Auth } from './auth/auth.ts';
@@ -5,9 +6,10 @@ import { SecretBox } from './auth/secrets.ts';
 import type { Config } from './config.ts';
 import type { Db, Row } from './db/db.ts';
 import { createStore, type Store } from './db/store.ts';
-import { Live, eventFromRow, type Fanout } from './events/live.ts';
-import { redisFanout } from './events/redis.ts';
+import { Live, eventFromRow } from './events/live.ts';
+import { redisBus, type Relay } from './events/redis.ts';
 import { Jobs } from './jobs/jobs.ts';
+import type { Claim } from './lib/claim.ts';
 import type { Log } from './lib/log.ts';
 import { errorMessage } from './lib/errors.ts';
 import { Artifacts } from './orchestration/artifacts.ts';
@@ -37,13 +39,18 @@ export interface Office {
   notifications: Notifications;
   planner: Planner;
   jobs: Jobs;
+  /** Present when several servers share this office. */
+  relay: Relay | null;
+  /** Whether this is the server that runs the agents. True after start(). */
+  leads(): boolean;
   settings(): CompanySettings;
   saveSettings(p: Partial<CompanySettings>): Promise<CompanySettings>;
   snapshot(): Promise<Snapshot>;
   usage(days: number): Promise<UsageReport>;
   seed(o: { companyName: string; withDemoTeam: boolean }): Promise<void>;
   start(): Promise<void>;
-  stop(): Promise<void>;
+  /** Closes everything. The claim is given back last, right before the database closes. */
+  stop(claim?: Claim | null): Promise<void>;
 }
 
 const EVENT_RETENTION_DAYS = 90;
@@ -51,8 +58,10 @@ const EVENT_RETENTION_DAYS = 90;
 /** Wires the independent parts together. This is the only file that knows all of them. */
 export async function createOffice(config: Config, db: Db, log: Log): Promise<Office> {
   const store = createStore(db);
-  const fanout: Fanout | null = config.redisUrl ? redisFanout(config.redisUrl, log) : null;
-  const live = new Live(db, log, fanout);
+  await db.query(`INSERT INTO settings (key, value) VALUES ('office-id', to_jsonb($1::text)) ON CONFLICT (key) DO NOTHING`, [randomUUID()]);
+  const officeId = (await db.query<{ value: string }>(`SELECT value FROM settings WHERE key = 'office-id'`))[0]!.value;
+  const bus = config.redisUrl ? redisBus(config.redisUrl, officeId, log) : null;
+  const live = new Live(db, log, bus);
   const auth = new Auth(db);
   const secrets = new SecretBox(config.secret, db);
   const registry = new ProviderRegistry(config, db, secrets, live, log);
@@ -67,6 +76,8 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
   // Which employees are scripted. Kept in memory, because every event asks.
   const demoIds = new Set((await store.employees.where(`WHERE provider = 'demo'`)).map((e) => e.id));
   live.subscribe((m) => {
+    // Changes made through another server of this office.
+    if (m.t === 'settings') company = m.settings;
     if (m.t !== 'upsert' || m.entity !== 'employees') return;
     for (const e of m.items as { id: string; provider: string }[]) {
       if (registry.has(e.provider) && registry.get(e.provider).demo) demoIds.add(e.id);
@@ -139,8 +150,9 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
     }
   };
 
+  let leading = false, stopped = false;
   const office: Office = {
-    config, db, log, store, live, auth, secrets, registry, sessions, people, tasks, artifacts, meetings, notifications, planner, jobs, settings,
+    relay: bus, leads: () => leading, config, db, log, store, live, auth, secrets, registry, sessions, people, tasks, artifacts, meetings, notifications, planner, jobs, settings,
 
     async saveSettings(p) {
       company = { ...company, ...p };
@@ -231,6 +243,7 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
     },
 
     async start() {
+      leading = true;
       await fs.mkdir(config.dataDir, { recursive: true });
       const cut = await sessions.recover();
       await meetings.recover();
@@ -244,16 +257,19 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
         await db.query(`DELETE FROM notifications WHERE created_at < now() - $1 * interval '1 day'`, [EVENT_RETENTION_DAYS]);
       });
       jobs.start();
-      void registry.checkAll();
+      void registry.checkAll().catch((e) => stopped || log.warn({ err: errorMessage(e) }, 'could not check the providers'));
       if (company.reconnectOnStart) void sessions.reopen(cut.employees);
     },
 
-    async stop() {
+    async stop(claim = null) {
+      stopped = true;
       meetings.shutdown();
       await jobs.stop();
       await sessions.shutdown();
       await live.settled();
-      await fanout?.close();
+      await db.settle();
+      await bus?.close();
+      await claim?.release();
       await db.close();
     },
   };

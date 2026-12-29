@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fakeAnthropic, fakeOpenAi, type Fake, type Script } from './fakes.ts';
-import { testOffice, type TestOffice } from './harness.ts';
+import { restart, testOffice, type TestOffice } from './harness.ts';
 
 let o: TestOffice | null = null;
 let fake: Fake | null = null;
@@ -28,7 +28,7 @@ const KINDS = [
 describe.each(KINDS)('$provider adapter over HTTP', ({ provider, make, env, model }) => {
   const open = async (script: Script, extra: object = {}) => {
     fake = await make(script);
-    o = await testOffice({ env: env(fake.url) });
+    o = await testOffice({ env: env(fake.url), onDisk: true });
     await o.seed({ companyName: 'T', withDemoTeam: false });
     return o.hire({ name: 'Alex', provider, model, autonomy: 'full', ...extra });
   };
@@ -61,8 +61,8 @@ describe.each(KINDS)('$provider adapter over HTTP', ({ provider, make, env, mode
       return (await result).text;
     };
     await say('Pick a word');
-    await o!.sessions.shutdown();
-    expect(o!.sessions.isLive(alex.id)).toBe(false);
+    o = await restart(o!);
+    expect(o.sessions.isLive(alex.id)).toBe(false);
     expect(await say('Which word?')).toBe('I remember maple.');
   });
 
