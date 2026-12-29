@@ -64,7 +64,7 @@ export function Floor() {
           <Statuses f={f} set={setF} />
           <FilterRow f={f} set={setF} />
           {groups.map(([id, people]) => (
-            <div key={id ?? 'none'} className="overflow-hidden rounded-lg border border-rule bg-sheet">
+            <div key={id ?? 'none'} className="@container overflow-hidden rounded-lg border border-rule bg-sheet">
               <h2 className="flex items-center gap-2 border-b border-rule bg-well px-4 py-1.5 text-[16px]"><span className="size-3 rounded-sm" style={{ background: id ? departments[id]!.color : 'var(--c-ink3)' }} />{id ? departments[id]!.name : 'Without a department'}</h2>
               <ul>{people.map((e) => <Row key={e.id} e={e} />)}</ul>
             </div>
@@ -123,17 +123,17 @@ function Row({ e }: { e: Employee }) {
   const provider = useOffice((s) => s.providers[e.provider]);
   const open = t && !['done', 'cancelled'].includes(t.status) ? t : undefined;
   return (
-    <li className={cx('grid grid-cols-[2.75rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-rule px-4 py-2.5 last:border-0 lg:grid-cols-[2.75rem_minmax(8.5rem,12rem)_minmax(0,1fr)_minmax(7rem,12rem)_auto]', tone(e) === 'needs-you' && 'bg-hilite-soft')}>
+    <li className={cx('grid grid-cols-[2.75rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-rule px-4 py-2.5 last:border-0 @lg:grid-cols-[2.75rem_minmax(0,11.5rem)_minmax(0,1fr)_auto] @3xl:grid-cols-[2.75rem_minmax(8.5rem,12rem)_minmax(0,1fr)_minmax(7rem,12rem)_auto]', tone(e) === 'needs-you' && 'bg-hilite-soft')}>
       <Portrait look={e.appearance} size={44} />
       <div className="min-w-0">
         <button type="button" onClick={() => openEmployee(e.id)} className="block max-w-full truncate font-head text-[16.5px] font-semibold leading-5.5 hover:underline">{e.name}</button>
         <p className="flex items-center gap-1.5 truncate text-[14px] text-ink2"><span className="truncate">{e.title}</span>{e.provider === 'demo' && <DemoBadge />}</p>
       </div>
-      <div className="col-span-3 min-w-0 max-lg:order-4 lg:col-span-1">
+      <div className="order-4 col-span-3 min-w-0 @lg:order-none @lg:col-span-1">
         <p className="flex items-baseline gap-2 text-[14.5px]"><StatusText status={e.status} className="font-medium" /><span className="hidden text-[13.5px] text-ink3 2xl:inline"><Ago at={e.statusSince} /></span></p>
         <p className="truncate text-[14.5px] text-ink2" title={e.statusDetail}>{e.status === 'offline' ? <Ago at={e.statusSince} /> : e.statusDetail}</p>
       </div>
-      <div className="col-span-3 grid min-w-0 gap-1 text-[14px] max-lg:order-5 lg:col-span-1">
+      <div className={cx('order-5 col-span-3 min-w-0 gap-1 text-[14px] @lg:col-start-2 @3xl:order-none @3xl:col-span-1 @3xl:col-start-auto', open ? 'grid' : 'hidden @3xl:grid')}>
         {open ? <><p className="truncate" title={open.title}>{open.title}</p><Steps t={open} slim /></> : <p className="truncate text-ink3">No open task</p>}
         <p className="truncate text-[13px] text-ink3">{[project?.name, provider && !provider.demo ? `${provider.label}${e.model ? `, ${e.model}` : ''}` : ''].filter(Boolean).join(', ')}</p>
       </div>
