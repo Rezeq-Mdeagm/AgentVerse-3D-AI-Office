@@ -24,6 +24,8 @@ export interface Win {
   h: number;
   z: number;
   full: boolean;
+  /** Opened large from a screen in the office, so Escape leads straight back there. */
+  direct?: boolean;
 }
 
 export type DeskPage = 'floor' | 'tasks' | 'projects' | 'review' | 'activity' | 'meetings' | 'usage' | 'office' | 'settings';
@@ -106,13 +108,13 @@ const same = (a: Win, k: WindowKind, ref: string, m?: MonitorId) => a.kind === k
 export function openWindow(kind: WindowKind, ref: string, o: { tab?: FileTab; monitor?: MonitorId; full?: boolean } = {}): void {
   set((s) => {
     const old = s.windows.find((w) => same(w, kind, ref, o.monitor));
-    if (old) return { windows: s.windows.map((w) => (w === old ? { ...w, z: ++top, ...(o.tab ? { tab: o.tab } : {}), ...(o.full !== undefined ? { full: o.full } : {}) } : w)) };
+    if (old) return { windows: s.windows.map((w) => (w === old ? { ...w, z: ++top, ...(o.tab ? { tab: o.tab } : {}), ...(o.full !== undefined ? { full: o.full, direct: o.full } : {}) } : w)) };
     const [w0, h0] = SIZE[kind];
     const w = Math.min(w0, innerWidth - 24), h = Math.min(h0, innerHeight - 96);
     const n = s.windows.length;
     // New windows start on the right, so the person you talk to stays visible.
     const x = Math.max(12, innerWidth - w - 24 - (n % 5) * 42), y = Math.max(12, Math.min(innerHeight - h - 24, 64 + (n % 5) * 30));
-    return { windows: [...s.windows, { id: `w${seq++}`, kind, ref, x, y, w, h, z: ++top, full: o.full ?? false, ...(kind === 'employee' ? { tab: o.tab ?? 'talk' } : {}), ...(o.monitor ? { monitor: o.monitor } : {}) }] };
+    return { windows: [...s.windows, { id: `w${seq++}`, kind, ref, x, y, w, h, z: ++top, full: o.full ?? false, ...(o.full ? { direct: true } : {}), ...(kind === 'employee' ? { tab: o.tab ?? 'talk' } : {}), ...(o.monitor ? { monitor: o.monitor } : {}) }] };
   });
 }
 export const closeWindow = (id: string): void => set((s) => ({ windows: s.windows.filter((w) => w.id !== id) }));

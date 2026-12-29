@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { EMPLOYEE_STATUSES, PRIORITY_LABEL, STATUS_LABEL, describeEvent, formatDuration, formatTokens, formatUsd, isStory, oneLine, type Employee, type EmployeeStatus } from '@agentverse/shared';
+import { useEffect, useMemo, useState } from 'react';
+import { EMPLOYEE_STATUSES, PRIORITY_LABEL, STATUS_LABEL, describeEvent, formatDuration, formatTokens, formatUsd, isStory, oneLine, type Employee, type EmployeeStatus, type FormerEmployee } from '@agentverse/shared';
 import { visit } from '../../state/stage.ts';
 import { api } from '../../net/api.ts';
 import { list, useCanManage, useOffice } from '../../state/office.ts';
@@ -70,6 +70,7 @@ export function Floor() {
             </div>
           ))}
           {!people.length && (n.total ? <Empty title="Nobody matches these filters"><Button small onClick={() => setF(NONE)}>Remove the filters</Button></Empty> : <Empty title="Your office is empty">Hire your first employee and choose which agent works behind the desk.</Empty>)}
+          <Former />
         </section>
         <NeedsYou />
       </div>
@@ -142,6 +143,37 @@ function Row({ e }: { e: Employee }) {
         <IconButton icon="building" label={`Walk to ${e.name}`} onClick={() => visit(e.id)} />
       </div>
     </li>
+  );
+}
+
+/** People who left are not gone: their session, history and files are still here. */
+function Former() {
+  const n = useOffice((s) => Object.keys(s.employees).length), may = useCanManage();
+  const [people, setPeople] = useState<FormerEmployee[]>([]);
+  useEffect(() => {
+    let on = true;
+    void api.former().then((r) => on && setPeople(r), () => undefined);
+    return () => {
+      on = false;
+    };
+  }, [n]);
+  if (!people.length) return null;
+  return (
+    <details className="rounded-lg border border-rule bg-sheet">
+      <summary className="cursor-pointer px-4 py-2 font-head text-[16px] font-medium">People who left ({people.length})</summary>
+      <ul className="border-t border-rule">
+        {people.map((p) => (
+          <li key={p.id} className="flex items-center gap-3 border-b border-rule px-4 py-2 last:border-0">
+            <Portrait look={p.appearance} size={36} />
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-head font-medium">{p.name}</p>
+              <p className="truncate text-[14px] text-ink2">{p.title}, left <Ago at={p.leftAt} />, {p.tasksDone} {p.tasksDone === 1 ? 'task' : 'tasks'} done{p.hasSession ? '' : ', without a session'}</p>
+            </div>
+            {may && <Button small icon="redo" className="[&_svg]:-scale-x-100" onClick={() => attempt(() => api.bringBack(p.id), `${p.name} is back in the office`)}>Bring back</Button>}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

@@ -1,5 +1,5 @@
 import type {
-  Approval, ApprovalDecision, Artifact, ArtifactVersion, AgentEvent, CommandAction, CommandPlan, CommandResult, CompanySettings, Department, Employee, EmployeeCreate, EmployeePatch, ExternalSession, Meeting,
+  Approval, ApprovalDecision, Artifact, ArtifactVersion, AgentEvent, CommandAction, CommandPlan, CommandResult, CompanySettings, Department, Employee, EmployeeCreate, EmployeePatch, ExternalSession, FormerEmployee, Meeting,
   MessageInput, ModelOption, Project, ProviderInfo, ReviewStatus, Room, RoomInput, RoomKind, SessionRecord, SessionStart, Task, TaskCreate, TaskPatch, UsageReport, User, VoiceOptions,
 } from '@agentverse/shared';
 
@@ -85,6 +85,8 @@ export const api = {
   hire: (b: EmployeeCreate) => post<Employee>('/api/employees', b),
   editEmployee: (id: string, b: EmployeePatch) => patch<Employee>(`/api/employees/${id}`, b),
   letGo: (id: string, stop: boolean) => del<{ name: string; providerSessionId: string | null; provider: string; workspace: string | null }>(`/api/employees/${id}${stop ? '?stop=true' : ''}`),
+  former: () => get<FormerEmployee[]>('/api/former'),
+  bringBack: (id: string) => post<Employee>(`/api/former/${id}/return`),
   startSession: (id: string, b: SessionStart) => post<SessionRecord>(`/api/employees/${id}/session`, b),
   session: (id: string, action: 'reconnect' | 'disconnect' | 'end') => post(`/api/employees/${id}/session/${action}`),
   message: (id: string, b: MessageInput) => post<{ delivery: 'now' | 'queued' | 'aside'; reply?: string }>(`/api/employees/${id}/messages`, b),

@@ -19,7 +19,8 @@ function listen(p: Page): void {
 /** A small, plain picture, so the software renderer keeps up. */
 async function calm(c: BrowserContext): Promise<void> {
   await c.addInitScript(() => {
-    if (!localStorage.getItem('agentverse.prefs')) localStorage.setItem('agentverse.prefs', JSON.stringify({ quality: 'low', adaptive: false, introDone: true }));
+    // Pages made by agents run without storage. Only the app itself has settings.
+    if (window.top === window && !localStorage.getItem('agentverse.prefs')) localStorage.setItem('agentverse.prefs', JSON.stringify({ quality: 'low', adaptive: false, introDone: true }));
   });
 }
 const lit = (p: Page) => p.waitForFunction(() => document.documentElement.dataset.scene === 'ready', null, { timeout: 90_000 });
@@ -29,6 +30,12 @@ const idOf = async (name: string): Promise<string> => (await state()).employees.
 const task = async (title: string) => (await state()).tasks.find((t) => t.title === title);
 const file = (name: string) => page.getByRole('dialog', { name: `${name}'s file` });
 const board = () => page.getByRole('region', { name: 'Employees' });
+
+/** Opens someone's file from the list, wherever we are. */
+async function visit(name: string, tab: string): Promise<void> {
+  if (!(await file(name).isVisible())) await (page.url().includes('/desk') ? page.getByRole('button', { name: `Talk to ${name}` }) : board().getByRole('button', { name: new RegExp(`^${name}`) })).click();
+  await file(name).getByRole('tab', { name: new RegExp(`^${tab}`) }).click();
+}
 
 test.beforeAll(async ({ browser }) => {
   context = await browser.newContext();
@@ -108,27 +115,25 @@ test('the five screens, one of them large', async () => {
 });
 
 test('approving a change lets the work go on, and the next person starts after the review', async () => {
-  await board().getByRole('button', { name: /^Alex/ }).click();
-  await file('Alex').getByRole('tab', { name: /Review/ }).click();
+  await visit('Alex', 'Review');
   await expect(file('Alex')).toContainText('export class RateLimiter');
-  await file('Alex').getByRole('button', { name: 'Approve, and stop asking for this' }).first().click();
-  // Commands are a different kind of permission, so Alex asks once more.
-  await expect(async () => {
-    if ((await task('Build a rate limiter'))?.status === 'review') return;
-    await file('Alex').getByRole('button', { name: 'Approve, and stop asking for this' }).first().click({ timeout: 1000 });
-    expect((await task('Build a rate limiter'))?.status).toBe('review');
-  }).toPass({ timeout: 60_000 });
+  // Files and commands are two kinds of permission, so Alex asks twice.
+  for (const what of ['src/rate-limiter.mjs', 'node']) {
+    const card = file('Alex').getByRole('article').filter({ hasText: what }).filter({ has: page.getByRole('button', { name: 'Deny' }) });
+    await card.getByRole('button', { name: 'Approve, and stop asking for this' }).click({ timeout: 60_000 });
+  }
+  await expect.poll(async () => (await task('Build a rate limiter'))?.status, { timeout: 60_000 }).toBe('review');
   expect((await task('Test the rate limiter'))?.status).toBe('queued');
-  await file('Alex').getByRole('button', { name: 'Approve the result' }).or(file('Alex').getByRole('button', { name: /^Approve/ })).first().click();
+  await file('Alex').getByRole('article').filter({ hasText: 'Build a rate limiter' }).getByRole('button', { name: /^Approve/ }).click();
   await expect.poll(async () => (await task('Build a rate limiter'))?.status).toBe('done');
   await expect.poll(async () => (await task('Test the rate limiter'))?.status, { timeout: 60_000 }).toBe('done');
   await file('Alex').getByRole('button', { name: 'Close' }).click();
 });
 
 test('files can be opened, and pages from agents run in a closed box', async () => {
+  await page.goto('/desk/floor');
   await expect.poll(async () => (await task('Build a status page'))?.status, { timeout: 60_000 }).toBe('done');
-  await board().getByRole('button', { name: /^Sarah/ }).click();
-  await file('Sarah').getByRole('tab', { name: /Review/ }).click();
+  await visit('Sarah', 'Review');
   await file('Sarah').getByRole('button', { name: /^Status page Sample/ }).click();
   const win = page.getByRole('dialog', { name: /Status page/ });
   const frame = win.frameLocator('iframe');
@@ -140,10 +145,8 @@ test('files can be opened, and pages from agents run in a closed box', async () 
 });
 
 test('a conversation, with an honest answer from a demo employee', async () => {
-  await page.getByLabel('Message to Sarah').fill('How far are you with the page?').catch(async () => {
-    await file('Sarah').getByRole('tab', { name: 'Talk' }).click();
-    await page.getByLabel('Message to Sarah').fill('How far are you with the page?');
-  });
+  await visit('Sarah', 'Talk');
+  await page.getByLabel('Message to Sarah').fill('How far are you with the page?');
   await page.getByLabel('Message to Sarah').press('Enter');
   await expect(file('Sarah')).toContainText('Demo mode: I am scripted');
   await file('Sarah').getByRole('button', { name: 'Close' }).click();
@@ -182,8 +185,8 @@ test('the dashboard has everything, without loading the 3D office', async () => 
   const loaded: string[] = [];
   page.on('request', (r) => loaded.push(r.url()));
   await page.goto('/desk/floor');
-  for (const [link, heading] of [['Overview', 'Who is doing what'], ['Tasks', 'Tasks'], ['Projects', 'Projects'], ['Review', 'Review'], ['Activity', 'Activity'], ['Meetings', 'Meetings'], ['Usage', 'Usage'], ['Rooms', 'Rooms'], ['Settings', 'Settings']] as const) {
-    await page.getByRole('navigation').getByRole('link', { name: new RegExp(`^${link}`) }).or(page.getByRole('navigation').getByRole('button', { name: new RegExp(`^${link}`) })).first().click();
+  for (const [link, heading] of [['Overview', 'Who is doing what'], ['Tasks', 'Tasks'], ['Projects', 'Projects'], ['Review', 'Waiting for your decision'], ['Activity', 'Everything that happened'], ['Meetings', 'Meetings'], ['Usage', 'Tokens, cost and time'], ['Rooms', 'Your office plan'], ['Settings', 'Settings']] as const) {
+    await page.getByRole('navigation').getByText(link, { exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
   }
   expect(loaded.filter((u) => /Office3D/.test(u))).toEqual([]);
@@ -198,7 +201,7 @@ test('a new room is drawn on the plan and stands in the office', async () => {
   await expect.poll(async () => (await state()).rooms.some((r) => r.name === 'Launch room')).toBe(true);
 });
 
-test('letting someone go keeps the session and the files', async () => {
+test('letting someone go keeps the session and the files, and they can come back', async () => {
   const sarah = await idOf('Sarah');
   await expect.poll(async () => (await state()).tasks.filter((t) => t.employeeId === sarah && ['running', 'queued'].includes(t.status)).length, { timeout: 90_000 }).toBe(0);
   const before = await state(), session = before.employees.find((e) => e.id === sarah)!.sessionId!, files = before.artifacts.filter((a) => a.employeeId === sarah).length;
@@ -209,16 +212,19 @@ test('letting someone go keeps the session and the files', async () => {
   await file('Sarah').getByRole('button', { name: /Let Sarah go/ }).click();
   const ask = page.getByRole('dialog', { name: /Let Sarah go/ });
   await expect(ask).toContainText(/session/i);
-  await ask.getByRole('button', { name: /Let Sarah go/ }).click();
+  await ask.getByRole('button', { name: 'Let go' }).click();
   await expect.poll(async () => (await state()).employees.some((e) => e.id === sarah)).toBe(false);
   const after = await state();
   expect(after.sessions.find((s) => s.id === session)?.state).not.toBe('ended');
   expect(after.artifacts.filter((a) => a.employeeId === sarah)).toHaveLength(files);
+  await page.getByText('People who left (1)').click();
+  await page.getByRole('button', { name: 'Bring back' }).click();
+  await expect.poll(async () => (await state()).employees.find((e) => e.id === sarah)?.sessionId).toBe(session);
 });
 
 test('a visitor sees everything and can change nothing', async ({ browser }) => {
   await page.goto('/desk/settings');
-  await page.getByRole('tab', { name: /Accounts|People/ }).or(page.getByRole('button', { name: /Accounts|People/ })).first().click();
+  await page.getByRole('tab', { name: 'Accounts' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Vera');
   await page.getByLabel('User name').fill('vera');
   await page.getByLabel('First password').fill('only looking around');

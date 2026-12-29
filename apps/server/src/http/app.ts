@@ -230,6 +230,8 @@ export async function createApp(office: Office): Promise<App> {
   route('POST', '/api/employees', 'manager', async (req) => people.hire(employeeCreateSchema.parse(req.body)));
   route('PATCH', '/api/employees/:id', 'manager', async (req) => people.edit(id(req), patchOf(employeePatchSchema, req.body) as never));
   route('DELETE', '/api/employees/:id', 'manager', async (req) => people.letGo(id(req), z.object({ stop: z.coerce.boolean().default(false) }).parse(req.query).stop));
+  route('GET', '/api/former', 'viewer', async () => people.former());
+  route('POST', '/api/former/:id/return', 'manager', async (req) => people.bringBack(id(req)));
   route('POST', '/api/employees/:id/session', 'manager', async (req) => {
     const b = sessionStartSchema.parse(req.body);
     return b.mode === 'launch' ? sessions.launch(id(req)) : sessions.attach(id(req), b.providerSessionId, b.mode);

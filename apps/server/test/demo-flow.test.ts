@@ -147,4 +147,22 @@ describe('work in the office, with scripted employees', () => {
     expect(await o.store.sessions.where('')).toHaveLength(1);
     expect((await o.store.sessions.where(''))[0]!.state).toBe('disconnected');
   });
+
+  it('brings back someone who left, with session and history', async () => {
+    const alex = await o.hire({ name: 'Alex' });
+    const t = await o.tasks.create({ title: 'Build it', employeeId: alex.id });
+    await o.until('done', async () => (await o.store.tasks.get(t.id))?.status === 'done');
+    const session = (await o.now(alex.id)).sessionId;
+    await o.people.letGo(alex.id, false);
+    expect(await o.people.former()).toMatchObject([{ id: alex.id, name: 'Alex', tasksDone: 1, hasSession: true }]);
+
+    const other = await o.hire({ name: 'Alex' });
+    await expect(o.people.bringBack(alex.id)).rejects.toThrow(/Someone else is called Alex/);
+    await o.people.edit(other.id, { name: 'Alexandra' });
+    const back = await o.people.bringBack(alex.id);
+    expect(back).toMatchObject({ id: alex.id, status: 'offline', sessionId: session, stats: { tasksDone: 1 } });
+    expect(await o.people.former()).toEqual([]);
+    await o.sessions.reconnect(alex.id);
+    expect((await o.now(alex.id)).status).toBe('idle');
+  });
 });

@@ -146,6 +146,18 @@ export interface SessionRecord {
 }
 
 /** A session that already exists in an agent runtime and can be attached. */
+/** Someone who left. Their session and files were kept, so they can come back. */
+export interface FormerEmployee {
+  id: Id;
+  name: string;
+  title: string;
+  appearance: Appearance;
+  provider: ProviderId;
+  leftAt: IsoTime;
+  tasksDone: number;
+  hasSession: boolean;
+}
+
 export interface ExternalSession {
   id: string;
   title: string;

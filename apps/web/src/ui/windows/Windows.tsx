@@ -78,15 +78,15 @@ export function Frame({ w, narrow, title, bar, children, className, barClass, ba
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || e.defaultPrevented) return;
         e.stopPropagation();
-        if (w.full) changeWindow(w.id, { full: false });
+        if (w.full && !w.direct) changeWindow(w.id, { full: false });
         else closeWindow(w.id);
       }}
       className={cx('pointer-events-auto absolute flex flex-col outline-none', !bare && 'overflow-hidden rounded-lg bg-sheet shadow-win', full && 'rounded-none!', className)}
       style={full ? { inset: 0, zIndex: w.z } : { left: w.x, top: w.y, width: w.w, height: w.h, zIndex: w.z }}
     >
-      <div className={cx('flex shrink-0 touch-none select-none items-center gap-1', !full && 'cursor-grab active:cursor-grabbing', barClass)} onPointerDown={grab(false)} onPointerMove={drag} onPointerUp={drop} onPointerCancel={drop} onDoubleClick={(e) => !(e.target as HTMLElement).closest('button, input, select') && !narrow && changeWindow(w.id, { full: !w.full })} onKeyDown={nudge(false)} tabIndex={full ? -1 : 0} aria-label={full ? undefined : `Move ${title} with the arrow keys`} role={full ? undefined : 'group'}>
+      <div className={cx('flex shrink-0 touch-none select-none items-center gap-1', !full && 'cursor-grab active:cursor-grabbing', barClass)} onPointerDown={grab(false)} onPointerMove={drag} onPointerUp={drop} onPointerCancel={drop} onDoubleClick={(e) => !(e.target as HTMLElement).closest('button, input, select') && !narrow && changeWindow(w.id, { full: !w.full, direct: false })} onKeyDown={nudge(false)} tabIndex={full ? -1 : 0} aria-label={full ? undefined : `Move ${title} with the arrow keys`} role={full ? undefined : 'group'}>
         <div className="min-w-0 flex-1">{bar}</div>
-        {!narrow && <IconButton icon={w.full ? 'shrink' : 'expand'} label={w.full ? 'Leave full screen' : 'Full screen'} onClick={() => changeWindow(w.id, { full: !w.full })} className="text-current! hover:bg-black/10! dark:hover:bg-white/10!" />}
+        {!narrow && <IconButton icon={w.full ? 'shrink' : 'expand'} label={w.full ? 'Leave full screen' : 'Full screen'} onClick={() => changeWindow(w.id, { full: !w.full, direct: false })} className="text-current! hover:bg-black/10! dark:hover:bg-white/10!" />}
         <IconButton icon="close" label="Close" onClick={() => closeWindow(w.id)} className="mr-1 text-current! hover:bg-black/10! dark:hover:bg-white/10!" />
       </div>
       {children}

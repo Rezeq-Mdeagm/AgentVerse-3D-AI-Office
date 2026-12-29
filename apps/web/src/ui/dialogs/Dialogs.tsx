@@ -311,20 +311,23 @@ function LetGo({ id }: { id: string }) {
   const e = useEmployee(id), s = useOffice((x) => (e?.sessionId ? x.sessions[e.sessionId] : undefined));
   const [first] = useState(e);
   const who = e ?? first;
+  // Only some runtimes keep sessions that others can open. Everything else stays in the database of this office.
+  const elsewhere = useOffice((x) => !!x.providers[who?.provider ?? '']?.capabilities.attachExisting);
   if (!who) return null;
   const busy = !!e && !['offline', 'idle', 'completed', 'error', 'blocked'].includes(e.status) && s?.origin !== 'observed';
   return (
     <DialogForm look="danger" title={`Let ${who.name} go?`} action={busy ? 'Stop the work and let go' : 'Let go'} onSubmit={async () => {
       const r = await api.letGo(who.id, busy);
-      toast({ tone: 'plain', title: `${r.name} left the office`, body: r.providerSessionId ? `The session is kept: ${r.providerSessionId}` : 'All files are kept.' }, 10_000);
+      toast({ tone: 'plain', title: `${r.name} left the office`, body: `${elsewhere && r.providerSessionId ? `The session is kept: ${r.providerSessionId}.` : 'The session and all files are kept.'} The overview lists everyone who left.` }, 10_000);
       if (useUi.getState().view === 'office') go('office');
     }}>
       <p>{who.name} leaves the office. These things stay:</p>
       <ul className="grid list-disc gap-1 pl-5">
-        <li>The session{s?.providerSessionId ? <>, <span className="select-all break-all font-mono text-[13px]">{s.providerSessionId}</span>. Another employee can connect it, or you continue it in a terminal.</> : ' and its history.'}</li>
+        <li>The session{elsewhere && s?.providerSessionId ? <>, <span className="select-all break-all font-mono text-[13px]">{s.providerSessionId}</span>. Another employee can connect it, or you continue it in a terminal.</> : ' and its history.'}</li>
         <li>All files{s ? <> in <span className="break-all font-mono text-[13px]">{s.cwd}</span></> : ''} and everything handed in.</li>
         <li>Open tasks. They go back to the list without anyone assigned.</li>
       </ul>
+      <p>You can bring {who.name} back at any time, from the end of the overview.</p>
       {busy && <Note tone="trouble">{who.name} is working right now. Letting go interrupts that work.</Note>}
     </DialogForm>
   );

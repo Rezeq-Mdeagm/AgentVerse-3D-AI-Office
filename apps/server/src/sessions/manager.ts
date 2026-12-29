@@ -209,6 +209,8 @@ export class SessionManager {
 
   private async start(e: Employee, record: SessionRecord): Promise<Runtime> {
     if (this.closed) throw conflict('The server is stopping.');
+    const holder = record.providerSessionId && record.origin !== 'observed' ? [...this.live.values()].find((r) => r.record.providerSessionId === record.providerSessionId && r.employee.id !== e.id && r.record.origin !== 'observed') : undefined;
+    if (holder) throw conflict(`${holder.employee.name} holds this session now.`, `Disconnect it from ${holder.employee.name} first, or start a new session.`);
     const provider = this.registry.get(record.provider);
     const { ctx, bind } = await this.context(e, record);
     let session: AgentSession;

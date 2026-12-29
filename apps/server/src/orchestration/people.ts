@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import {
   CLOTH_COLORS, DEFAULT_DESK_STYLE, ROOM_KINDS, checkPlan, deskCapacity, deskSlots, hashString, randomAppearance, slugify, suggestSpot,
-  type Department, type Employee, type EmployeeStats, type Project, type Room, type RoomKind,
+  type Department, type Employee, type EmployeeStats, type FormerEmployee, type Project, type Room, type RoomKind,
 } from '@agentverse/shared';
 import type { z } from 'zod';
 import type { departmentSchema, employeeCreateSchema, employeePatchSchema, planSchema, projectPatchSchema, projectSchema, roomCreateSchema, roomSchema } from '@agentverse/shared';
@@ -162,6 +162,30 @@ export class People {
     this.bus.upsert('tasks', ...(await this.store.tasks.where(`WHERE status = 'backlog'`)));
     void this.bus.record({ type: 'employee.changed', what: `${e.name} left the office. Their session and files were kept.` });
     return { name: e.name, provider: e.provider, providerSessionId: s?.providerSessionId ?? null, workspace: s?.cwd ?? null };
+  }
+
+  async former(): Promise<FormerEmployee[]> {
+    const rows = await this.store.db.query('SELECT id, archived_at FROM employees WHERE archived_at IS NOT NULL ORDER BY archived_at DESC LIMIT 200');
+    const people = new Map((await this.store.employees.where('WHERE id = ANY($1::uuid[])', [rows.map((r) => r.id)])).map((e) => [e.id, e]));
+    return rows.map((r) => {
+      const e = people.get(r.id as string)!;
+      return { id: e.id, name: e.name, title: e.title, appearance: e.appearance, provider: e.provider, leftAt: r.archived_at as string, tasksDone: e.stats.tasksDone, hasSession: e.sessionId !== null };
+    });
+  }
+
+  /** Gives someone who left a desk again. They still have their session, history and files. */
+  bringBack(id: string): Promise<Employee> {
+    return this.locks.run('staff', async () => {
+      const [e] = await this.store.employees.where('WHERE id = $1 AND archived_at IS NOT NULL', [id]);
+      if (!e) throw notFound('That former employee');
+      if (await this.byName(e.name)) throw conflict(`Someone else is called ${e.name} now.`, 'Give them another name first. Names have to be different, so you can call people by name.');
+      const spot = await this.seat({ roomId: null, desk: null, departmentId: e.departmentId, projectId: e.projectId });
+      await this.store.db.query('UPDATE employees SET archived_at = NULL WHERE id = $1', [id]);
+      const back = (await this.store.employees.update(id, { ...spot, currentTaskId: null, currentTool: null, status: 'offline', statusDetail: e.sessionId ? 'Back in the office, not connected yet' : 'No session yet', statusSince: new Date().toISOString() }))!;
+      this.bus.upsert('employees', back);
+      void this.bus.record({ type: 'employee.changed', what: `${e.name} is back in the office` }, { employeeId: id, demo: this.registry.has(e.provider) && this.registry.get(e.provider).demo });
+      return back;
+    });
   }
 
   /* ---------- rooms ---------- */
