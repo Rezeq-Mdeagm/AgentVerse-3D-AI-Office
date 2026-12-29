@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { STATUS_LABEL, STATUS_TONE, baseName, describeEvent, formatDuration, formatTokens, isBusy, isBuildCommand, isTestCommand, oneLine, type AgentEvent, type Artifact, type Employee, type EventOf } from '@agentverse/shared';
+import { STATUS_LABEL, STATUS_TONE, baseName, describeEvent, describeUse, formatDuration, formatTokens, isBusy, isBuildCommand, isTestCommand, oneLine, type AgentEvent, type Artifact, type Employee, type EventOf } from '@agentverse/shared';
 import { api } from '../../net/api.ts';
 import { list, proposalOf, useLive, useOffice } from '../../state/office.ts';
 import { MONITORS, openArtifact, openEmployee, openMonitor, type MonitorId } from '../../state/ui.ts';
@@ -170,6 +170,7 @@ const GROUPS: { id: string; label: string; icon: IconName; types: AgentEvent['ty
   { id: 'thoughts', label: 'Thoughts', icon: 'dots', types: ['reasoning.summary'] },
   { id: 'plans', label: 'Plans', icon: 'board', types: ['plan.updated'] },
   { id: 'tools', label: 'Tools', icon: 'terminal', types: ['tool.started', 'tool.ended'] },
+  { id: 'calls', label: 'Model calls', icon: 'chart', types: ['turn.ended'] },
   { id: 'files', label: 'Files', icon: 'file', types: ['file.changed', 'artifact.saved', 'artifact.reviewed', 'artifact.shared'] },
   { id: 'messages', label: 'Messages', icon: 'chat', types: ['message.sent', 'message.reply', 'meeting.spoke'] },
   { id: 'tasks', label: 'Tasks', icon: 'flag', types: ['task.created', 'task.started', 'task.finished'] },
@@ -177,7 +178,7 @@ const GROUPS: { id: string; label: string; icon: IconName; types: AgentEvent['ty
   { id: 'decisions', label: 'Decisions', icon: 'hand', types: ['approval.requested', 'approval.decided', 'blocker.reported', 'control'] },
 ];
 const groupOf = (t: AgentEvent['type']) => GROUPS.find((g) => g.types.includes(t));
-const DOT: Record<string, string> = { thoughts: '#c4a5ff', plans: '#8492ab', tools: '#6fb3ff', files: '#5fd6a0', messages: '#dbe4f3', tasks: '#ff9ac1', team: '#ffb27a', decisions: '#ffd23f' };
+const DOT: Record<string, string> = { thoughts: '#c4a5ff', plans: '#8492ab', tools: '#6fb3ff', calls: '#56637e', files: '#5fd6a0', messages: '#dbe4f3', tasks: '#ff9ac1', team: '#ffb27a', decisions: '#ffd23f' };
 
 export function Timeline({ e, small }: { e: Employee; small?: boolean }) {
   const events = useEvents(e.id);
@@ -185,10 +186,10 @@ export function Timeline({ e, small }: { e: Employee; small?: boolean }) {
   const [only, setOnly] = useState<string | null>(null), [open, setOpen] = useState<number | null>(null);
   const s = useLive((x) => x.streams[e.id]);
   const now = useNow(10_000);
-  const shown = useMemo(() => events.filter((x) => x.type !== 'turn.started' && !(x.type === 'tool.ended' && x.ok) && !(x.type === 'turn.ended' && x.outcome === 'success') && (!only || groupOf(x.type)?.id === only)).reverse(), [events, only]);
+  const shown = useMemo(() => events.filter((x) => x.type !== 'turn.started' && !(x.type === 'tool.ended' && x.ok) && !(x.type === 'turn.ended' && x.outcome === 'success' && !describeUse(x)) && (!only || groupOf(x.type)?.id === only)).reverse(), [events, only]);
   if (small) return (
     <ul className="grid gap-1.5 overflow-hidden p-3 text-[13.5px]">
-      {shown.slice(0, 7).map((x) => <li key={x.seq} className="flex items-center gap-2"><span className="size-2 shrink-0 rounded-full" style={{ background: DOT[groupOf(x.type)?.id ?? ''] ?? '#56637e' }} /><span className="truncate">{oneLine(describeEvent(x), 120)}</span></li>)}
+      {shown.filter((x) => x.type !== 'turn.ended' || x.outcome !== 'success').slice(0, 7).map((x) => <li key={x.seq} className="flex items-center gap-2"><span className="size-2 shrink-0 rounded-full" style={{ background: DOT[groupOf(x.type)?.id ?? ''] ?? '#56637e' }} /><span className="truncate">{oneLine(describeEvent(x), 120)}</span></li>)}
       {!shown.length && <Quiet>Nothing has happened yet</Quiet>}
     </ul>
   );
@@ -209,7 +210,7 @@ export function Timeline({ e, small }: { e: Employee; small?: boolean }) {
             <li key={x.seq} className="relative border-l-2 border-[#26314a] pb-3 pl-4 last:border-transparent">
               <span className="absolute -left-[6px] top-1.5 size-2.5 rounded-full" style={{ background: DOT[g?.id ?? ''] ?? '#56637e' }} />
               <button type="button" disabled={!long} aria-expanded={long ? isOpen : undefined} onClick={() => setOpen(isOpen ? null : x.seq)} className="flex w-full items-baseline justify-between gap-3 text-left disabled:cursor-default">
-                <span className={cx('min-w-0 break-words', x.type === 'reasoning.summary' && 'italic text-[#c9bdf0]', !!long && 'underline decoration-[#3a4763] underline-offset-3')}>{oneLine(describeEvent(x), isOpen ? 4000 : 260)}</span>
+                <span className={cx('min-w-0 break-words', x.type === 'reasoning.summary' && 'italic text-[#c9bdf0]', !!long && 'underline decoration-[#3a4763] underline-offset-3')}>{oneLine((x.type === 'turn.ended' && x.outcome === 'success' && describeUse(x)) || describeEvent(x), isOpen ? 4000 : 260)}</span>
                 <time dateTime={x.at} title={new Date(x.at).toLocaleString()} className="shrink-0 text-[13px] tabular-nums text-[#8492ab]">{agoText(x.at, now)}</time>
               </button>
               {isOpen && long && <div className="mt-2 max-h-96 overflow-auto rounded-md bg-[#0a0f19] p-3">{long}</div>}
@@ -241,7 +242,13 @@ function detailOf(x: AgentEvent): ReactNode | null {
     case 'colleague.asked':
       return x.answer ? <Markdown text={x.answer} /> : null;
     case 'turn.ended':
-      return x.error ? <p>{x.error}</p> : null;
+      return x.error || x.modelCalls ? (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-1 text-[13.5px] tabular-nums [&_dt]:text-[#8492ab]">
+          {x.error && <><dt>Error</dt><dd className="text-[#ff8b83]">{x.error}</dd></>}
+          {!!x.modelCalls && <><dt>Requests</dt><dd>{x.modelCalls}{x.model ? ` to ${x.model}` : ''}</dd><dt>New input</dt><dd>{x.usage.inputTokens.toLocaleString()} tokens</dd><dt>From the cache</dt><dd>{x.usage.cacheReadTokens.toLocaleString()} tokens</dd><dt>Into the cache</dt><dd>{x.usage.cacheWriteTokens.toLocaleString()} tokens</dd><dt>Output</dt><dd>{x.usage.outputTokens.toLocaleString()} tokens</dd></>}
+          <dt>Took</dt><dd>{formatDuration(x.durationMs)}</dd>
+        </dl>
+      ) : null;
     default:
       return null;
   }

@@ -213,6 +213,14 @@
     display: none;
   }
 
+  /* Every paragraph runs in the direction of its own language. */
+  .field,
+  .tag-says,
+  .prose-agent :is(p, li, h1, h2, h3, h4, td, th, blockquote) {
+    unicode-bidi: plaintext;
+    text-align: start;
+  }
+
   /* Markdown written by agents */
   .prose-agent {
     overflow-wrap: anywhere;

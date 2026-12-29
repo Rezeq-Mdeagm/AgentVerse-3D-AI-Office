@@ -388,7 +388,7 @@ class ClaudeSession implements AgentSession {
       costUsd = this.model ? estimateCost(this.model, usage) : null;
     }
     this.totals = now;
-    if (usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheWriteTokens > 0) ctx.emit({ type: 'usage', usage, model: this.model, costUsd });
+    if (usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheWriteTokens > 0) ctx.emit({ type: 'usage', usage, model: this.model, costUsd, calls: Math.max(1, m.num_turns) });
 
     this.begin();
     this.active = false;

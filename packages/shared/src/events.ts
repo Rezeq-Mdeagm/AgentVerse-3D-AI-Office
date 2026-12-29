@@ -1,5 +1,6 @@
 import type { ArtifactKind, Autonomy, Id, IsoTime, PlanStep, ProviderId, ReviewStatus, SessionOrigin, Usage } from './model.ts';
 import type { ToolCategory } from './status.ts';
+import { formatTokens, formatUsd } from './text.ts';
 
 export type MessageMode = 'instruction' | 'question' | 'feedback' | 'report' | 'task' | 'handoff' | 'meeting';
 export type Sender = { kind: 'ceo'; name: string } | { kind: 'employee'; id: Id; name: string } | { kind: 'system'; name: string };
@@ -12,7 +13,7 @@ export type EventBody =
   | { type: 'session.failed'; message: string; hint?: string }
   | { type: 'session.history'; imported: number }
   | { type: 'turn.started'; mode: MessageMode }
-  | { type: 'turn.ended'; outcome: 'success' | 'interrupted' | 'error' | 'limit'; error?: string; usage: Usage; costUsd: number | null; durationMs: number }
+  | { type: 'turn.ended'; outcome: 'success' | 'interrupted' | 'error' | 'limit'; error?: string; usage: Usage; costUsd: number | null; durationMs: number; model?: string | null; modelCalls?: number }
   | { type: 'message.sent'; text: string; from: Sender; mode: MessageMode; voice?: boolean; delivery: 'now' | 'queued' | 'aside' }
   | { type: 'message.reply'; messageId: string; text: string; aside?: boolean; subagent?: string }
   | { type: 'reasoning.summary'; text: string }
@@ -138,6 +139,13 @@ export function describeEvent(e: EventBody): string {
     case 'notice':
       return e.text;
   }
+}
+
+/** What a turn cost: calls to the model, tokens and money. Null when no model was involved, as in the demo. */
+export function describeUse(e: EventBody & { type: 'turn.ended' }): string | null {
+  const read = e.usage.inputTokens + e.usage.cacheReadTokens + e.usage.cacheWriteTokens;
+  if (!e.modelCalls || read + e.usage.outputTokens === 0) return null;
+  return `${e.modelCalls} ${e.modelCalls === 1 ? 'call' : 'calls'} to ${e.model ?? 'the model'}: ${formatTokens(read)} tokens in, ${formatTokens(e.usage.outputTokens)} out${e.costUsd === null ? '' : `, about ${formatUsd(e.costUsd)}`}`;
 }
 
 const QUIET: ReadonlySet<EventType> = new Set(['turn.started', 'tool.ended', 'session.history', 'artifact.saved', 'employee.changed', 'approval.decided']);

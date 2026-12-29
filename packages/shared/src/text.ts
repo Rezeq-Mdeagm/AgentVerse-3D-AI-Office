@@ -49,13 +49,18 @@ export function formatUsd(n: number): string {
   return `$${n.toFixed(2)}`;
 }
 
-export const slugify = (s: string): string =>
-  s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'untitled';
+/** A folder name made from any name, in any alphabet. */
+export function slugify(s: string): string {
+  const plain = s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '-');
+  const slug = [...plain.replace(/^-+/, '')].slice(0, 48).join('').replace(/-+$/, '') || 'untitled';
+  // Windows keeps these names for devices.
+  return /^(con|prn|aux|nul|com\d|lpt\d)$/.test(slug) ? `${slug}-folder` : slug;
+}
 
 /** Tells a question from an instruction, in the way people speak at work. */
 export function isQuestion(s: string): boolean {
   const t = s.trim().replace(/^[\p{L}'’-]+[,:]\s*/u, '');
-  return /\?\s*$/.test(t) || /^(what|what's|how|how's|when|why|where|who|which|is|are|was|were|do|does|did|have you|has|any news|any progress|status)\b/i.test(t);
+  return /[?؟？]\s*$/.test(t) || /^(what|what's|how|how's|when|why|where|who|which|is|are|was|were|do|does|did|have you|has|any news|any progress|status)\b/i.test(t);
 }
 
 /** Turns written text into something that sounds right when read aloud. */

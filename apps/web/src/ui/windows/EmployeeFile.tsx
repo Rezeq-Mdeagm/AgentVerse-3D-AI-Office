@@ -67,7 +67,7 @@ function Cover({ e }: { e: Employee }) {
         <div className="min-w-0 flex-1">
           <h2 className="flex items-center gap-2 text-[21px] leading-6"><span className="truncate">{e.name}</span>{e.provider === 'demo' && <DemoBadge />}</h2>
           <p className="truncate text-[14.5px]">{e.title}{provider && !provider.demo ? `, runs on ${provider.label}` : ''}</p>
-          <p className="mt-0.5 flex items-center gap-2 text-[14.5px]"><StatusText status={e.status} />{e.status !== 'offline' && e.status !== 'idle' && <span className="tabular-nums opacity-80">{formatDuration(Math.max(0, now - Date.parse(e.statusSince)))}</span>}</p>
+          <p className="mt-0.5 flex items-center gap-2 text-[14.5px]"><StatusText status={e.status} />{e.status !== 'offline' && e.status !== 'idle' && <span className="tabular-nums opacity-80">{formatDuration(Math.max(1000, now - Date.parse(e.statusSince)))}</span>}</p>
         </div>
       </div>
       <Controls e={e} />

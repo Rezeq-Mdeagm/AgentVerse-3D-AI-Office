@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
+import { describeUse, isQuestion,
   STARTER_ROOMS, checkPlan, clip, deriveStatus, deskCapacity, deskSlots, doorOf, estimateCost, footprint, isTestCommand, overlaps, priceFor, seatOf, slugify, spawnPoint, suggestSpot, toolCategory,
   type Room, type StatusInputs,
 } from '../src/index.ts';
@@ -101,8 +101,23 @@ describe('small helpers', () => {
     expect(estimateCost('somebody-elses-model', u)).toBeNull();
     expect(priceFor('claude-haiku-4-5-20251001')).not.toBeNull();
   });
+  it('knows a question when it hears one', () => {
+    for (const q of ['Alex, how is the login going?', 'what is left', 'ما هي حالة المشروع؟', 'Is it done']) expect(isQuestion(q), q).toBe(true);
+    for (const q of ['Please fix this issue and run the tests again.', 'Stop', 'Alex, write a report']) expect(isQuestion(q), q).toBe(false);
+  });
   it('clips text without breaking emoji', () => {
     expect(clip('ab😀cd', 4)).toBe('ab…');
     expect(slugify('Café & Co.')).toBe('cafe-co');
+    expect(slugify('متجر إلكتروني')).toBe('متجر-إلكتروني');
+    expect(slugify('हिन्दी ऐप')).toBe('हिन्दी-ऐप');
+    expect(slugify('Aux')).toBe('aux-folder');
+    expect(slugify('!!!')).toBe('untitled');
+  });
+
+  it('says what a turn cost, and stays silent when no model was involved', () => {
+    const turn = { type: 'turn.ended' as const, outcome: 'success' as const, usage: { inputTokens: 1200, outputTokens: 300, cacheReadTokens: 10_000, cacheWriteTokens: 0 }, costUsd: 0.0423, durationMs: 5000 };
+    expect(describeUse({ ...turn, model: 'claude-opus-5-6', modelCalls: 3 })).toBe('3 calls to claude-opus-5-6: 11k tokens in, 300 out, about $0.04');
+    expect(describeUse({ ...turn, model: null, modelCalls: 1, costUsd: null })).toBe('1 call to the model: 11k tokens in, 300 out');
+    expect(describeUse(turn)).toBeNull();
   });
 });

@@ -50,7 +50,7 @@ interface Runtime {
   provider: AgentProvider;
   record: SessionRecord;
   session: AgentSession;
-  turn: { startedAt: number; mode: MessageMode; taskId: string | null; usage: Usage; cost: number; costKnown: boolean; waiters: ((r: TurnResult) => void)[] } | null;
+  turn: { startedAt: number; mode: MessageMode; taskId: string | null; usage: Usage; cost: number; costKnown: boolean; calls: number; model: string | null; waiters: ((r: TurnResult) => void)[] } | null;
   /** Accepted by the runtime, but its turn has not begun yet. */
   next: { mode: MessageMode; taskId: string | null; waiters: ((r: TurnResult) => void)[] } | null;
   streaming: boolean;
@@ -627,7 +627,7 @@ export class SessionManager {
         return;
       case 'turn-start':
         if (rt.turn) return;
-        rt.turn = { startedAt: Date.now(), mode: rt.next?.mode ?? 'instruction', taskId: rt.next?.taskId ?? null, usage: noUsage(), cost: 0, costKnown: true, waiters: rt.next?.waiters ?? [] };
+        rt.turn = { startedAt: Date.now(), mode: rt.next?.mode ?? 'instruction', taskId: rt.next?.taskId ?? null, usage: noUsage(), cost: 0, costKnown: true, calls: 0, model: null, waiters: rt.next?.waiters ?? [] };
         rt.next = null;
         rt.detail = 'Thinking';
         void this.bus.record({ type: 'turn.started', mode: rt.turn.mode }, { ...ctx, taskId: rt.turn.taskId });
@@ -692,6 +692,8 @@ export class SessionManager {
         if (rt.turn) {
           rt.turn.usage = addUsage(rt.turn.usage, e.usage);
           rt.turn.cost += e.costUsd ?? 0;
+          rt.turn.calls += e.calls ?? 1;
+          rt.turn.model = e.model ?? rt.turn.model;
           if (e.costUsd === null) rt.turn.costKnown = false;
         }
         void this.addUsage(rt, e.usage, e.model, e.costUsd, ctx.taskId);
@@ -757,7 +759,7 @@ export class SessionManager {
     const s = rt.employee.stats;
     s.turns++;
     s.busyMs += durationMs;
-    void this.bus.record({ type: 'turn.ended', outcome: r.outcome, ...(r.error ? { error: r.error } : {}), usage: t.usage, costUsd: t.costKnown ? t.cost : null, durationMs }, this.ctxOf(rt.employee, rt.record, t.taskId));
+    void this.bus.record({ type: 'turn.ended', outcome: r.outcome, ...(r.error ? { error: r.error } : {}), usage: t.usage, costUsd: t.costKnown ? t.cost : null, durationMs, ...(t.calls ? { model: t.model, modelCalls: t.calls } : {}) }, this.ctxOf(rt.employee, rt.record, t.taskId));
     void this.store.sessions.update(rt.record.id, { lastActiveAt: new Date().toISOString() });
     const result: TurnResult = { ...r, usage: t.usage, costUsd: t.cost, durationMs };
     for (const w of t.waiters) w(result);

@@ -21,7 +21,8 @@ export type ProviderEvent =
   | { type: 'tool-end'; callId: string; ok: boolean; output: string; exitCode?: number | null }
   | { type: 'file'; path: string; op: 'create' | 'edit' | 'delete'; diff: string; added: number; removed: number }
   | { type: 'plan'; steps: PlanStep[] }
-  | { type: 'usage'; usage: Usage; model: string | null; costUsd: number | null }
+  /** `calls` says how many requests to the model this covers. One when it is left out. */
+  | { type: 'usage'; usage: Usage; model: string | null; costUsd: number | null; calls?: number }
   | { type: 'turn-end'; outcome: 'success' | 'interrupted' | 'error' | 'limit'; text: string; error?: string }
   | { type: 'pause-effective' }
   /** The runtime itself changed what the agent may do, e.g. after a plan was approved. */
