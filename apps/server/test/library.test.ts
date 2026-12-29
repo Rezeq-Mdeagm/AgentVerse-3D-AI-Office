@@ -291,6 +291,7 @@ describe('files and effort', () => {
     const txt = await o.attachments.save('notes.md', Buffer.from('# Notes'));
     expect(png).toMatchObject({ name: 'of_the_page.png', mime: 'image/png', size: 7 });
     await (await o.sessions.deliver(alex.id, { text: 'See this', mode: 'instruction', from: me, attachments: [png.id, txt.id] })).result;
+    await o.live.settled();
     const sent = o.of('message.sent', alex.id)[0]!;
     expect(sent).toMatchObject({ text: 'See this', attachments: [{ id: png.id }, { id: txt.id }] });
     const [, given] = await o.attachments.files([png.id, txt.id]);

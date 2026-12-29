@@ -43,18 +43,22 @@ interface Visit {
   stage: 'going' | 'asking' | 'waiting' | 'answering';
   until: number;
   born: number;
+  /** In real time, which goes faster than the game on a slow computer. */
+  since: number;
 }
+const PATIENCE_MS = 15_000;
 const visits: Visit[] = [];
 const secondsFor = (text: string): number => Math.min(7, 2.6 + text.length * 0.035);
 
 function visit(from: string, to: string, text: string, wantsAnswer: boolean): void {
   if (from === to || visits.filter((v) => v.from === from).length > 3) return;
-  visits.push({ from, to, walks: false, text, wantsAnswer, answer: null, stage: 'going', until: Infinity, born: -1 });
+  visits.push({ from, to, walks: false, text, wantsAnswer, answer: null, stage: 'going', until: Infinity, born: -1, since: 0 });
 }
 function begin(v: Visit, w: WorldPlan): boolean {
   const a = game.actors.get(v.from), b = game.actors.get(v.to);
   if (!a && !b) return false;
   v.born = game.time;
+  v.since = performance.now();
   const spot = a && b ? placeBeside(b, useOffice.getState().employees[v.to]?.role === 'lead', w) : null, path = spot && a ? w.nav.path(a.pos, spot) : null;
   v.walks = !!path && far(path, a!.pos) < 42;
   if (v.walks) a!.visiting = { id: v.to, at: spot! };
@@ -88,6 +92,7 @@ function moveVisits(w: WorldPlan): void {
       continue;
     }
     if (v.stage === 'going') {
+      if (v.walks && performance.now() - v.since > PATIENCE_MS) a!.settle();
       if (v.walks ? !a!.arrivedAt(v.to) && age < 30 : now < v.until) continue;
       v.stage = 'asking';
       v.until = now + secondsFor(v.text);
