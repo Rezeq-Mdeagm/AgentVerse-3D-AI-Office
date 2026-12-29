@@ -104,7 +104,8 @@ export async function createApp(office: Office): Promise<App> {
     void reply.status(status).send(body);
   });
   http.setNotFoundHandler((req, reply) => {
-    if (req.url.startsWith('/api/') || !config.webDir) return reply.status(404).send({ error: 'There is nothing at this address.' });
+    // Every address of the app is index.html. A missing script is not, and saying so makes the mistake visible.
+    if (/^\/(api|assets)\//.test(req.url) || !config.webDir) return reply.status(404).send({ error: 'There is nothing at this address.' });
     return reply.type('text/html').sendFile('index.html');
   });
 

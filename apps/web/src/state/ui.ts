@@ -55,6 +55,8 @@ interface UiState {
   windows: Win[];
   dialog: Dialog | null;
   toasts: Toast[];
+  /** Notes that had to make room. They are in the inbox. */
+  missed: number;
   menu: boolean;
   inbox: boolean;
   command: { open: boolean; text: string };
@@ -70,6 +72,7 @@ export const useUi = create<UiState>(() => ({
   windows: [],
   dialog: null,
   toasts: [],
+  missed: 0,
   menu: false,
   inbox: false,
   command: { open: false, text: '' },
@@ -129,10 +132,16 @@ export const openArtifact = (id: string): void => openWindow('artifact', id);
 let toastId = 1;
 export function toast(t: Omit<Toast, 'id'>, ms = 6000): void {
   const id = toastId++;
-  set((s) => ({ toasts: [...s.toasts.slice(-4), { ...t, id }] }));
+  set((s) => {
+    const gone = s.toasts.slice(0, Math.max(0, s.toasts.length - 2));
+    return { toasts: [...s.toasts.slice(-2), { ...t, id }], missed: s.missed + gone.filter((x) => x.noteId).length };
+  });
   if (ms) setTimeout(() => dismissToast(id), ms);
 }
-export const dismissToast = (id: number): void => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+export const dismissToast = (id: number): void => set((s) => {
+  const toasts = s.toasts.filter((t) => t.id !== id);
+  return { toasts, ...(toasts.length ? {} : { missed: 0 }) };
+});
 export const problem = (e: unknown): void => {
   const x = e as { message?: string; hint?: string };
   toast({ tone: 'trouble', title: x.message ?? 'That did not work.', ...(x.hint ? { body: x.hint } : {}) }, 9000);

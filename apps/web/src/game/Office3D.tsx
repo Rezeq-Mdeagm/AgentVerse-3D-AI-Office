@@ -27,6 +27,9 @@ import { planWorld } from './world/plan.ts';
 // Lets the browser console and the development screenshots move around.
 if (import.meta.env.DEV) Object.assign(window, { av: { game, useGame, useUi, useOffice, visit, visitRoom, lookAtScreens, setWalkCamera } });
 
+/** Counts pictures, not passes. */
+const drawn = { now: 0 };
+
 /** Signs and screens are painted on canvases, which need the fonts first. */
 function useFonts(): boolean {
   const [ready, set] = useState(false);
@@ -37,7 +40,22 @@ function useFonts(): boolean {
 }
 
 function Stage() {
-  const { gl, camera } = useThree();
+  const { gl, camera, scene } = useThree();
+  useEffect(() => {
+    // One frame draws the scene several times. The positions of thousands of bones are worked out only once.
+    let last = -1;
+    scene.matrixWorldAutoUpdate = false;
+    scene.onBeforeRender = () => {
+      if (drawn.now === last) return;
+      last = drawn.now;
+      scene.updateMatrixWorld();
+    };
+    return () => {
+      scene.matrixWorldAutoUpdate = true;
+      scene.onBeforeRender = () => undefined;
+    };
+  }, [gl, scene]);
+  useFrame(() => void drawn.now++, -3);
   if (import.meta.env.DEV) Object.assign(window, { avGl: gl });
   const roomKey = useOffice((s) => JSON.stringify(list(s.rooms).sort((a, b) => a.id.localeCompare(b.id))));
   const plan = useMemo(() => {

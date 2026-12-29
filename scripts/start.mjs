@@ -1,6 +1,7 @@
 // Starts AgentVerse. Builds it first when it was never built, or when the code is newer than the build.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -29,8 +30,10 @@ const built = [at('apps/web/dist/index.html'), at('apps/server/dist/index.js')];
 const code = Math.max(...['apps/web/src', 'apps/server/src', 'packages/shared/src'].map((d) => newest(at(d))));
 if (built.some((f) => !existsSync(f) || statSync(f).mtimeMs < code)) {
   console.log('Building AgentVerse. This takes a few seconds and only happens after changes.');
-  const r = spawnSync(process.execPath, [process.env.npm_execpath ?? '', 'run', 'build'].filter(Boolean), { cwd: root, stdio: process.env.VERBOSE ? 'inherit' : ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
-  if (r.status !== 0) {
+  const vite = path.join(path.dirname(createRequire(at('apps/web/package.json')).resolve('vite/package.json')), 'bin/vite.js');
+  for (const [folder, args] of [['apps/web', [vite, 'build']], ['apps/server', ['build.mjs']]]) {
+    const r = spawnSync(process.execPath, args, { cwd: at(folder), stdio: process.env.VERBOSE ? 'inherit' : ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
+    if (r.status === 0) continue;
     console.error(`The build failed.\n${r.stdout ?? ''}${r.stderr ?? ''}`);
     process.exit(1);
   }

@@ -109,9 +109,10 @@ export function useNews(): void {
 }
 
 export function Toasts() {
-  const all = useUi((s) => s.toasts), inbox = useUi((s) => s.inbox);
+  const all = useUi((s) => s.toasts), missed = useUi((s) => s.missed), inbox = useUi((s) => s.inbox);
   return (
     <div className={cx('pointer-events-none fixed bottom-4 right-4 z-50 grid w-[min(21rem,calc(100vw-2rem))] justify-items-end gap-2', inbox && 'sm:right-[26.5rem]')} role="status" aria-live="polite">
+      {missed > 0 && !inbox && <button type="button" className="pointer-events-auto rounded-md bg-sheet px-3 py-1.5 font-head text-[14.5px] font-medium shadow-win hover:bg-well" onClick={() => useUi.setState({ inbox: true, toasts: [], missed: 0 })}>{missed} more in the inbox</button>}
       {all.map((t) => <Sticky key={t.id} t={t} />)}
     </div>
   );

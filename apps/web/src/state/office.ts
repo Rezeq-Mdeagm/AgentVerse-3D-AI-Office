@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { DEFAULT_SETTINGS, type AgentEvent, type Approval, type CompanySettings, type EntityMap, type EntityName, type LiveDelta, type ServerMessage, type User } from '@agentverse/shared';
+import { DEFAULT_SETTINGS, type AgentEvent, type Approval, type CompanySettings, type EntityMap, type EntityName, type LiveDelta, type ServerMessage, type Snapshot, type User } from '@agentverse/shared';
 
 const ENTITIES = ['departments', 'rooms', 'projects', 'employees', 'sessions', 'tasks', 'approvals', 'artifacts', 'notifications', 'meetings', 'providers'] as const satisfies readonly EntityName[];
 const KEEP_EVENTS = 600;
@@ -44,45 +44,53 @@ export function onLiveEvents(fn: Listener): () => void {
   return () => listeners.delete(fn);
 }
 
+/* A busy office sends many small messages. They are collected and applied together, and never
+ * more often than this browser can draw them, so a hundred working agents do not freeze the page. */
+let waiting: ServerMessage[] = [];
+let timer = 0, pause = 0;
+const LONGEST_PAUSE = 700;
+
 export function receive(m: ServerMessage): void {
-  const set = useOffice.setState;
-  switch (m.t) {
-    case 'hello':
-      set({ user: m.user });
-      return;
-    case 'snapshot': {
-      const { snapshot: s } = m;
-      const next = Object.fromEntries(ENTITIES.map((e) => [e, byId(s[e] as { id: string }[])])) as unknown as Collections;
-      const events = [...s.events].sort((a, b) => a.seq - b.seq);
-      const eventsOf: Record<string, AgentEvent[]> = {};
-      for (const e of events) if (e.employeeId) (eventsOf[e.employeeId] ??= []).push(e);
-      set({ ...next, settings: s.settings, events, eventsOf, ready: true, link: 'open' });
-      useLive.setState({ streams: {} });
-      return;
-    }
-    case 'settings':
-      set({ settings: m.settings });
-      return;
-    case 'upsert':
-      set((s) => ({ [m.entity]: { ...s[m.entity], ...byId(m.items as { id: string }[]) } }) as Partial<OfficeState>);
-      return;
-    case 'remove':
-      set((s) => {
-        const c = { ...s[m.entity] } as Record<string, unknown>;
-        for (const id of m.ids) delete c[id];
-        return { [m.entity]: c } as Partial<OfficeState>;
-      });
-      return;
-    case 'events':
-      set((s) => addEvents(s, m.items));
-      for (const fn of listeners) fn(m.items);
-      return;
-    case 'delta':
-      takeDeltas(m.items);
-      return;
-    default:
-      return;
+  if (m.t === 'hello') return useOffice.setState({ user: m.user });
+  if (m.t === 'snapshot') return fill(m.snapshot);
+  if (m.t !== 'upsert' && m.t !== 'remove' && m.t !== 'events' && m.t !== 'delta' && m.t !== 'settings') return;
+  waiting.push(m);
+  timer ||= window.setTimeout(applyWaiting, pause);
+}
+function applyWaiting(): void {
+  timer = 0;
+  const batch = waiting, began = performance.now();
+  waiting = [];
+  apply(batch);
+  // React draws right after this. The longer that took, the longer the next batch waits.
+  setTimeout(() => (pause = Math.min(LONGEST_PAUSE, Math.max(0, (performance.now() - began) * 2 - 20))));
+}
+
+function fill(s: Snapshot): void {
+  // Whatever still waited is older than this picture of the office.
+  waiting = [];
+  const next = Object.fromEntries(ENTITIES.map((e) => [e, byId(s[e] as { id: string }[])])) as unknown as Collections;
+  const events = [...s.events].sort((a, b) => a.seq - b.seq);
+  const eventsOf: Record<string, AgentEvent[]> = {};
+  for (const e of events) if (e.employeeId) (eventsOf[e.employeeId] ??= []).push(e);
+  useOffice.setState({ ...next, settings: s.settings, events, eventsOf, ready: true, link: 'open' });
+  useLive.setState({ streams: {} });
+}
+
+function apply(batch: ServerMessage[]): void {
+  const next: Partial<OfficeState> = {}, events: AgentEvent[] = [], deltas: LiveDelta[] = [], now = useOffice.getState();
+  const changed = (k: EntityName): Record<string, unknown> => ((next as Record<string, unknown>)[k] ??= { ...now[k] }) as Record<string, unknown>;
+  for (const m of batch) {
+    if (m.t === 'settings') next.settings = m.settings;
+    else if (m.t === 'upsert') Object.assign(changed(m.entity), byId(m.items as { id: string }[]));
+    else if (m.t === 'remove') for (const id of m.ids) delete changed(m.entity)[id];
+    else if (m.t === 'events') events.push(...m.items);
+    else if (m.t === 'delta') deltas.push(...m.items);
   }
+  if (events.length) Object.assign(next, addEvents(now, events));
+  if (Object.keys(next).length) useOffice.setState(next);
+  if (deltas.length) takeDeltas(deltas);
+  if (events.length) for (const fn of listeners) fn(events);
 }
 
 /** Older events of one person, loaded on demand. */

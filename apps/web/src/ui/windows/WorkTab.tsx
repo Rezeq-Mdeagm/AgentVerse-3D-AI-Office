@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { formatDuration, formatTokens, formatUsd, type Employee, type Task } from '@agentverse/shared';
 import { list, useCanManage, useOffice } from '../../state/office.ts';
 import { useUi } from '../../state/ui.ts';
@@ -47,7 +47,7 @@ export function WorkTab({ e }: { e: Employee }) {
   );
 }
 
-export function TaskCard({ t, who }: { t: Task; who?: React.ReactNode }) {
+export const TaskCard = memo(function TaskCard({ t, who }: { t: Task; who?: React.ReactNode }) {
   const waits = useOffice((s) => t.dependsOn.map((d) => s.tasks[d]).filter((d): d is Task => !!d && d.status !== 'done').map((d) => d.title).join(', '));
   return (
     <article className="grid gap-2 rounded-md border border-rule p-3">
@@ -71,4 +71,4 @@ export function TaskCard({ t, who }: { t: Task; who?: React.ReactNode }) {
       <TaskActions t={t} />
     </article>
   );
-}
+});

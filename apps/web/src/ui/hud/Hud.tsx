@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
+import type { Employee } from '@agentverse/shared';
 import { setOpenMic, useVoice } from '../../audio/voice.ts';
 import { leaveScreens, lookAtScreens, toggleOverview } from '../../game/engine/interact.ts';
 import { visit } from '../../state/stage.ts';
@@ -53,7 +54,7 @@ function Board() {
         <>
           {n.total > 12 && <input type="search" aria-label="Find someone" placeholder="Find someone" className="field mx-2 mb-1 w-auto! py-1!" value={find} onChange={(e) => setFind(e.target.value)} />}
           <ul className="min-h-0 overflow-y-auto border-t border-rule px-1 py-1">
-            {people.slice(0, 60).map((e) => <li key={e.id}><PersonLine e={e} onClick={() => visit(e.id)} className={tone(e) === 'needs-you' ? 'bg-hilite-soft hover:bg-hilite/45!' : ''} /></li>)}
+            {people.slice(0, 60).map((e) => <Colleague key={e.id} e={e} />)}
             {people.length > 60 && <li className="px-2 py-1.5 text-[14px] text-ink2">and {people.length - 60} more. The dashboard lists everyone.</li>}
             {!people.length && n.total > 0 && <li className="px-2 py-1.5 text-ink2">Nobody with that name</li>}
           </ul>
@@ -63,6 +64,10 @@ function Board() {
     </section>
   );
 }
+
+const Colleague = memo(function Colleague({ e }: { e: Employee }) {
+  return <li><PersonLine e={e} onClick={() => visit(e.id)} className={tone(e) === 'needs-you' ? 'bg-hilite-soft hover:bg-hilite/45!' : ''} /></li>;
+});
 
 /* ---------- what you can do here ---------- */
 

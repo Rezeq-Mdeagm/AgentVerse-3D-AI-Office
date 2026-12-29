@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { EMPLOYEE_STATUSES, PRIORITY_LABEL, STATUS_LABEL, describeEvent, formatDuration, formatTokens, formatUsd, isStory, oneLine, type Employee, type EmployeeStatus, type FormerEmployee } from '@agentverse/shared';
 import { visit } from '../../state/stage.ts';
 import { api } from '../../net/api.ts';
@@ -119,7 +119,7 @@ function FilterRow({ f, set }: { f: Filters; set: (f: Filters) => void }) {
   );
 }
 
-function Row({ e }: { e: Employee }) {
+const Row = memo(function Row({ e }: { e: Employee }) {
   const t = useOffice((s) => (e.currentTaskId ? s.tasks[e.currentTaskId] : undefined)), project = useOffice((s) => (e.projectId ? s.projects[e.projectId] : undefined));
   const provider = useOffice((s) => s.providers[e.provider]);
   const open = t && !['done', 'cancelled'].includes(t.status) ? t : undefined;
@@ -144,7 +144,7 @@ function Row({ e }: { e: Employee }) {
       </div>
     </li>
   );
-}
+});
 
 /** People who left are not gone: their session, history and files are still here. */
 function Former() {

@@ -173,6 +173,13 @@
   .tag[data-near='yes'] .tag-name span {
     display: inline;
   }
+  /* Where labels would cover each other, only the sign of the status stays. */
+  .tag[data-small='yes'] .tag-name {
+    padding: 3px;
+  }
+  .tag[data-small='yes'] .tag-name :is(b, i, span) {
+    display: none;
+  }
   .tag-name i {
     padding: 0 6px;
     border-radius: 4px;

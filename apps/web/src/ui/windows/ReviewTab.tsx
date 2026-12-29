@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import type { Artifact, Employee } from '@agentverse/shared';
 import { list, useOffice } from '../../state/office.ts';
 import { openArtifact } from '../../state/ui.ts';
@@ -29,7 +29,7 @@ export function ReviewTab({ e }: { e: Employee }) {
   );
 }
 
-export function ArtifactLine({ a, who }: { a: Artifact; who?: boolean }) {
+export const ArtifactLine = memo(function ArtifactLine({ a, who }: { a: Artifact; who?: boolean }) {
   return (
     <div className="flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-well">
       <Icon name={KIND_ICON[a.kind]} className="shrink-0 text-ink2" />
@@ -44,4 +44,4 @@ export function ArtifactLine({ a, who }: { a: Artifact; who?: boolean }) {
       </span>
     </div>
   );
-}
+});

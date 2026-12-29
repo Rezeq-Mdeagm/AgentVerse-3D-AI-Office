@@ -9,6 +9,25 @@ import { StatusIcon } from '../../ui/kit.tsx';
 import { game, useGame } from '../engine/state.ts';
 
 const v = new THREE.Vector3();
+interface Seen {
+  el: HTMLElement;
+  x: number;
+  y: number;
+  k: number;
+  rank: number;
+}
+const RANK: Record<string, number> = { 'needs-you': 0, trouble: 1, busy: 2, done: 3, quiet: 3 };
+/** Where labels would cover each other, the less urgent ones shrink to their status sign. */
+function makeRoom(seen: Seen[]): void {
+  const taken: [number, number, number, number][] = [];
+  for (const s of seen.sort((a, b) => a.rank - b.rank)) {
+    const w = (Number(s.el.dataset.size) * 7.6 + (s.el.dataset.near === 'yes' ? 150 : 40)) * s.k * 0.5, h = 25 * s.k;
+    const free = !taken.some(([x, y, tw, th]) => Math.abs(x - s.x) < tw + w && Math.abs(y - s.y) < (th + h) / 2);
+    s.el.dataset.small = free ? 'no' : 'yes';
+    taken.push([s.x, s.y, free ? w : 11 * s.k, h]);
+  }
+}
+let nextTidy = 0;
 const quips = { now: new Map<string, string>(), tell: null as null | (() => void) };
 
 /** Moves the tags with the people. Runs right after them, so tags never lag behind. */
@@ -17,6 +36,8 @@ export function LabelMover() {
     const { mode, focus } = useGame.getState();
     camera.updateMatrixWorld();
     let changed = false;
+    const seen: Seen[] | null = game.time > nextTidy ? [] : null;
+    if (seen) nextTidy = game.time + 0.25;
     for (const [id, el] of game.labels) {
       const a = game.actors.get(id);
       if (!a) {
@@ -36,11 +57,16 @@ export function LabelMover() {
       el.style.visibility = show ? 'visible' : 'hidden';
       if (!show) continue;
       const k = mode === 'overview' ? 0.86 : Math.max(0.62, Math.min(1, 5.2 / d));
-      el.style.transform = `translate(${((v.x + 1) / 2) * size.width}px, ${((1 - v.y) / 2) * size.height}px) translate(-50%, -100%) scale(${k.toFixed(3)})`;
+      const x = ((v.x + 1) / 2) * size.width, y = ((1 - v.y) / 2) * size.height;
+      el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%) scale(${k.toFixed(3)})`;
+      // Whoever has a full label keeps it when two are equally urgent, so nothing flickers.
+      seen?.push({ el, x, y, k, rank: (d < 5.5 ? -5 : 0) + (RANK[el.dataset.tone ?? ''] ?? 3) + (el.dataset.small === 'yes' ? 0.5 : 0) + d * 0.001 });
       el.style.opacity = String(Math.min(1, Math.max(0, (far - d) / 3)));
-      el.style.zIndex = String(1000 - Math.round(d * 10));
+      // Small signs go under the names, so they never cover one.
+      el.style.zIndex = String(4000 - Math.round(d * 10) - (el.dataset.small === 'yes' ? 3000 : 0));
       el.dataset.near = d < 5.5 ? 'yes' : 'no';
     }
+    if (seen) makeRoom(seen);
     if (changed) quips.tell?.();
     // A positive number here would switch off the normal drawing of the scene.
   }, -1);
@@ -78,6 +104,7 @@ const Tag = memo(function Tag({ id, quip }: { id: string; quip: string }) {
     <div
       className="tag"
       data-tone={tone}
+      data-size={e.name.length + (e.provider === 'demo' ? 6 : 0)}
       ref={(el) => {
         if (el) game.labels.set(id, el);
         else game.labels.delete(id);
