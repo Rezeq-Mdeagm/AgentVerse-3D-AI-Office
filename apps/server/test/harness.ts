@@ -5,7 +5,7 @@ import path from 'node:path';
 import pg from 'pg';
 import type { AgentEvent, Employee, EmployeeCreate, EventType, ServerMessage } from '@agentverse/shared';
 import type { Config } from '../src/config.ts';
-import { openDb } from '../src/db/db.ts';
+import { openDb, type Db } from '../src/db/db.ts';
 import { createLog } from '../src/lib/log.ts';
 import { createOffice, type Office } from '../src/office.ts';
 
@@ -25,6 +25,13 @@ export interface TestOffice extends Office {
   now(id: string): Promise<Employee>;
   /** With `keep` the data stays, so another office can be opened on it: a restart. */
   close(o?: { keep?: boolean }): Promise<void>;
+}
+
+/** With TEST_SLOW_DB every query takes a random moment longer. That brings mistakes in the order of things to light. */
+function slow(db: Db): Db {
+  if (!process.env.TEST_SLOW_DB) return db;
+  const wait = () => new Promise((r) => setTimeout(r, Math.random() * Number(process.env.TEST_SLOW_DB)));
+  return { ...db, query: (q, p) => wait().then(() => db.query(q, p)) as never };
 }
 
 /** Set TEST_DATABASE_URL to run the tests on a real Postgres server. Every office gets a database of its own. */
@@ -49,7 +56,7 @@ export async function testOffice(opts: { env?: Record<string, string>; demoSpeed
   const databaseUrl = opts.config?.databaseUrl ?? opts.restartOf?.config.databaseUrl ?? (SERVER ? await newDatabase() : null);
   const config: Config = { host: '127.0.0.1', port: 0, dataDir: dir, databaseUrl, redisUrl: null, origins: [], secret: Buffer.alloc(48, 7), secureCookies: false, trustProxy: false, logLevel: 'silent', claudePath: null, webDir: null, demoSpeed: opts.demoSpeed ?? 40, env, shellEnv: env, ...opts.config, ...(databaseUrl ? { databaseUrl } : {}) };
   const log = createLog(process.env.TEST_LOG ?? 'silent');
-  const db = await openDb(config, log, { memory: !config.databaseUrl && !opts.onDisk && !opts.restartOf });
+  const db = slow(await openDb(config, log, { memory: !config.databaseUrl && !opts.onDisk && !opts.restartOf }));
   const office = await createOffice(config, db, log);
   const events: AgentEvent[] = [];
   const messages: ServerMessage[] = [];
@@ -61,7 +68,11 @@ export async function testOffice(opts: { env?: Record<string, string>; demoSpeed
     const end = Date.now() + ms;
     for (;;) {
       const v = await fn();
-      if (v) return v as NonNullable<typeof v>;
+      if (v) {
+        // Whatever happened before this moment can be read from now on.
+        await office.live.settled();
+        return v as NonNullable<typeof v>;
+      }
       if (Date.now() > end) throw new Error(`Timed out waiting for: ${what}\nLast events:\n${events.slice(-12).map((e) => JSON.stringify(e).slice(0, 300)).join('\n')}`);
       await new Promise((r) => setTimeout(r, 15));
     }

@@ -830,7 +830,7 @@ export class SessionManager {
     const statusSince = e.status === status ? e.statusSince : new Date().toISOString();
     const next: Employee = { ...e, status, statusDetail: detail, statusSince, currentTool: tool, currentTaskId: taskId };
     keep?.(next);
-    // Sent at once; the database follows. Order per employee is kept by the single writer.
+    // Sent at once, the database follows. The table keeps writes to one row in order.
     this.bus.upsert('employees', next);
     // A changed detail line alone is not worth a write. Snapshots read live employees from memory.
     if (keep && e.status === status && e.currentTaskId === taskId) return;

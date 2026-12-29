@@ -98,13 +98,14 @@ describe.each(KINDS)('$provider adapter over HTTP', ({ provider, make, env, mode
     await o!.until('failed', async () => (await o!.store.tasks.get(t.id))?.status === 'failed');
     expect((await o!.now(alex.id)).status).toBe('error');
     expect((await o!.store.tasks.get(t.id))!.error).toContain('fake failure');
-    expect(await o!.store.notifications.where(`WHERE kind = 'error'`)).toHaveLength(1);
+    await o!.until('the CEO is told', async () => (await o!.store.notifications.where(`WHERE kind = 'error'`)).length === 1);
   });
 
   it('refuses files outside the project folder', async () => {
     const alex = await open((_b, n) => (n === 0 ? { tools: [{ name: 'read_file', input: { path: '../../../../etc/hostname' } }, { name: 'write_file', input: { path: '../escape.txt', content: 'x' } }] } : { text: 'ok' }));
     const { result } = await o!.sessions.deliver(alex.id, { text: 'Look around', mode: 'instruction', from: { kind: 'ceo', name: 'Me' } });
     await result;
+    await o!.live.settled();
     const ends = o!.of('tool.ended');
     expect(ends.map((e) => e.type === 'tool.ended' && e.ok)).toEqual([false, false]);
     expect(ends[0]).toMatchObject({ output: expect.stringContaining('outside the project folder') });
@@ -140,6 +141,7 @@ describe('provider status', () => {
     o = await testOffice({ env: { OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: `${fake.url}/v1`, GITHUB_TOKEN: 'x', DATABASE_PASSWORD: 'x', AGENTVERSE_SECRET: 'x', HARMLESS: '1' } });
     const alex = await o.hire({ name: 'Alex', provider: 'openai' });
     await (await o.sessions.deliver(alex.id, { text: 'env', mode: 'instruction', from: { kind: 'ceo', name: 'Me' } })).result;
+    await o.live.settled();
     const out = o.of('tool.ended')[0]!;
     expect(out.type === 'tool.ended' && out.output).toContain('HARMLESS');
     expect(out.type === 'tool.ended' && out.output).not.toMatch(/API_KEY|TOKEN|PASSWORD|SECRET/);

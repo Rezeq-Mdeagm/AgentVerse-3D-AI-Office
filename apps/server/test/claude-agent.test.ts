@@ -31,7 +31,11 @@ async function open(script: (body: any, step: number) => Say, extra: Partial<Emp
   process.env.CLAUDE_CONFIG_DIR = o.config.env.CLAUDE_CONFIG_DIR;
   return o.hire({ name: 'Alex', provider: 'claude-agent', autonomy: 'full', ...extra });
 }
-const say = async (id: string, text: string) => (await o.sessions.deliver(id, { text, mode: 'instruction', from: me })).result;
+const say = async (id: string, text: string) => {
+  const r = await (await o.sessions.deliver(id, { text, mode: 'instruction', from: me })).result;
+  await o.live.settled();
+  return r;
+};
 const lastRequest = () => JSON.stringify(fake.calls.filter((c) => c.body?.tools?.length).at(-1)!.body);
 
 describe('Claude Code sessions', () => {
