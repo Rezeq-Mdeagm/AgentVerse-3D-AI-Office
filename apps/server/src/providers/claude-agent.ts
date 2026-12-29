@@ -604,7 +604,7 @@ class ObservedSession implements AgentSession {
 }
 
 function hintFor(text: string): string | undefined {
-  if (/not logged in|please run \/login|invalid api key|authentication|oauth|401/i.test(text)) return 'Sign in by running "claude" in a terminal, or add an API key in the settings, under Agents and keys.';
+  if (/not logged in|please run \/login|invalid api key|authentication|oauth|401/i.test(text)) return 'Sign in by running "npm run claude" in the AgentVerse folder, or add an API key in the settings, under Agents and keys.';
   if (/ENOENT|not found|native binary/i.test(text)) return 'Claude Code could not be started. Run "npm install" again, or set CLAUDE_CODE_PATH.';
   if (/no conversation found/i.test(text)) return 'The stored conversation is gone. Start a new session.';
   return undefined;
@@ -655,7 +655,7 @@ export class ClaudeAgentProvider implements AgentProvider {
       const viaCloud = account.apiProvider && account.apiProvider !== 'firstParty';
       const viaToken = account.tokenSource && account.tokenSource !== 'none';
       if (!viaKey && !viaCloud && !viaToken && !account.email) {
-        return { state: 'needs_setup', detail: 'Claude Code is installed, but nobody is signed in.', setup: ['Open a terminal and run: npx claude', 'Sign in there with /login, or paste an Anthropic API key here instead.', 'Come back and test the connection again.'] };
+        return { state: 'needs_setup', detail: 'Claude Code is installed, but nobody is signed in.', setup: ['Open a terminal in the AgentVerse folder and run: npm run claude', 'Sign in there with /login. That is meant for your own use. If other people use this office too, enter an Anthropic API key in the settings under Agents and keys instead.', 'Test the connection again.'] };
       }
       const who = viaKey ? 'with an API key' : viaCloud ? `through ${account.apiProvider}` : `as ${account.email ?? 'your Claude account'}${account.subscriptionType ? ` (${account.subscriptionType})` : ''}`;
       return { state: 'ready', detail: `Claude Code is ready, signed in ${who}.`, setup: [] };

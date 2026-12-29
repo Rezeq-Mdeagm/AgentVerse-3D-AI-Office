@@ -19,7 +19,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
-    "doctor": "npm run doctor -w @agentverse/server"
+    "doctor": "npm run doctor -w @agentverse/server",
+    "claude": "node scripts/claude.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

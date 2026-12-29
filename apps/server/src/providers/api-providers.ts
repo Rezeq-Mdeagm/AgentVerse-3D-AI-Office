@@ -49,7 +49,7 @@ export class AnthropicProvider implements AgentProvider {
       return {
         state: 'needs_setup',
         detail: 'No API key yet.',
-        setup: ['Create a key at https://platform.claude.com/settings/keys', 'Paste it here, or put ANTHROPIC_API_KEY in the .env file and restart.'],
+        setup: ['Create a key at https://platform.claude.com/settings/keys', 'Enter it in the settings under Agents and keys, or put ANTHROPIC_API_KEY in the .env file and restart.'],
       };
     }
     try {
@@ -118,7 +118,7 @@ export class OpenAiProvider implements AgentProvider {
       return {
         state: 'needs_setup',
         detail: 'No API key yet.',
-        setup: ['Create a key at https://platform.openai.com/api-keys', 'Paste it here, or put OPENAI_API_KEY in the .env file and restart.'],
+        setup: ['Create a key at https://platform.openai.com/api-keys', 'Enter it in the settings under Agents and keys, or put OPENAI_API_KEY in the .env file and restart.'],
       };
     }
     try {
