@@ -1,0 +1,39 @@
+# AgentVerse with a separate Postgres. Start it with:
+#   docker compose up --build
+# The first start prints a setup code in the log. You need it to create the owner account.
+
+services:
+  agentverse:
+    build: .
+    restart: unless-stopped
+    # Only this computer can open it. Put a reverse proxy with HTTPS in front before you change that.
+    ports: ['127.0.0.1:4300:4300']
+    environment:
+      DATABASE_URL: postgres://agentverse:${POSTGRES_PASSWORD:-agentverse}@postgres:5432/agentverse
+      ALLOWED_ORIGINS: http://localhost:4300
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    volumes:
+      - data:/data
+      # Agents only see folders that you mount. Projects then use the path on the right.
+      # - C:/code/my-app:/projects/my-app
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: agentverse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentverse}
+      POSTGRES_DB: agentverse
+    volumes: ['postgres:/var/lib/postgresql/data']
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U agentverse']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  data:
+  postgres:

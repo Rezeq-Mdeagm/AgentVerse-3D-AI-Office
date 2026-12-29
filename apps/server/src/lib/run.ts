@@ -44,10 +44,11 @@ const HEAD = 60_000, TAIL = 60_000;
 export function runCommand(command: string, opts: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs: number; signal?: AbortSignal; onOutput?: (text: string) => void }): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     if (opts.signal?.aborted) return reject(abortError());
-    const child = spawn(command, { cwd: opts.cwd, env: commandEnv(opts.env), shell: true, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    // Windows commands answer in an old character set unless they are told otherwise.
+    const line = process.platform === 'win32' ? `chcp 65001 >nul & ${command}` : command;
+    const child = spawn(line, { cwd: opts.cwd, env: commandEnv(opts.env), shell: true, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let head = '', tail = '', dropped = 0, timedOut = false, aborted = false;
-    const add = (d: Buffer) => {
-      const s = d.toString('utf8');
+    const add = (s: string) => {
       opts.onOutput?.(s);
       if (head.length < HEAD) head += s;
       else {
@@ -58,8 +59,9 @@ export function runCommand(command: string, opts: { cwd: string; env: NodeJS.Pro
         }
       }
     };
-    child.stdout.on('data', add);
-    child.stderr.on('data', add);
+    // As text, so a letter that is split over two pieces stays whole.
+    child.stdout.setEncoding('utf8').on('data', add);
+    child.stderr.setEncoding('utf8').on('data', add);
     const timer = setTimeout(() => {
       timedOut = true;
       if (child.pid) killTree(child.pid);
