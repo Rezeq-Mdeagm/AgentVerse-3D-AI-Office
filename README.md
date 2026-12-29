@@ -39,7 +39,7 @@ Open <http://localhost:4300>, create your account and walk in. If you have used 
 
 Nobody is made up. If there is nobody in a room, nothing has happened in that folder.
 
-![Somebody waits for permission, with subagents on the screens](docs/images/work.webp)
+![The ground floor from above, with a room for every folder](docs/images/above.webp)
 
 ## Connect your tools
 
@@ -75,9 +75,13 @@ Chats on claude.ai and chatgpt.com, and sessions that run in the cloud, are not 
 
 **Five screens per person.** Live activity, code and terminal, timeline, deliverables and progress. They show what the agent really reports: progress counts the steps of its own plan, never a made-up percentage. Thoughts are the summaries the provider shares, not hidden reasoning.
 
+![The five screens of somebody at work](docs/images/screens.webp)
+
 **Control.** Interrupt, pause, resume, redirect, reprioritise, cancel. Stopping a task and ending a session are two different things in two different places. A button only says it worked after the server confirmed it.
 
 **Permission.** For each person you choose what happens without asking: nothing, file changes, or everything. Requests show the exact command or change before you approve it.
+
+![Somebody waits for permission, with two subagents on the screens](docs/images/work.webp)
 
 **One sentence for many steps.** "Create a new project called E-commerce Website. Assign Alex to the backend, Sarah to the frontend, and Daniel to testing." You see the plan first and can change it. Nothing happens before you agree.
 
@@ -85,7 +89,7 @@ Chats on claude.ai and chatgpt.com, and sessions that run in the cloud, are not 
 
 **Nonsense.** Slap, high five, fist bump, handshake, a pat on the back, a spin on the chair, coffee, paper balls, dancing. You see your hand land, and they answer in their own way. All of it stays in the game. The agent never hears of it.
 
-![A high five](docs/images/high-five.webp)
+![A slap, then a high five](docs/images/gestures.webp)
 
 **No 3D needed.** The dashboard at `/desk` can do everything the office can, on a phone too.
 

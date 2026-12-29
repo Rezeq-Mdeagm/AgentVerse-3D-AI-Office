@@ -4,7 +4,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Employee, EmployeeCreate } from '@agentverse/shared';
 import { fakeAnthropic, type Fake, type Say } from './fakes.ts';
-import { restart, testOffice, type TestOffice } from './harness.ts';
+import { restart, sweep, testOffice, type TestOffice } from './harness.ts';
 
 /* These tests start the real Claude Code program that ships with the Agent SDK.
  * Only the model behind it is fake, on this computer, so no account is used. */
@@ -180,7 +180,7 @@ describe('Claude Code sessions', () => {
       expect(o.library.find('claude-agent', id).title).toBe('The maple session');
       expect((await o.now(mia.id)).title).toBe('The maple session');
     } finally {
-      rmSync(cwd, { recursive: true, force: true, maxRetries: 10 });
+      sweep(cwd);
     }
   });
 
@@ -259,8 +259,8 @@ describe('Claude Code sessions', () => {
     await say(alex.id, 'Check the project');
     await o.until('gone', () => Promise.resolve(seen().some((h) => h.length) && !seen().at(-1)!.length));
     const at = seen().filter((h) => h.length);
-    expect(at[0]).toEqual([{ id: expect.any(String), name: 'Find the tests', doing: '' }]);
-    expect(at.at(-1)).toEqual([{ id: at[0]![0]!.id, name: 'Find the tests', doing: 'Running echo looking' }]);
+    expect(at[0]).toEqual([{ id: expect.any(String), n: 0, name: 'Find the tests', doing: '' }]);
+    expect(at.at(-1)).toEqual([{ id: at[0]![0]!.id, n: 0, name: 'Find the tests', doing: 'Running echo looking' }]);
     expect(o.of('tool.started').find((e) => e.type === 'tool.started' && e.name === 'Bash')).toMatchObject({ subagent: 'Find the tests' });
   });
 

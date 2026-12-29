@@ -35,12 +35,14 @@ export interface Prefs {
   micMode: 'push' | 'open';
   language: string;
   me: Appearance;
-  introDone: boolean;
+  /** Which version of the tips somebody has read. They come back when there is something new to know. */
+  introSeen: number;
   /** System messages while the tab is in the background. */
   alerts: boolean;
 }
 
 const KEY = 'agentverse.prefs';
+export const INTRO = 2;
 const defaults: Prefs = {
   quality: 'high',
   adaptive: true,
@@ -61,7 +63,7 @@ const defaults: Prefs = {
   micMode: 'push',
   language: typeof navigator === 'undefined' ? 'en-US' : navigator.language,
   me: { ...DEFAULT_APPEARANCE, outfit: 'suit', outfitColor: '#24324d', accentColor: '#c94f4a', trousers: '#24324d', hair: 'side-part' },
-  introDone: false,
+  introSeen: 0,
   alerts: false,
 };
 

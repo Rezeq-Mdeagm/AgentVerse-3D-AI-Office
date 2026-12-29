@@ -118,7 +118,7 @@ export function toolCategory(name: string, input?: Record<string, unknown>): Too
   if (/^(glob|grep|search_files|toolsearch|lsp)$/.test(n)) return 'search';
   if (/^(websearch|webfetch|web_search|web_fetch)$/.test(n)) return 'web';
   if (/^(todowrite|taskcreate|taskupdate|tasklist|taskget|update_plan|enterplanmode|exitplanmode)$/.test(n)) return 'plan';
-  if (/^(task|agent|workflow)$/.test(n)) return 'agent';
+  if (/^(task|agent|workflow|subagent_\w+)$/.test(n)) return 'agent';
   if (/^(bash|powershell|run_command|shell|local_shell)$/.test(n)) {
     const cmd = String(input?.command ?? '');
     return isTestCommand(cmd) ? 'test' : 'command';

@@ -36,7 +36,7 @@ const leg = join([pipe([[0, 0, 0], [0, 0.003, 0.028], [0, -0.012, 0.041], [0, -0
 
 /** Along the edges of the screens, seen from the chair: x, height and distance from the middle of the desk. */
 const top = (x: number): Vec3 => [x, 1.643, 0.187 - (Math.abs(x) - 0.335) * 0.13];
-const DESK: Vec3[] = [...[-0.14, 0.14, -0.36, 0.36, -0.55, 0.55].map(top), [-0.72, 1.243, 0.09], [0.72, 1.243, 0.09]];
+const DESK: Vec3[] = [...[0.14, -0.14, 0.36, -0.36, 0.55, -0.55].map(top), [0.72, 1.243, 0.09], [-0.72, 1.243, 0.09]];
 /** On the front edge of a counter. */
 const COUNTER: Vec3[] = [-0.3, 0.3, -0.48, 0.42, -0.62, 0.72].map((x): Vec3 => [x, 1.065, 0.262]);
 const MOST = 48;
@@ -81,7 +81,7 @@ export function Helpers({ plan }: { plan: WorldPlan }) {
         const slot = slots.findIndex((_, i) => !taken.has(i));
         if (slot < 0) continue;
         const [x, y, z] = slots[slot]!, at = new THREE.Vector3(base.x + x * cos + z * sin, y, base.z - x * sin + z * cos);
-        notes.current.set(key, { owner: p.id, slot, at, yaw: base.yaw + (c ? 0 : Math.PI), color: new THREE.Color(NOTE_COLORS[slot % NOTE_COLORS.length]), born: fresh ? game.time - 5 : game.time, gone: null, phase: slot * 1.7 + (h.id.charCodeAt(h.id.length - 1) % 7), desk: `${p.roomId}:${p.desk}` });
+        notes.current.set(key, { owner: p.id, slot, at, yaw: base.yaw + (c ? 0 : Math.PI), color: new THREE.Color(NOTE_COLORS[h.n % NOTE_COLORS.length]), born: fresh ? game.time - 5 : game.time, gone: null, phase: slot * 1.7 + (h.id.charCodeAt(h.id.length - 1) % 7), desk: `${p.roomId}:${p.desk}` });
         if (!fresh) sound('pop', at, p.id);
       }
     }

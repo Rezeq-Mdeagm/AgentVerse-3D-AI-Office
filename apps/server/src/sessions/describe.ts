@@ -56,7 +56,19 @@ export function summarizeTool(name: string, input: Record<string, unknown>, cwd:
       return 'Asking you a question';
     case 'Agent':
     case 'Task':
-      return `Starting a helper: ${oneLine(str(input.description), 70)}`;
+      return `Starting a subagent: ${oneLine(str(input.description), 70)}`;
+    case 'subagent_wait':
+      return 'Waiting for the subagents';
+    case 'subagent_listAgents':
+      return 'Checking on the subagents';
+    case 'subagent_closeAgent':
+    case 'subagent_interruptAgent':
+      return 'Stopping a subagent';
+    case 'subagent_sendInput':
+    case 'subagent_sendMessage':
+    case 'subagent_followupTask':
+    case 'subagent_resumeAgent':
+      return 'Writing to a subagent';
     case 'Skill':
       return `Using the skill ${str(input.skill)}`;
     case 'ask_colleague':

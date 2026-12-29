@@ -64,8 +64,10 @@ interface Runtime {
   streaming: boolean;
   story: Story;
   writing: Map<string, { json: JsonFieldStream; path: string | null; shown: boolean }>;
-  approvals: Map<string, { kind: Approval['kind']; settle: (a: ApprovalAnswer) => void }>;
+  approvals: Map<string, { kind: Approval['kind']; title: string; settle: (a: ApprovalAnswer) => void }>;
   helpers: Map<string, Helper>;
+  /** How many subagents there were so far. */
+  called: number;
   paused: boolean;
   meetingId: string | null;
   blocked: string | null;
@@ -271,7 +273,7 @@ export class SessionManager {
       throw err;
     }
     const rt: Runtime = {
-      employee: e, provider, record, session, turn: null, next: null, streaming: false, story: new Story(record.cwd), writing: new Map(), approvals: new Map(), helpers: new Map(),
+      employee: e, provider, record, session, turn: null, next: null, streaming: false, story: new Story(record.cwd), writing: new Map(), approvals: new Map(), helpers: new Map(), called: 0,
       paused: false, meetingId: null, blocked: null, lastOutcome: null, lastTurnAt: null, detail: '', notes: this.pendingNotes.get(e.id) ?? [], closing: false, borrowedEffort: false,
     };
     this.pendingNotes.delete(e.id);
@@ -724,7 +726,7 @@ export class SessionManager {
         if (!rt.approvals.delete(a.id)) return;
         resolve(x);
       };
-      rt.approvals.set(a.id, { kind: req.kind, settle });
+      rt.approvals.set(a.id, { kind: req.kind, title: a.title, settle });
       signal?.addEventListener('abort', () => settle({ decision: 'expired' }), { once: true });
       this.bus.upsert('approvals', a);
       void this.bus.record({ type: 'approval.requested', approvalId: a.id, title: a.title }, this.ctxOf(rt.employee, rt.record, taskId));
@@ -833,8 +835,8 @@ export class SessionManager {
         break;
       }
       case 'helper':
-        if (e.running) rt.helpers.set(e.id, { id: e.id, name: e.name, doing: '' });
-        else if (!rt.helpers.delete(e.id)) return;
+        if (e.running ? rt.helpers.has(e.id) : !rt.helpers.delete(e.id)) return;
+        if (e.running) rt.helpers.set(e.id, { id: e.id, n: rt.called++, name: e.name, doing: '' });
         this.showHelpers(rt);
         return;
       case 'tool-output-delta':
@@ -844,7 +846,7 @@ export class SessionManager {
         const t = rt.story.open.get(e.callId);
         this.bus.delta({ kind: 'end', employeeId: id, id: e.callId });
         record(rt.story.tell(e));
-        if (!e.ok && t) rt.detail = `${t.name.replace(/^mcp__office__/, '')} did not succeed`;
+        if (!e.ok && t && !t.subagent) rt.detail = `${t.name.replace(/^mcp__office__/, '')} did not succeed`;
         break;
       }
       case 'file':
@@ -1001,7 +1003,9 @@ export class SessionManager {
       sinceLastTurn: rt.lastTurnAt === null ? null : Date.now() - rt.lastTurnAt,
     });
     const tool = [...rt.story.open.values()].at(-1)?.name.replace(/^mcp__office__/, '') ?? null;
-    const detail = clip(status === 'blocked' ? (rt.blocked ?? '') : rt.detail, 400);
+    // While something waits for you, that is what counts, whatever subagents do in the meantime.
+    const asks = status === 'waiting_approval' || status === 'waiting_input' ? [...rt.approvals.values()][0]?.title : undefined;
+    const detail = clip(status === 'blocked' ? (rt.blocked ?? '') : (asks ?? rt.detail), 400);
     const state: SessionRecord['state'] = rt.paused ? 'paused' : rt.turn ? 'running' : 'ready';
     if (rt.record.state !== state) {
       rt.record = { ...rt.record, state };

@@ -22,6 +22,12 @@ export function changeToDiff(c: { kind: { type: string }; diff: string }): { op:
   return { op: 'edit', diff: lines.join('\n'), added: lines.filter((l) => l.startsWith('+')).length, removed: lines.filter((l) => l.startsWith('-')).length };
 }
 
+/** Codex names its helpers like files, for example /root/find_tests. */
+export function helperName(i: Params): string {
+  const last = str(i.agentPath).split('/').filter(Boolean).at(-1)?.replace(/_+/g, ' ').trim();
+  return last ? oneLine(last.charAt(0).toUpperCase() + last.slice(1), 60) : 'Helper';
+}
+
 function toolOf(i: Params): { name: string; input: Record<string, unknown> } | null {
   switch (i.type) {
     case 'commandExecution':
@@ -34,8 +40,10 @@ function toolOf(i: Params): { name: string; input: Record<string, unknown> } | n
       return { name: str(i.tool), input: object(i.arguments) };
     case 'webSearch':
       return { name: 'web_search', input: { query: str(i.query) || str(i.action?.query) || str(i.action?.url) } };
+    case 'subAgentActivity':
+      return i.kind === 'started' ? { name: 'Agent', input: { description: helperName(i) } } : null;
     case 'collabAgentToolCall':
-      return { name: 'Agent', input: { description: oneLine(str(i.prompt) || str(i.tool), 80) } };
+      return i.tool === 'spawnAgent' ? { name: 'Agent', input: { description: oneLine(str(i.prompt), 80) } } : { name: `subagent_${str(i.tool)}`, input: {} };
     case 'imageView':
       return { name: 'view_image', input: { path: str(i.path) } };
     case 'imageGeneration':

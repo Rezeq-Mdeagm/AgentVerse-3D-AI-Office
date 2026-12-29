@@ -4,7 +4,7 @@ import { summarizeTool, trimInput, trimOutput } from './describe.ts';
 
 /** What is written to the activity log, made from what an adapter reports. Live and stored sessions share it. */
 export class Story {
-  readonly open = new Map<string, { name: string; category: ToolCategory; startedAt: number }>();
+  readonly open = new Map<string, { name: string; category: ToolCategory; startedAt: number; subagent: boolean }>();
   private readonly cwd: string;
   /** Longest tool output and diff that is kept. */
   private readonly max: number;
@@ -23,7 +23,7 @@ export class Story {
         return { type: 'reasoning.summary', text: trimOutput(e.text, 12_000) };
       case 'tool-start': {
         const category = toolCategory(e.name, e.input);
-        this.open.set(e.callId, { name: e.name, category, startedAt: now });
+        this.open.set(e.callId, { name: e.name, category, startedAt: now, subagent: !!e.subagent });
         return { type: 'tool.started', callId: e.callId, name: e.name, category, summary: summarizeTool(e.name, e.input, this.cwd), input: trimInput(e.input), ...(e.subagent ? { subagent: e.subagent } : {}) };
       }
       case 'tool-end': {

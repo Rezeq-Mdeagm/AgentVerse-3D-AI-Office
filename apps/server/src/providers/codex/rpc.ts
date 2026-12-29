@@ -93,9 +93,9 @@ export class CodexServer {
   }
 
   private told(method: string, params: Params): void {
-    // A helper that Codex starts has a thread of its own. It belongs to whoever started it.
-    const parent = method === 'thread/started' ? (params.thread?.parentThreadId as string | null) : null;
-    if (parent && this.threads.has(parent)) this.threads.set(params.thread.id, this.threads.get(parent)!);
+    // A helper that Codex starts has a thread of its own. It belongs to whoever started it, with all its messages and questions.
+    const [parent, child] = method === 'thread/started' ? [params.thread?.parentThreadId, params.thread?.id] : params.item?.type === 'subAgentActivity' ? [params.threadId, params.item.agentThreadId] : [];
+    const owner = parent ? this.threads.get(parent as string) : undefined, fresh = !!owner && !this.threads.has(child as string);
     const thread = (params.threadId ?? params.thread?.id) as string | undefined;
     if (thread) {
       const h = this.threads.get(thread);
@@ -105,6 +105,7 @@ export class CodexServer {
         if (this.early.length > 300) this.early.shift();
       }
     }
+    if (fresh) this.attach(child as string, owner!);
     for (const l of this.listeners) l(method, params);
   }
 

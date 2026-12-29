@@ -6,7 +6,7 @@ import { migrate, openDb } from '../src/db/db.ts';
 import { createLog } from '../src/lib/log.ts';
 import { folderOf } from '../src/orchestration/library.ts';
 import type { StoredSession } from '../src/providers/types.ts';
-import { testOffice, type TestOffice } from './harness.ts';
+import { sweep, testOffice, type TestOffice } from './harness.ts';
 
 const me = { kind: 'ceo' as const, name: 'Me' };
 const DAY = 86_400_000;
@@ -20,7 +20,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await o.close();
-  rmSync(root, { recursive: true, force: true });
+  sweep(root);
 });
 
 /** Puts a stored session into a folder. `age` is in days. */

@@ -1,13 +1,13 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { EmployeeCreate } from '@agentverse/shared';
+import type { Employee, EmployeeCreate } from '@agentverse/shared';
 import { changeToDiff, plainCommand } from '../src/providers/codex/translate.ts';
 import { fakeOpenAi, type Fake, type Say } from './fakes.ts';
-import { restart, testOffice, type TestOffice } from './harness.ts';
+import { restart, sweep, testOffice, type TestOffice } from './harness.ts';
 
 /* These tests start the real Codex program. It is not part of this project, so CODEX_PATH has to say where it is.
  * Only the model behind it is fake, on this computer, so no account is used. */
@@ -34,7 +34,7 @@ describe.skipIf(!CODEX)('Codex sessions', () => {
   afterEach(async () => {
     await o?.close();
     await fake?.close();
-    rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    sweep(home);
   });
 
   /** Codex runs what the model wants through small programs. */
@@ -129,6 +129,27 @@ describe.skipIf(!CODEX)('Codex sessions', () => {
     expect((await turn).text).toBe('Good.');
     expect(lastRequest()).toContain('The CEO answers: Tea');
     expect(o.of('tool.started', alex.id).map((e) => e.type === 'tool.started' && [e.name, e.category])).toEqual([['list_colleagues', 'team'], ['ask_ceo', 'team']]);
+  });
+
+  it('shows the helpers that Codex calls, and brings their questions to you', async () => {
+    const alex = await open((b): Say => {
+      const calls = b.input.filter((i: any) => /_call$/.test(i.type)).length, team = (name: string, input: Record<string, unknown>) => ({ name, input, namespace: 'collaboration' });
+      if (JSON.stringify(b.client_metadata).includes('/root/find_tests')) return calls ? { text: 'There are none.', holdMs: 300 } : { tools: [run('echo looking')] };
+      return [{ tools: [team('spawn_agent', { task_name: 'find_tests', message: 'Look at every test', fork_turns: 'none' })] }, { tools: [team('wait_agent', { timeout_ms: 20_000 })] }][calls] ?? { text: 'That is all.' };
+    }, { autonomy: 'ask' });
+    const seen = () => o.messages.flatMap((m) => (m.t === 'upsert' && m.entity === 'employees' ? (m.items as Employee[]) : [])).filter((e) => e.id === alex.id).map((e) => e.helpers ?? []);
+    const turn = say(alex.id, 'Check the project');
+    const a = await pending();
+    expect(a.title).toBe('Run echo looking');
+    await o.sessions.decide(a.id, { decision: 'approve' });
+    expect((await turn).text).toBe('That is all.');
+    await o.until('gone', () => Promise.resolve(!seen().at(-1)!.length));
+    const at = seen().filter((h) => h.length);
+    expect(at[0]).toEqual([{ id: expect.any(String), n: 0, name: 'Find tests', doing: '' }]);
+    expect(at.at(-1)).toEqual([{ id: at[0]![0]!.id, n: 0, name: 'Find tests', doing: 'Running echo looking' }]);
+    const did = o.of('tool.started').map((e) => e.type === 'tool.started' && [e.summary, e.subagent]);
+    expect(did).toHaveLength(3);
+    expect(did).toEqual(expect.arrayContaining([['Starting a subagent: Find tests', undefined], ['Waiting for the subagents', undefined], ['Running echo looking', 'Find tests']]));
   });
 
   it('interrupts a running command and stays usable', async () => {

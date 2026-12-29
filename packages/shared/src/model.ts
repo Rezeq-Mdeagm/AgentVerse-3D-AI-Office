@@ -104,6 +104,8 @@ export type EmployeeRole = 'staff' | 'session' | 'lead';
 /** A subagent at work. It comes with a job and leaves when the job is done. */
 export interface Helper {
   id: string;
+  /** Counts up within a session, so each of them keeps its colour. */
+  n: number;
   name: string;
   /** What it does right now, once that is known. */
   doing: string;

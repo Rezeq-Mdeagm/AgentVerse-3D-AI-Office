@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,7 +8,7 @@ import { openDb } from '../src/db/db.ts';
 import { createLog } from '../src/lib/log.ts';
 import { claimDatabase, claimFolder, portFree, type Claim } from '../src/lib/claim.ts';
 import { fakeAnthropic, type Fake } from './fakes.ts';
-import { restart, testOffice, type TestOffice } from './harness.ts';
+import { restart, sweep, testOffice, type TestOffice } from './harness.ts';
 
 let o: TestOffice | null = null;
 let fake: Fake | null = null;
@@ -94,7 +94,7 @@ describe('two servers for one office', () => {
     const again = await claimFolder(dir, 'me');
     expect(again).toHaveProperty('release');
     await (again as Claim).release();
-    rmSync(dir, { recursive: true, force: true });
+    sweep(dir);
   });
 
   it('share a database only one after the other', async () => {

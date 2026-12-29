@@ -22,7 +22,7 @@ function listen(p: Page): void {
 async function calm(c: BrowserContext): Promise<void> {
   await c.addInitScript(() => {
     // Pages made by agents run without storage. Only the app itself has settings.
-    if (window.top === window && !localStorage.getItem('agentverse.prefs')) localStorage.setItem('agentverse.prefs', JSON.stringify({ quality: 'low', adaptive: false, introDone: true, speak: false }));
+    if (window.top === window && !localStorage.getItem('agentverse.prefs')) localStorage.setItem('agentverse.prefs', JSON.stringify({ quality: 'low', adaptive: false, introSeen: 99, speak: false }));
   });
 }
 const lit = (p: Page) => p.waitForFunction(() => document.documentElement.dataset.scene === 'ready', null, { timeout: 90_000 });

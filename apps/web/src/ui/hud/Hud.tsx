@@ -7,7 +7,7 @@ import { floorIdOf, floorsOf, roomOf } from '../../state/where.ts';
 import { input } from '../../game/engine/input.ts';
 import { game, useGame } from '../../game/engine/state.ts';
 import { list, useCanManage, useOffice } from '../../state/office.ts';
-import { keyName, setPref, usePrefs } from '../../state/prefs.ts';
+import { INTRO, keyName, setPref, usePrefs } from '../../state/prefs.ts';
 import { useUi } from '../../state/ui.ts';
 import { FoundList, openSessions, useFinder } from '../finder.tsx';
 import { Icon } from '../icons.tsx';
@@ -220,13 +220,14 @@ function Ears() {
 /* ---------- the first minute ---------- */
 
 function Intro() {
-  const done = usePrefs((s) => s.introDone), keys = usePrefs((s) => s.keys), menu = useUi((s) => s.menu);
+  const done = usePrefs((s) => s.introSeen >= INTRO), keys = usePrefs((s) => s.keys), menu = useUi((s) => s.menu);
   const coarse = matchMedia('(pointer: coarse)').matches;
   if (done || menu) return null;
   const k = (c: string) => <Key>{keyName(c)}</Key>;
   return (
     <section aria-label="How to move" className="pointer-events-auto absolute bottom-24 left-1/2 grid w-[min(30rem,calc(100vw-1.5rem))] -translate-x-1/2 gap-3 rounded-lg bg-sheet p-4 shadow-win">
       <h2 className="text-[20px]">Welcome to your office</h2>
+      <p>Every folder you worked in is a room, and everybody in it is one of your sessions. The people at the front desk stand for your tools. Ask them anything.</p>
       {coarse ? <p>Walk with the stick on the left and drag anywhere else to look around. Tap a person to talk, or a name in the list to go there.</p> : (
         <ul className="grid gap-1.5 leading-7">
           <li>{k(keys.forward)} {k(keys.left)} {k(keys.back)} {k(keys.right)} walk, {k(keys.run)} runs, {k(keys.jump)} jumps</li>
@@ -237,7 +238,7 @@ function Intro() {
         </ul>
       )}
       <Button look="primary" className="justify-self-start" onClick={() => {
-        setPref('introDone', true);
+        setPref('introSeen', INTRO);
         if (game.player) input.capture();
       }}>Look around</Button>
     </section>

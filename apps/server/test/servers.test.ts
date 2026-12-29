@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import net, { type AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import type { Artifact, Employee, ServerMessage, Snapshot, Task } from '@agentverse/shared';
 import { fakeOpenAi } from './fakes.ts';
-import { cleanEnv, dropDatabase, newDatabase } from './harness.ts';
+import { cleanEnv, dropDatabase, newDatabase, sweep } from './harness.ts';
 
 /* Real processes, like in production. */
 
@@ -57,7 +57,7 @@ afterEach(async () => {
     s.child.kill('SIGKILL');
     await s.gone;
   }
-  for (const d of folders.splice(0)) rmSync(d, { recursive: true, force: true, maxRetries: 5 });
+  for (const d of folders.splice(0)) sweep(d);
 });
 
 describe('starting a second server by accident', () => {

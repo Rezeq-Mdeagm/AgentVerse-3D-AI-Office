@@ -16,6 +16,15 @@ export function cleanEnv(home: string, extra: Record<string, string> = {}): Node
   return { ...Object.fromEntries(keep.flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : []))), HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), ...extra };
 }
 
+/** Takes a folder of a test away. Agent programs may still write their last file while they end, and Windows keeps folders busy for a while. */
+export function sweep(dir: string): void {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  } catch {
+    /* It lies in a temporary place anyway. */
+  }
+}
+
 export interface TestOffice extends Office {
   dir: string;
   script: ScriptedProvider;
@@ -90,12 +99,7 @@ export async function testOffice(opts: { env?: Record<string, string>; speed?: n
       await office.stop();
       if (c.keep) return;
       if (databaseUrl && SERVER) await dropDatabase(databaseUrl);
-      try {
-        // Agent programs may still write their last file while they end.
-        rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-      } catch {
-        /* it is only a temporary folder */
-      }
+      sweep(dir);
     },
   });
 }

@@ -5,7 +5,7 @@ import { jsonSchema } from '../loop/tools.ts';
 import { noUsage } from '../loop/session.ts';
 import { isPicture } from '../pictures.ts';
 import type { AgentInput, AgentSession, ApprovalAnswer, ApprovalRequest, AsideResult, SessionContext } from '../types.ts';
-import { CodexTranslator, changeToDiff, planOf, plainCommand } from './translate.ts';
+import { CodexTranslator, changeToDiff, helperName, planOf, plainCommand } from './translate.ts';
 import type { CodexServer, Params, ThreadHandler } from './rpc.ts';
 
 /**
@@ -44,6 +44,14 @@ export function explainCodex(e: { message?: string; codexErrorInfo?: unknown } |
 }
 const LIMITS = new Set(['usageLimitExceeded', 'rateLimitExceeded', 'sessionBudgetExceeded', 'apiKeySpendLimitExceeded', 'projectSpendLimitExceeded', 'organizationSpendLimitExceeded', 'gatewaySpendLimitExceeded']);
 
+/** Somebody whom Codex called for a part of the work. */
+interface Helping {
+  name: string;
+  totals: Params | null;
+  /** What they work on right now. */
+  turnId: string | null;
+}
+
 /** One Codex thread that runs under AgentVerse. */
 export class CodexSession implements AgentSession, ThreadHandler {
   private readonly server: CodexServer;
@@ -62,7 +70,7 @@ export class CodexSession implements AgentSession, ThreadHandler {
   private changed = { policy: false, model: false, effort: false };
   private totals: Params | null = null;
   /** Helpers that Codex started, by thread, with the name they are shown under. */
-  private readonly helpers = new Map<string, { name: string; totals: Params | null }>();
+  private readonly helpers = new Map<string, Helping>();
   /** Files that a waiting question is about. */
   private readonly changes = new Map<string, { path: string; kind: { type: string }; diff: string }[]>();
   private readonly asking = new Set<AbortController>();
@@ -103,14 +111,19 @@ export class CodexSession implements AgentSession, ThreadHandler {
     const helper = this.helperOf(p);
     switch (method) {
       case 'thread/started':
-        if (p.thread.id !== this.threadId) this.helpers.set(p.thread.id, { name: p.thread.agentNickname || oneLine(p.thread.preview || 'Helper', 60), totals: null });
+        if (p.thread.id !== this.threadId) this.meet(p.thread.id, p.thread.agentNickname || oneLine(p.thread.preview || 'Helper', 60));
         return;
       case 'turn/started':
-        if (helper) return this.ctx.emit({ type: 'helper', id: p.threadId, name: helper.name, running: true });
+        if (helper) {
+          helper.turnId = p.turn.id;
+          this.ctx.emit({ type: 'helper', id: p.threadId, name: helper.name, running: true });
+          return;
+        }
         this.turnId = p.turn.id;
         this.begin();
         return;
       case 'item/started':
+        if (p.item.type === 'subAgentActivity') this.meet(p.item.agentThreadId, helperName(p.item));
         if (p.item.type === 'fileChange') this.changes.set(p.item.id, p.item.changes);
         if (p.item.type !== 'userMessage') this.t.started(p.item, helper?.name);
         return;
@@ -140,20 +153,28 @@ export class CodexSession implements AgentSession, ThreadHandler {
         if (p.willRetry) this.ctx.emit({ type: 'notice', level: 'warning', text: `The model did not answer: ${p.error?.message ?? 'unknown error'}. Codex tries again.` });
         return;
       case 'turn/completed':
-        if (helper) this.ctx.emit({ type: 'helper', id: p.threadId, name: helper.name, running: false });
-        else this.finish(p.turn);
+        if (helper) {
+          helper.turnId = null;
+          this.ctx.emit({ type: 'helper', id: p.threadId, name: helper.name, running: false });
+        } else this.finish(p.turn);
         return;
     }
   }
 
-  private helperOf(p: Params): { name: string; totals: Params | null } | undefined {
+  /** Somebody new works for this session. Their own thread tells when they begin and when they are done. */
+  private meet(id: string, name: string): void {
+    const known = this.helpers.get(id);
+    if (known) known.name = name;
+    else this.helpers.set(id, { name, totals: null, turnId: null });
+  }
+  private helperOf(p: Params): Helping | undefined {
     const id = p.threadId as string | undefined;
     if (!id || id === this.threadId) return undefined;
-    if (!this.helpers.has(id)) this.helpers.set(id, { name: 'Helper', totals: null });
+    if (!this.helpers.has(id)) this.meet(id, 'Helper');
     return this.helpers.get(id);
   }
 
-  private count(p: Params, helper: { totals: Params | null } | undefined): void {
+  private count(p: Params, helper: Helping | undefined): void {
     const { total, last, modelContextWindow } = p.tokenUsage as Params;
     // Opening a stored thread reports what it used before. That is not new use.
     if (this.active) {
@@ -320,6 +341,8 @@ export class CodexSession implements AgentSession, ThreadHandler {
     if (!this.active || !this.turnId) return;
     const ended = new Promise<'ended'>((r) => this.settle.push(() => r('ended')));
     await this.server.call('turn/interrupt', { threadId: this.threadId, turnId: this.turnId });
+    // Whoever was called for this work stops as well.
+    for (const [threadId, { turnId }] of this.helpers) if (turnId) void this.server.call('turn/interrupt', { threadId, turnId }).catch(() => undefined);
     const late = new Promise<'late'>((r) => setTimeout(() => r('late'), 15_000).unref());
     if ((await Promise.race([ended, late])) === 'late') throw new AppError(504, 'Codex did not confirm the interruption within 15 seconds.', { hint: 'Try again, or close the session.' });
   }

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { describeEvent, isBusy, isQuestion, oneLine, type AgentEvent, type Employee, type EventOf, type MessageMode } from '@agentverse/shared';
 import { browserCanListen, hush, say, startListening, stopListening, tell, useVoice } from '../../audio/voice.ts';
 import { ApiFailure, api } from '../../net/api.ts';
@@ -92,6 +93,7 @@ export function Talk({ e }: { e: Employee }) {
   const { more, end, loading } = useHistory(e.id), reading = usePast(e), files = useAttachments();
   const box = useRef<HTMLDivElement>(null), stuck = useRef(true), height = useRef(0);
   const typing = useLive((s) => s.streams[e.id]?.text?.text);
+  const asks = useOffice(useShallow((s) => list(s.approvals).filter((a) => a.employeeId === e.id && a.status === 'pending').map((a) => a.id)));
   // Files that were dropped on this person in the office.
   const handed = useUi((s) => (s.handed?.id === e.id ? s.handed.files : null));
   useEffect(() => {
@@ -123,7 +125,9 @@ export function Talk({ e }: { e: Employee }) {
       }} className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto px-4 py-4" role="log" aria-label={`Conversation with ${e.name}`}>
         {!end && items.length > 20 && <Button small look="quiet" className="justify-self-center" disabled={loading} onClick={more}>{loading ? 'Loading…' : 'Show earlier messages'}</Button>}
         {!items.length && (loading || reading ? <p className="py-8 text-center text-ink2" role="status">Reading the conversation…</p> : <Beginning e={e} />)}
-        {items.map((i) => <Row key={i.key} i={i} e={e} />)}
+        {items.map((i) => (i.kind === 'request' && asks.includes(i.id) ? null : <Row key={i.key} i={i} e={e} />))}
+        {/* What waits for you stays at the end, whatever subagents do in the meantime. */}
+        {asks.map((id) => <Request key={id} id={id} />)}
         <Now e={e} />
       </div>
       <Composer e={e} files={files} />
@@ -136,8 +140,8 @@ function Subagents({ e }: { e: Employee }) {
   if (!e.helpers?.length) return null;
   return (
     <ul aria-label="Subagents at work" className="flex shrink-0 gap-2 overflow-x-auto border-b border-rule bg-well px-3 py-2">
-      {e.helpers.map((h, i) => (
-        <li key={h.id} title={h.doing ? `${h.name}: ${h.doing}` : h.name} className="w-48 shrink-0 rounded-xs px-2.5 py-1.5 text-[#1d2740] shadow-[0_1px_3px_rgb(29_39_64/0.25)]" style={{ background: NOTE_COLORS[i % NOTE_COLORS.length] }}>
+      {e.helpers.map((h) => (
+        <li key={h.id} title={h.doing ? `${h.name}: ${h.doing}` : h.name} className="w-48 shrink-0 rounded-xs px-2.5 py-1.5 text-[#1d2740] shadow-[0_1px_3px_rgb(29_39_64/0.25)]" style={{ background: NOTE_COLORS[h.n % NOTE_COLORS.length] }}>
           <b className="block truncate font-head text-[14.5px] font-medium leading-5">{h.name}</b>
           <span className="block truncate text-[13px] leading-4.5">{h.doing || 'Getting started'}</span>
         </li>
