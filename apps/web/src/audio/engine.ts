@@ -115,7 +115,10 @@ class Sound {
     f.frequency.setValueAtTime(o.freq, t);
     if (o.to) f.frequency.exponentialRampToValueAtTime(o.to, t + (o.attack ?? 0.002) + o.decay);
     f.Q.value = o.q ?? 0.8;
-    this.env(g.gain, t, o.peak, o.attack ?? 0.002, o.decay);
+    // A narrow filter lets little noise through. Made up for here, so `peak` means the same everywhere.
+    const band = o.type === 'highpass' ? c.sampleRate / 2 : o.type === 'lowpass' ? o.freq : o.freq / f.Q.value;
+    const lift = Math.min(6, Math.max(1, Math.sqrt(c.sampleRate / 2 / band) * 0.75));
+    this.env(g.gain, t, o.peak * lift, o.attack ?? 0.002, o.decay);
     s.connect(f).connect(g).connect(out);
     s.start(t, Math.random() * 1.5);
     s.stop(t + (o.attack ?? 0.002) + o.decay + 0.05);
@@ -146,12 +149,12 @@ class Sound {
       case 'step': {
         const room = game.world?.rooms.find((r) => pos.x > r.x && pos.x < r.x + r.w && pos.z > r.z && pos.z < r.z + r.d);
         const soft = room?.floor === 'carpet', out = this.at(pos, who ? 'ambient' : 'effects', 1.2), k = (who ? 0.32 : 0.5) * (soft ? 0.55 : 1);
-        this.noise(out, { peak: 0.5 * k, decay: 0.07, type: 'lowpass', freq: soft ? 260 : rnd(420, 560) });
+        this.noise(out, { peak: 0.62 * k, decay: 0.07, type: 'lowpass', freq: soft ? 260 : rnd(420, 560) });
         if (!soft) this.noise(out, { t: t + 0.008, peak: 0.12 * k, decay: 0.025, freq: rnd(1700, 2300) });
         return;
       }
       case 'jump':
-        this.noise(this.at(pos, 'effects'), { peak: 0.12, attack: 0.03, decay: 0.12, freq: 500, to: 1100 });
+        this.noise(this.at(pos, 'effects'), { peak: 0.16, attack: 0.03, decay: 0.12, freq: 500, to: 1100 });
         return;
       case 'land':
         this.noise(this.at(pos, 'effects'), { peak: 0.6, decay: 0.12, type: 'lowpass', freq: 280 });
@@ -162,7 +165,7 @@ class Sound {
       case 'door-open':
       case 'door-close': {
         const out = this.at(pos, 'ambient', 1.4), open = name === 'door-open';
-        this.noise(out, { peak: 0.13, attack: 0.09, decay: 0.42, freq: open ? 420 : 900, to: open ? 950 : 380, q: 1.4 });
+        this.noise(out, { peak: 0.24, attack: 0.09, decay: 0.42, freq: open ? 420 : 900, to: open ? 950 : 380, q: 1.4 });
         this.noise(out, { t: t + 0.5, peak: 0.3, decay: 0.09, type: 'lowpass', freq: 200 });
         return;
       }
@@ -202,8 +205,8 @@ class Sound {
       }
       case 'arcade': {
         const out = this.at(pos, 'effects');
-        [392, 523, 659, 784, 659, 988].forEach((f, i) => this.tone(out, { t: t + i * 0.085, freq: f, peak: 0.07, decay: 0.08, type: 'square' }));
-        for (let i = 0; i < 12; i++) this.tone(out, { t: t + 0.7 + i * 0.24, freq: rnd(200, 900), to: rnd(200, 900), peak: 0.045, decay: 0.09, type: 'square' });
+        [392, 523, 659, 784, 659, 988].forEach((f, i) => this.tone(out, { t: t + i * 0.085, freq: f, peak: 0.13, decay: 0.08, type: 'square' }));
+        for (let i = 0; i < 12; i++) this.tone(out, { t: t + 0.7 + i * 0.24, freq: rnd(200, 900), to: rnd(200, 900), peak: 0.09, decay: 0.09, type: 'square' });
         return;
       }
       case 'pingpong': {
@@ -383,7 +386,7 @@ class Sound {
   private startMusic(): { stop: () => void } {
     const c = this.ctx!, out = c.createGain(), lp = c.createBiquadFilter();
     out.gain.value = 0;
-    out.gain.setTargetAtTime(0.5, c.currentTime, 1.5);
+    out.gain.setTargetAtTime(1.7, c.currentTime, 1.5);
     lp.type = 'lowpass';
     lp.frequency.value = 2100;
     out.connect(lp).connect(this.buses.music);
