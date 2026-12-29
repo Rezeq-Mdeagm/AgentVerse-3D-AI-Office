@@ -15,7 +15,8 @@ if exist "%TOOLS%\node\node.exe" set "PATH=%TOOLS%\node;%PATH%"
 set "PS_START=$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; $t=$env:TOOLS; New-Item -ItemType Directory -Force $t | Out-Null;"
 set "PS_CHECK=if((Get-FileHash $z -Algorithm SHA256).Hash -ne $h){throw 'The downloaded file is damaged.'};"
 
-powershell -NoProfile -Command "try{Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://localhost:4300/api/health | Out-Null; exit 0}catch{exit 1}"
+rem Asked by its number, because Windows needs two seconds to find out that the name localhost means this one.
+powershell -NoProfile -Command "try{Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:4300/api/health | Out-Null; exit 0}catch{exit 1}"
 if not errorlevel 1 goto running
 
 where git >nul 2>nul

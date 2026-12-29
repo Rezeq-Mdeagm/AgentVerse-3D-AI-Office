@@ -42,7 +42,7 @@ describe('sessions on this computer', () => {
     session('blog', 'Forgotten', 90);
     session('blog', 'Put aside', 1, { archived: true });
     session('blog', 'From a script', 1, { byProgram: true });
-    const gone = session('deleted', 'Its folder is gone', 1);
+    const gone = session('deleted', 'Its folder is gone', 1.5);
     rmSync(path.join(root, 'deleted'), { recursive: true });
     await o.library.scan(true);
 

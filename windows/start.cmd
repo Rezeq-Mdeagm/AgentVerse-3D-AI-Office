@@ -25,7 +25,7 @@ echo.
 echo Starting AgentVerse. Your browser opens at http://localhost:4300 when it is ready.
 echo Keep this window open. Closing it stops the office.
 echo.
-start "" /b powershell -NoProfile -Command "for($i=0;$i -lt 90;$i++){try{Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://localhost:4300 | Out-Null; Start-Process http://localhost:4300; break}catch{Start-Sleep 2}}"
+start "" /b powershell -NoProfile -Command "for($i=0;$i -lt 90;$i++){try{Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:4300 | Out-Null; Start-Process http://localhost:4300; break}catch{Start-Sleep 2}}"
 rem Messages go to a file, because Windows freezes a program that writes to a window where text is selected.
 call npm start > "%LOG%" 2>&1
 echo.

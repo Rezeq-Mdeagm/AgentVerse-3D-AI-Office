@@ -139,9 +139,11 @@ export function whereWeAre(messages: { role: string; content: string | Block[] }
   return { said, n };
 }
 
+const texts = (v: unknown): string[] => (typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(texts) : []);
+
 export function answer(body: { tools?: unknown[]; system?: unknown; messages: { role: string; content: string | Block[] }[] }): Say {
   const { said, n } = whereWeAre(body.messages);
-  const cwd = /[Ww]orking directory:\s*([^\n"\\]+)/.exec(JSON.stringify([body.system, body.messages]).replaceAll('\\n', '\n').replaceAll('\\\\', '\\'))?.[1]?.trim().replaceAll('\\', '/') ?? '.';
+  const cwd = /working directory:\s*([^\n"<]+)/i.exec(texts([body.system, body.messages]).join('\n'))?.[1]?.trim().replaceAll('\\', '/') ?? '.';
   for (const [when, part] of PARTS) if (when.test(said)) return part(n, cwd, said) ?? { text: 'That is done.' };
   return { text: 'Got it. Tell me when you want me to start.' };
 }

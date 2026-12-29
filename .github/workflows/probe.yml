@@ -17,7 +17,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Continue'
           function Listeners { (Get-NetTCPConnection -LocalPort 4300 -State Listen -ErrorAction SilentlyContinue).OwningProcess | Select-Object -Unique }
-          function WaitFor($n) { for ($i = 0; $i -lt $n; $i++) { try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://localhost:4300/api/health | Out-Null; return $true } catch { Start-Sleep 2 } }; return $false }
+          function WaitFor($n) { for ($i = 0; $i -lt $n; $i++) { try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:4300/api/health | Out-Null; return $true } catch { Start-Sleep 2 } }; return $false }
           git clone --bare . C:\remote.git 2>&1 | Out-Null
           # What people get: the new version on top of the old one.
           $env:GIT_AUTHOR_NAME = 'trial'; $env:GIT_AUTHOR_EMAIL = 'trial@example.com'; $env:GIT_COMMITTER_NAME = 'trial'; $env:GIT_COMMITTER_EMAIL = 'trial@example.com'
@@ -53,7 +53,9 @@ jobs:
           git -C $env:USERPROFILE\AgentVerse status --short
           node --import tsx trial.mts after
           $code = $LASTEXITCODE
-          cmd /c "C:\desk\AgentVerse.cmd < nul"
+          Write-Host '--- a second start'
+          cmd /c "C:\desk\AgentVerse.cmd < nul" | Tee-Object again.txt
+          if (-not (Select-String -Quiet 'running already' again.txt)) { Write-Host 'A second start was not noticed.'; $code = 1 }
           Listeners | ForEach-Object { Stop-Process -Id $_ -Force }
           Start-Sleep 6
           Write-Host '--- the window'
