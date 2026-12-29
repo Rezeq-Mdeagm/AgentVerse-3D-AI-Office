@@ -25,6 +25,11 @@ export class CameraRig {
   private goal: number | null = null;
   private fov = 52;
 
+  /** True once the view has arrived after a change. */
+  get arrived(): boolean {
+    return this.blend >= 1;
+  }
+
   update(cam: THREE.PerspectiveCamera, dt: number): void {
     const p = game.player, w = game.world;
     if (!p || !w) return;

@@ -8,6 +8,7 @@ import { list, useOffice } from '../state/office.ts';
 import { setPref, usePrefs, type Quality } from '../state/prefs.ts';
 import { MONITORS, go, openEmployee, openMonitor, toast, useUi } from '../state/ui.ts';
 import { forgetPlaces } from './engine/actors.ts';
+import { rig } from './engine/camera.ts';
 import { input } from './engine/input.ts';
 import { goToPerson, goToRoom, interact, leaveScreens, lookAtScreens, setWalkCamera, toggleOverview } from './engine/interact.ts';
 import { setStage, visit, visitRoom } from '../state/stage.ts';
@@ -114,6 +115,8 @@ function Stage() {
     input.onClick = (x, y) => {
       const { mode, focus } = useGame.getState();
       if (document.pointerLockElement) return interact();
+      // On the way to a desk nobody can aim at a screen yet, and a miss would lead straight back.
+      if (mode === 'focus' && !rig.arrived) return;
       aim(x, y);
       if (mode === 'focus' && focus?.endsWith(':ceo')) {
         const s = ownScreenAt(game.world!, focus, ray);

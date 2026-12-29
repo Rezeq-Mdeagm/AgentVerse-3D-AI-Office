@@ -105,10 +105,12 @@ test('jokes stay in the game and never reach the agent', async () => {
 test('the five screens, one of them large', async () => {
   await page.keyboard.press('KeyF');
   await expect(page.getByText('Click a screen to open it large')).toBeVisible();
-  await page.waitForTimeout(1500);
-  await page.locator('canvas').click({ position: { x: 600, y: 470 } });
   const screen = page.getByRole('dialog', { name: /Alex/ });
-  await expect(screen).toBeVisible();
+  // Clicks count from the moment the view has arrived at the desk. On a slow computer that takes a while.
+  await expect(async () => {
+    await page.locator('canvas').click({ position: { x: 600, y: 470 } });
+    await expect(screen).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 60_000 });
   await expect(screen).toContainText('rate-limiter.mjs');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
