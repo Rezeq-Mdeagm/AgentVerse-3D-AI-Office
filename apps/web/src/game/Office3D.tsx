@@ -8,7 +8,8 @@ import { usePrefs } from '../state/prefs.ts';
 import { MONITORS, openEmployee, openMonitor, useUi } from '../state/ui.ts';
 import { forgetPlaces } from './engine/actors.ts';
 import { input } from './engine/input.ts';
-import { interact, leaveScreens, lookAtScreens, setWalkCamera, toggleOverview, visit, visitRoom } from './engine/interact.ts';
+import { goToPerson, goToRoom, interact, leaveScreens, lookAtScreens, setWalkCamera, toggleOverview } from './engine/interact.ts';
+import { setStage, visit, visitRoom } from '../state/stage.ts';
 import { game, useGame } from './engine/state.ts';
 import { Building } from './scene/Building.tsx';
 import { Effects } from './scene/Effects.tsx';
@@ -19,6 +20,7 @@ import { Outside } from './scene/Outside.tsx';
 import { Life } from './scene/People.tsx';
 import { DeskScreens, WallScreens, screenAt } from './scene/Screens.tsx';
 import { QUALITY } from './scene/quality.ts';
+import { escape } from '../ui/keys.ts';
 import { planWorld } from './world/plan.ts';
 
 // Lets the browser console and the development screenshots move around.
@@ -69,6 +71,8 @@ function Stage() {
       input.on('overview', toggleOverview),
     ];
     setWalkCamera(usePrefs.getState().camera);
+    input.onEscape = escape;
+    setStage({ goToPerson, goToRoom, leaveScreens, toggleOverview });
     const ray = new THREE.Raycaster(), at = new THREE.Vector2();
     const aim = (x: number, y: number) => {
       const r = gl.domElement.getBoundingClientRect();
@@ -108,8 +112,9 @@ function Stage() {
     };
     return () => {
       off.forEach((f) => f());
-      input.onClick = input.onMove = null;
+      input.onClick = input.onMove = input.onEscape = null;
       input.release();
+      setStage(null);
     };
   }, [gl, camera]);
 
@@ -170,7 +175,7 @@ export default function Office3D() {
           <Stage />
         </Suspense>
       </Canvas>
-      <Labels />
+      {!hidden && <Labels />}
       {lost && <p className="absolute inset-0 grid place-items-center bg-ink text-white">The graphics card took a break. The picture comes back in a moment.</p>}
     </div>
   );

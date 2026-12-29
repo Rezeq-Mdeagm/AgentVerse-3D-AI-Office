@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import type * as THREE from 'three';
 import { create } from 'zustand';
 import type { Usable, WorldPlan } from '../world/plan.ts';
 import type { Actor } from './actors.ts';

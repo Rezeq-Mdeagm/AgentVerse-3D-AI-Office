@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Employee } from '@agentverse/shared';
 import { useOffice } from '../../state/office.ts';
 import type { Action } from '../character/pose.ts';
+import { rig } from './camera.ts';
 import { game, sound } from './state.ts';
 
 /* Jokes between the CEO and the staff. They only exist in the game: nothing here
@@ -68,6 +69,20 @@ const MINE: Record<Prank, [Action, number]> = { slap: ['slap', 0.95], highfive: 
 export function prank(kind: Prank, id: string): void {
   const p = game.player, a = game.actors.get(id), e = useOffice.getState().employees[id];
   if (!p || !a || !e) return;
+  if (kind === 'paper') {
+    act(kind, id);
+    return;
+  }
+  rig.watch(a.pos.x, a.pos.z);
+  // Hands only meet when you stand close enough.
+  const dx = p.pos.x - a.pos.x, dz = p.pos.z - a.pos.z, d = Math.hypot(dx, dz) || 1, reach = kind === 'dance' || kind === 'wave' || kind === 'praise' ? 1.3 : 0.92;
+  const to = { x: a.pos.x + (dx / d) * reach, z: a.pos.z + (dz / d) * reach };
+  if (!p.seat && Math.abs(d - reach) > 0.12 && game.world?.nav.isFree(to)) p.step(to, () => act(kind, id));
+  else act(kind, id);
+}
+function act(kind: Prank, id: string): void {
+  const p = game.player, a = game.actors.get(id);
+  if (!p || !a) return;
   p.yaw = Math.atan2(a.pos.x - p.pos.x, a.pos.z - p.pos.z);
   p.play(...MINE[kind]);
   if (kind === 'paper') {

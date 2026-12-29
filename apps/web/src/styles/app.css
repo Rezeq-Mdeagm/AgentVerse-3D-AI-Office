@@ -26,6 +26,7 @@
   --c-stamp: #c23a34;
   --c-stamp-soft: #fde5e3;
   --c-carbon: #0f1522;
+  --c-chart: #2b59c3;
   --shadow-win: 0 1px 2px rgb(29 39 64 / 0.16), 0 12px 32px -8px rgb(29 39 64 / 0.38);
   color-scheme: light;
 }
@@ -49,6 +50,7 @@
   --c-hilite-soft: #4a4018;
   --c-stamp: #ff8b83;
   --c-stamp-soft: #47262a;
+  --c-chart: #5b86f0;
   --shadow-win: 0 1px 2px rgb(0 0 0 / 0.5), 0 14px 36px -8px rgb(0 0 0 / 0.7);
   color-scheme: dark;
 }

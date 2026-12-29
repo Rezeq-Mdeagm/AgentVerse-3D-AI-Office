@@ -250,10 +250,13 @@ export class Actor {
         if (this.blend >= 1) this.phase = 'there';
       }
       const k = 1 - Math.exp(-8 * dt);
-      this.pos.x += (place.at.x - this.pos.x) * k;
-      this.pos.z += (place.at.z - this.pos.z) * k;
-      this.pos.y += (place.lift - this.pos.y) * k;
-      seated = place.seated;
+      // Nobody dances on a chair. They get up for it, and sit down again afterwards.
+      const up = place.seated && this.reaction?.action === 'dance' && now < this.reaction.until;
+      const spot = up ? place.from : place.at;
+      this.pos.x += (spot.x - this.pos.x) * k;
+      this.pos.z += (spot.z - this.pos.z) * k;
+      this.pos.y += ((up ? 0 : place.lift) - this.pos.y) * k;
+      seated = place.seated && !up;
       action = place.kind === 'desk' ? actionFor(e, age) : place.action;
       let yaw = place.at.yaw;
       const talking = this.talkingToCeo() && game.player;
@@ -263,6 +266,8 @@ export class Actor {
         if (place.kind !== 'meeting') yaw = to;
         action = game.speaking.has(this.id) ? 'talk' : 'listen';
       } else if (game.speaking.has(this.id) && place.kind !== 'desk') action = 'talk';
+      // Whoever gets a high five turns around for it, even in the middle of work.
+      if (this.reaction && now < this.reaction.until && this.reaction.action !== 'slapped' && game.player && place.kind !== 'meeting') yaw = Math.atan2(game.player.pos.x - this.pos.x, game.player.pos.z - this.pos.z);
       this.yaw = turn(this.yaw, yaw, 6 * dt);
       if (place.kind === 'desk') this.chair = { x: place.at.x, z: place.at.z, yaw: this.yaw };
     }

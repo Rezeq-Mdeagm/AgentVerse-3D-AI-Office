@@ -1,0 +1,36 @@
+import { go, openEmployee } from './ui.ts';
+
+/* The line between the 3D office and everything else. The dashboard works without
+ * the game: it only asks for things here, and the office answers once it is loaded. */
+
+export interface Stage {
+  /** Both return false while the office is not built yet. */
+  goToPerson(id: string): boolean;
+  goToRoom(id: string): boolean;
+  leaveScreens(): void;
+  toggleOverview(): void;
+}
+let stage: Stage | null = null;
+export const setStage = (s: Stage | null): void => void (stage = s);
+export const withStage = (f: (s: Stage) => void): void => void (stage && f(stage));
+
+let timer = 0;
+function whenReady(f: (s: Stage) => boolean): void {
+  clearInterval(timer);
+  if (stage && f(stage)) return;
+  const until = Date.now() + 20_000;
+  timer = window.setInterval(() => {
+    if ((stage && f(stage)) || Date.now() > until) clearInterval(timer);
+  }, 120);
+}
+
+/** Jumps to someone, wherever they are. Used by lists, messages and commands. */
+export function visit(id: string, open = true): void {
+  go('office');
+  whenReady((s) => s.goToPerson(id));
+  if (open) openEmployee(id);
+}
+export function visitRoom(id: string): void {
+  go('office');
+  whenReady((s) => s.goToRoom(id));
+}

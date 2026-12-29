@@ -23,6 +23,7 @@ export class Player {
   /** Set to walk there without keys, for example after choosing a person in a list. */
   route: { x: number; z: number }[] | null = null;
   onArrive: (() => void) | null = null;
+  private patience = Infinity;
 
   placeAt(p: Placement): void {
     this.pos.set(p.x, 0, p.z);
@@ -53,7 +54,15 @@ export class Player {
     this.stand();
     this.route = path.slice(1);
     this.onArrive = then ?? null;
+    this.patience = game.time + 30;
     return true;
+  }
+  /** One or two steps in a straight line. Whatever stands in the way, `then` happens soon. */
+  step(to: { x: number; z: number }, then: () => void): void {
+    this.stand();
+    this.route = [to];
+    this.onArrive = then;
+    this.patience = game.time + 0.9;
   }
   jump(): void {
     if (this.seat) return this.stand();
@@ -88,11 +97,12 @@ export class Player {
       dz = c * want.y + s * want.x;
       top = (want.run ? RUN : WALK) * Math.min(1, Math.hypot(want.x, want.y));
     } else if (this.route) {
-      const next = this.route[0];
+      const next = game.time > this.patience ? undefined : this.route[0];
       if (!next) {
         this.route = null;
-        this.onArrive?.();
+        const then = this.onArrive;
         this.onArrive = null;
+        then?.();
       } else {
         dx = next.x - this.pos.x;
         dz = next.z - this.pos.z;

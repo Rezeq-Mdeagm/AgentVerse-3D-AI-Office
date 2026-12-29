@@ -79,6 +79,19 @@ async function next(): Promise<void> {
   }
 }
 
+/** Lets someone say a sentence with settings that are not saved yet. */
+export async function preview(e: Employee, text: string): Promise<void> {
+  hush();
+  try {
+    if (usePrefs.getState().speechFrom === 'server') await serverSpeech(e, text);
+    else await browserSpeech(e, text);
+  } catch (err) {
+    if (!(err instanceof DOMException && err.name === 'AbortError')) problem(err);
+  } finally {
+    current = null;
+  }
+}
+
 /** Stops whoever is talking. Used when you start to speak, and by the stop button. */
 export function hush(): void {
   queue.length = 0;

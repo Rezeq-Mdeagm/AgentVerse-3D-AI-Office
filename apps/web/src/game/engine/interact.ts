@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { useOffice } from '../../state/office.ts';
-import { go, openEmployee, toast, useUi } from '../../state/ui.ts';
+import { go, toast, useUi } from '../../state/ui.ts';
 import type { Usable } from '../world/plan.ts';
 import { rig } from './camera.ts';
 import { throwPaper } from './fun.ts';
@@ -156,42 +156,29 @@ function nearestDesk(): string | null {
   return best;
 }
 
-/** Jumps to someone, wherever they are. Used by lists, notifications and commands. */
-export function visit(id: string, open = true): void {
-  go('office');
-  const run = () => {
-    const a = game.actors.get(id), p = game.player, w = game.world;
-    if (!a || !p || !w) return false;
-    if (useGame.getState().mode !== 'first') setWalkCamera('third');
-    // A step behind them and to the side, so both the person and the screens are in view.
-    const s = Math.sin(a.yaw), c = Math.cos(a.yaw);
-    for (const [back, side] of [[1.15, 0.75], [1.15, -0.75], [1.5, 0], [1.2, 1.3], [0.4, 1.2], [-1.2, 0]] as const) {
-      const to = { x: a.pos.x - s * back - c * side, z: a.pos.z - c * back + s * side };
-      if (!w.nav.isFree(to)) continue;
-      p.placeAt({ ...to, yaw: 0 });
-      rig.face(a.pos.x, a.pos.z, true);
-      p.yaw = Math.atan2(a.pos.x - to.x, a.pos.z - to.z);
-      break;
-    }
-    if (open) openEmployee(id);
-    return true;
-  };
-  // The office may still be loading when this comes from the dashboard.
-  if (!run()) {
-    const t = setInterval(() => run() && clearInterval(t), 120);
-    setTimeout(() => clearInterval(t), 15_000);
+/** Puts you next to someone, with their face and screens in view. */
+export function goToPerson(id: string): boolean {
+  const a = game.actors.get(id), p = game.player, w = game.world;
+  if (!a || !p || !w) return false;
+  if (useGame.getState().mode !== 'first') setWalkCamera('third');
+  // A step behind them and to the side, so both the person and the screens are in view.
+  const s = Math.sin(a.yaw), c = Math.cos(a.yaw);
+  for (const [back, side] of [[1.15, 0.75], [1.15, -0.75], [1.5, 0], [1.2, 1.3], [0.4, 1.2], [-1.2, 0]] as const) {
+    const to = { x: a.pos.x - s * back - c * side, z: a.pos.z - c * back + s * side };
+    if (!w.nav.isFree(to)) continue;
+    p.placeAt({ ...to, yaw: 0 });
+    rig.face(a.pos.x, a.pos.z, true);
+    p.yaw = Math.atan2(a.pos.x - to.x, a.pos.z - to.z);
+    break;
   }
+  return true;
 }
-export function visitRoom(id: string): void {
-  go('office');
-  const t = setInterval(() => {
-    const w = game.world, p = game.player, d = w?.doors.find((x) => x.roomId === id), r = w?.rooms.find((x) => x.id === id);
-    if (!w || !p || !d || !r) return;
-    clearInterval(t);
-    if (useGame.getState().mode !== 'first') setWalkCamera('third');
-    p.placeAt({ x: d.x - d.nx * 1.1, z: d.z - d.nz * 1.1, yaw: 0 });
-    rig.face(r.x + r.w / 2, r.z + r.d / 2);
-    p.yaw = rig.yaw;
-  }, 100);
-  setTimeout(() => clearInterval(t), 15_000);
+export function goToRoom(id: string): boolean {
+  const w = game.world, p = game.player, d = w?.doors.find((x) => x.roomId === id), r = w?.rooms.find((x) => x.id === id);
+  if (!w || !p || !d || !r) return false;
+  if (useGame.getState().mode !== 'first') setWalkCamera('third');
+  p.placeAt({ x: d.x - d.nx * 1.1, z: d.z - d.nz * 1.1, yaw: 0 });
+  rig.face(r.x + r.w / 2, r.z + r.d / 2);
+  p.yaw = rig.yaw;
+  return true;
 }

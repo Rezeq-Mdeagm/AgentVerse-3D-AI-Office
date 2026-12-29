@@ -14,6 +14,8 @@ export const DEFAULT_KEYS: Record<ActionKey, string> = {
 
 export interface Prefs {
   quality: Quality;
+  /** Lowers the resolution, then the quality, when the frame rate stays low. */
+  adaptive: boolean;
   walls: 'cutaway' | 'up' | 'down';
   camera: 'third' | 'first';
   daylight: 'clock' | 'day' | 'evening' | 'night';
@@ -34,11 +36,14 @@ export interface Prefs {
   language: string;
   me: Appearance;
   introDone: boolean;
+  /** System messages while the tab is in the background. */
+  alerts: boolean;
 }
 
 const KEY = 'agentverse.prefs';
 const defaults: Prefs = {
   quality: 'high',
+  adaptive: true,
   walls: 'cutaway',
   camera: 'third',
   daylight: 'day',
@@ -57,6 +62,7 @@ const defaults: Prefs = {
   language: typeof navigator === 'undefined' ? 'en-US' : navigator.language,
   me: { ...DEFAULT_APPEARANCE, outfit: 'suit', outfitColor: '#24324d', accentColor: '#c94f4a', trousers: '#24324d', hair: 'side-part' },
   introDone: false,
+  alerts: false,
 };
 
 function load(): Prefs {

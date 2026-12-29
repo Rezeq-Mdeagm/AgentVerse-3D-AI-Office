@@ -1,5 +1,5 @@
 import {
-  STATUS_LABEL, STATUS_TONE, baseName, describeEvent, formatDuration, formatTokens, formatUsd, languageOf, oneLine,
+  STATUS_LABEL, STATUS_TONE, baseName, describeEvent, isStory, formatDuration, formatTokens, formatUsd, languageOf, oneLine,
   type AgentEvent, type Artifact, type Employee, type StatusTone, type Task,
 } from '@agentverse/shared';
 import { api } from '../../net/api.ts';
@@ -223,8 +223,6 @@ function code(c: Ctx, box: Box, d: DeskData): void {
 }
 
 const DOT: Partial<Record<AgentEvent['type'], string>> = { 'message.sent': '#ffd23f', 'message.reply': '#dbe4f3', 'reasoning.summary': '#c4a5ff', 'tool.started': '#6fb3ff', 'file.changed': '#5fd6a0', 'task.started': '#ffd23f', 'task.finished': '#5fd6a0', 'approval.requested': '#ffd23f', 'turn.ended': '#56637e', notice: '#ff7a70', handoff: '#ffb27a', 'colleague.asked': '#ffb27a' };
-/** Events worth a line. The rest only matter to other screens. */
-export const isStory = (e: AgentEvent): boolean => !['turn.started', 'tool.ended', 'session.history', 'artifact.saved', 'employee.changed', 'approval.decided'].includes(e.type) && !(e.type === 'turn.ended' && e.outcome === 'success');
 
 function timeline(c: Ctx, box: Box, d: DeskData): void {
   const b = frame(c, box, 'Timeline', LINE);

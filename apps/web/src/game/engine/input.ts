@@ -17,6 +17,9 @@ class Input {
   private readonly releases = new Map<ActionKey, Set<() => void>>();
   onClick: ((x: number, y: number) => void) | null = null;
   onMove: ((x: number, y: number) => void) | null = null;
+  /** The browser took the mouse back, which means the person pressed Escape. */
+  onEscape: (() => void) | null = null;
+  private letGo = false;
 
   held(a: ActionKey): boolean {
     const code = usePrefs.getState().keys[a];
@@ -107,7 +110,14 @@ class Input {
       e.preventDefault();
       this.zoom += Math.sign(e.deltaY) * Math.min(1, Math.abs(e.deltaY) / 60);
     };
-    const lock = () => useGame.setState({ locked: document.pointerLockElement === canvas });
+    const lock = () => {
+      const locked = document.pointerLockElement === canvas;
+      useGame.setState({ locked });
+      if (locked) return;
+      // Switching to another window also ends the lock. Only Escape should open the menu.
+      if (!this.letGo && document.hasFocus()) this.onEscape?.();
+      this.letGo = false;
+    };
     window.addEventListener('keydown', keyDown);
     window.addEventListener('keyup', keyUp);
     window.addEventListener('blur', blur);
@@ -159,7 +169,9 @@ class Input {
     }
   }
   release(): void {
-    if (document.pointerLockElement) document.exitPointerLock();
+    if (!document.pointerLockElement) return;
+    this.letGo = true;
+    document.exitPointerLock();
   }
 }
 

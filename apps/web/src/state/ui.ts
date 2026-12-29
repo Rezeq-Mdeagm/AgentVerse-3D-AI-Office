@@ -41,7 +41,10 @@ export interface Toast {
   title: string;
   body?: string;
   employeeId?: string;
-  taskId?: string;
+  /** Where in the employee's file this is about. */
+  tab?: FileTab;
+  /** The inbox message behind it. */
+  noteId?: string;
 }
 
 interface UiState {

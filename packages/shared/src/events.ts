@@ -139,3 +139,7 @@ export function describeEvent(e: EventBody): string {
       return e.text;
   }
 }
+
+const QUIET: ReadonlySet<EventType> = new Set(['turn.started', 'tool.ended', 'session.history', 'artifact.saved', 'employee.changed', 'approval.decided']);
+/** Events worth a line in a feed. The rest only matter to other views. */
+export const isStory = (e: AgentEvent): boolean => !QUIET.has(e.type) && !(e.type === 'turn.ended' && e.outcome === 'success');

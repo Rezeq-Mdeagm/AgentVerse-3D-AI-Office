@@ -21,6 +21,8 @@ export class CameraRig {
   private last: CameraMode | null = null;
   private lastFocus: string | null = null;
   private readonly smooth = new THREE.Vector3();
+  /** Where the view turns by itself, until you move the mouse. */
+  private goal: number | null = null;
   private fov = 52;
 
   update(cam: THREE.PerspectiveCamera, dt: number): void {
@@ -70,7 +72,13 @@ export class CameraRig {
         fov = 50;
       }
     } else {
+      if (turn.x || turn.y) this.goal = null;
       this.yaw -= turn.x;
+      if (this.goal !== null) {
+        const d = Math.atan2(Math.sin(this.goal - this.yaw), Math.cos(this.goal - this.yaw));
+        this.yaw += d * (1 - Math.exp(-5 * dt));
+        if (Math.abs(d) < 0.01) this.goal = null;
+      }
       const first = mode === 'first';
       this.pitch = clamp(this.pitch + turn.y, first ? -1.35 : -0.35, 1.35);
       const cp = Math.cos(this.pitch), dir = new THREE.Vector3(Math.sin(this.yaw) * cp, -Math.sin(this.pitch), Math.cos(this.yaw) * cp);
@@ -111,12 +119,21 @@ export class CameraRig {
     }
     return d;
   }
+  /** Swings to the side of you and somebody else, so both can be seen. */
+  watch(x: number, z: number): void {
+    if (useGame.getState().mode !== 'third') return;
+    const p = game.player!.pos, to = Math.atan2(x - p.x, z - p.z);
+    const off = (a: number) => Math.abs(Math.atan2(Math.sin(a - this.yaw), Math.cos(a - this.yaw)));
+    const [l, r] = [to + 1.15, to - 1.15];
+    this.goal = off(l) < off(r) ? l : r;
+  }
   /**
    * Turns the view towards a point, for example when you jump to someone's desk. With `beside`
    * the point ends up to the left of you, where neither you nor an open window covers it.
    */
   face(x: number, z: number, beside = false): void {
     const p = game.player!.pos;
+    this.goal = null;
     this.yaw = Math.atan2(x - p.x, z - p.z) - (beside ? 0.52 : 0);
     this.pitch = 0.3;
     if (beside) this.dist = Math.min(this.dist, 3.4);

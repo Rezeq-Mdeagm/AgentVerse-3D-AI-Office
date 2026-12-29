@@ -60,7 +60,7 @@ export function IconButton({ icon, label, active, onClick, className, badge }: {
 export function Field({ label, hint, error, children }: { label: string; hint?: ReactNode; error?: string | null; children: (id: string) => ReactNode }) {
   const id = useId();
   return (
-    <div className="grid gap-1">
+    <div className="grid content-start gap-1">
       <label htmlFor={id} className="font-head text-[15px] font-medium">{label}</label>
       {children(id)}
       {error ? <p className="text-[14px] text-stamp" role="alert">{error}</p> : hint ? <p className="text-[14px] text-ink2">{hint}</p> : null}
@@ -143,7 +143,7 @@ export function useNow(every = 1000): number {
 }
 export function agoText(at: string, now = Date.now()): string {
   const s = Math.max(0, (now - Date.parse(at)) / 1000);
-  if (s < 10) return 'now';
+  if (s < 10) return 'just now';
   if (s < 60) return `${Math.floor(s)} s ago`;
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
@@ -151,7 +151,7 @@ export function agoText(at: string, now = Date.now()): string {
 }
 export function Ago({ at }: { at: string }) {
   const now = useNow(10_000);
-  return <time dateTime={at} title={new Date(at).toLocaleString()}>{agoText(at, now)}</time>;
+  return <time dateTime={at} className="whitespace-nowrap" title={new Date(at).toLocaleString()}>{agoText(at, now)}</time>;
 }
 
 /* ---------- other ---------- */

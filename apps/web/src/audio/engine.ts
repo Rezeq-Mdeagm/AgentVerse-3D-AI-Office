@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import { onLiveEvents, useOffice } from '../state/office.ts';
 import { usePrefs } from '../state/prefs.ts';
 import { game, type GameSound } from '../game/engine/state.ts';
@@ -7,6 +6,11 @@ import { game, type GameSound } from '../game/engine/state.ts';
  * What you hear follows what really happens: keys only click at desks where an
  * agent is writing, and computers only hum where one is at work. */
 
+interface Point {
+  x: number;
+  y: number;
+  z: number;
+}
 type Bus = 'ambient' | 'effects' | 'music' | 'voice';
 const rnd = (a: number, b: number): number => a + Math.random() * (b - a);
 
@@ -79,7 +83,7 @@ class Sound {
 
   /* ---------- building blocks ---------- */
 
-  panner(at: { x: number; y: number; z: number }, ref = 1.6, max = 26): PannerNode {
+  panner(at: Point, ref = 1.6, max = 26): PannerNode {
     const p = this.ctx!.createPanner();
     p.panningModel = 'equalpower';
     p.distanceModel = 'inverse';
@@ -89,7 +93,7 @@ class Sound {
     this.move(p, at);
     return p;
   }
-  move(p: PannerNode, at: { x: number; y: number; z: number }): void {
+  move(p: PannerNode, at: Point): void {
     p.positionX.value = at.x;
     p.positionY.value = at.y;
     p.positionZ.value = at.z;
@@ -126,7 +130,7 @@ class Sound {
     s.start(t);
     s.stop(t + (o.attack ?? 0.003) + o.decay + 0.05);
   }
-  private at(pos: THREE.Vector3, bus: Bus, ref?: number): AudioNode {
+  private at(pos: Point, bus: Bus, ref?: number): AudioNode {
     const p = this.panner(pos, ref);
     p.connect(this.buses[bus]);
     return p;
@@ -134,7 +138,7 @@ class Sound {
 
   /* ---------- single sounds ---------- */
 
-  play(name: GameSound, pos: THREE.Vector3, who?: string): void {
+  play(name: GameSound, pos: Point, who?: string): void {
     const c = this.ctx;
     if (!c || c.state !== 'running' || usePrefs.getState().muted) return;
     const t = c.currentTime;
@@ -250,8 +254,8 @@ class Sound {
   private beat(): void {
     const c = this.ctx, cam = game.camera;
     if (!c || c.state !== 'running' || !cam) return;
-    const l = c.listener, p = cam.position, f = new THREE.Vector3();
-    cam.getWorldDirection(f);
+    // The third column of the camera's matrix points backwards.
+    const l = c.listener, p = cam.position, m = cam.matrixWorld.elements, f = { x: -m[8]!, y: -m[9]!, z: -m[10]! };
     if (l.positionX) {
       l.positionX.value = p.x;
       l.positionY.value = p.y;
@@ -298,10 +302,10 @@ class Sound {
         // Typing comes in bursts, like real typing.
         const next = this.keys.get(a.id) ?? 0;
         if (t > next) {
-          this.play('key', new THREE.Vector3(a.pos.x, 0.8, a.pos.z), a.id);
+          this.play('key', { x: a.pos.x, y: 0.8, z: a.pos.z }, a.id);
           this.keys.set(a.id, t + (Math.random() < 0.09 ? rnd(0.5, 1.5) : rnd(0.06, 0.19)));
         }
-      } else if ((s === 'thinking' || s === 'executing') && Math.random() < 0.028) this.play('click', new THREE.Vector3(a.pos.x, 0.8, a.pos.z), a.id);
+      } else if ((s === 'thinking' || s === 'executing') && Math.random() < 0.028) this.play('click', { x: a.pos.x, y: 0.8, z: a.pos.z }, a.id);
       if (['working', 'generating', 'thinking', 'executing'].includes(s) && d < 9 && running.size < 4) running.add(a.id);
     }
     for (const id of running) if (!this.fans.has(id)) this.fans.set(id, this.fan(game.actors.get(id)!.pos));
@@ -312,7 +316,7 @@ class Sound {
     this.voices(near.map((x) => x.a.id));
   }
 
-  private fan(at: THREE.Vector3): { gain: GainNode; pan: PannerNode; stop: () => void } {
+  private fan(at: Point): { gain: GainNode; pan: PannerNode; stop: () => void } {
     const c = this.ctx!, s = c.createBufferSource(), bp = c.createBiquadFilter(), hum = c.createOscillator(), hg = c.createGain(), gain = c.createGain(), pan = this.panner({ x: at.x, y: 0.4, z: at.z }, 0.9);
     s.buffer = this.brown;
     s.loop = true;
