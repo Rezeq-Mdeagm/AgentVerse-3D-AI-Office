@@ -11,6 +11,12 @@ AgentVerse gives AI agents access to files and a shell. Read this before you let
 
 For work you do not want to watch, run AgentVerse in a container or a virtual machine, and mount only the projects it needs.
 
+## Your sessions
+
+AgentVerse reads the sessions that Claude Code and Codex keep on this computer, so that you can see them. **Everybody with an account in your office can read those that have a desk**, viewers too, with everything that was said. Managers and owners also see the list of all the others and can give them a desk. Before you let others in, hide the folders that are not for them on the page **Sessions**, or turn sessions off under **Settings, Sessions**.
+
+Files that you attach to messages are stored in `data/attachments`, and agents get their path.
+
 ## Accounts
 
 - The first account is the owner. If the server can be reached from other computers, creating it needs a code that is printed in the server's terminal.
@@ -41,7 +47,8 @@ A VPN such as Tailscale or WireGuard is simpler and safer than opening it to the
 
 ## What leaves your computer
 
-- What agents work on goes to the provider they run on.
+- What agents work on goes to the provider they run on. Sessions that only sit at their desks send nothing.
+- When you ask for a better name and title for somebody you hire, the description goes to the tool you chose. The first suggestion is made on your server.
 - Your own commands are read by rules on your server first. What the rules do not understand goes to a connected provider, if there is one.
 - If you choose browser speech recognition, Chrome and Edge send your voice to their makers. With OpenAI speech, it goes from your server to OpenAI.
 - AgentVerse itself sends nothing else and has no telemetry. Agent programs such as Claude Code have settings of their own for that.
