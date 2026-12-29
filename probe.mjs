@@ -1,0 +1,30 @@
+import { spawn } from 'node:child_process';
+const run = (line, o = {}) => new Promise((resolve) => {
+  const c = spawn(line, { shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...o, env: { ...process.env, ...o.env } });
+  const parts = [];
+  c.stdout.on('data', (d) => parts.push(d));
+  c.stderr.on('data', (d) => parts.push(d));
+  c.on('close', (code) => resolve({ code, bytes: Buffer.concat(parts) }));
+});
+const show = async (name, p) => { const { code, bytes } = await p; console.log(`${name}\n   exit ${code}  utf8: ${JSON.stringify(bytes.toString('utf8'))}\n   hex: ${bytes.subarray(0, 60).toString('hex')}`); };
+const T = 'echo héllo مرحبا';
+await show('plain', run(T));
+await show('chcp shown', run('chcp 65001 & chcp'));
+await show('chcp & echo', run(`chcp 65001 >nul & ${T}`));
+await show('chcp & echo, window not hidden', run(`chcp 65001 >nul & ${T}`, { windowsHide: false }));
+const nested = (command, o = {}) => run('chcp 65001 >nul & cmd /d /s /c !AGENTVERSE_LINE!', { shell: false, ...o, env: { AGENTVERSE_LINE: `"${command}"` } });
+const viaEnv = (command, extra = {}) => new Promise((resolve) => {
+  const c = spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/v:on', '/s', '/c', '"chcp 65001 >nul & cmd /d /v:off /s /c !AGENTVERSE_LINE!"'], { windowsHide: true, windowsVerbatimArguments: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AGENTVERSE_LINE: `"${command}"` }, ...extra });
+  const parts = [];
+  c.stdout.on('data', (d) => parts.push(d));
+  c.stderr.on('data', (d) => parts.push(d));
+  c.on('close', (code) => resolve({ code, bytes: Buffer.concat(parts) }));
+});
+await show('nested through the environment', viaEnv(T));
+await show('nested, exit code', viaEnv('node -e "process.exit(3)"'));
+await show('nested, quotes and special signs', viaEnv('node -e "console.log(\'a & b | c > d % ! ^\')" && echo "x & y" & echo z'));
+await show('nested, program path in quotes', viaEnv(`"${process.execPath}" -e "console.log('ok', process.argv.length)" one`));
+await show('nested, percent and exclamation', viaEnv('echo 100% !PATHX! ^& done'));
+await show('nested, node text', viaEnv(`node -e "console.log('шалом שלום')"`));
+await show('nested, dir listing', viaEnv('mkdir مجلد 2>nul & dir /b'));
+await show('unicode switch', new Promise((resolve) => { const c = spawn('cmd.exe', ['/d', '/u', '/s', '/c', `"${T}"`], { windowsVerbatimArguments: true, windowsHide: true }); const p = []; c.stdout.on('data', (d) => p.push(d)); c.on('close', (code) => resolve({ code, bytes: Buffer.concat(p) })); }));
