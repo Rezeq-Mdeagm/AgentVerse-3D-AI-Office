@@ -23,8 +23,42 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run typecheck
+      # The Codex tests talk to the real program. It needs no account, because the model behind it is a stand-in.
+      - run: npm install --prefix "${{ runner.temp }}/codex" --no-audit --no-fund @openai/codex@0.180.0
       - run: npm test
+        env:
+          CODEX_PATH: ${{ runner.temp }}/codex/node_modules/@openai/codex/bin/codex.js
       - run: npm run build
+      - name: Start it the way a person would
+        shell: bash
+        run: |
+          npm start > start.log 2>&1 &
+          for i in $(seq 1 60); do curl --silent --fail http://localhost:4300/api/health && break; sleep 1; done
+          cat start.log
+          curl --silent --fail http://localhost:4300/ | grep -q '<title>AgentVerse'
+          npm run doctor
+          npm run claude -- --version
+      - name: The file for Windows sets it up, starts it and says when it runs already
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          AGENTVERSE_DIR: ${{ github.workspace }}
+        run: |
+          function Listeners { (Get-NetTCPConnection -LocalPort 4300 -State Listen -ErrorAction SilentlyContinue).OwningProcess | Select-Object -Unique }
+          Listeners | ForEach-Object { Stop-Process -Id $_ -Force }
+          Start-Sleep 5
+          $p = Start-Process cmd -ArgumentList '/c','windows\AgentVerse.cmd' -RedirectStandardOutput out.txt -RedirectStandardError err.txt -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 200; $i++) { try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://localhost:4300/api/health | Out-Null; $ok = $true; break } catch { Start-Sleep 2 } }
+          cmd /c "windows\AgentVerse.cmd < nul" | Tee-Object again.txt
+          Listeners | ForEach-Object { Stop-Process -Id $_ -Force }
+          Start-Sleep 8
+          Get-Content out.txt, err.txt
+          taskkill /T /F /PID $p.Id
+          if (-not $ok) { throw 'The office did not open.' }
+          if (-not (Select-String -Quiet 'running already' again.txt)) { throw 'A second start was not noticed.' }
+          if (-not (Select-String -Quiet 'has stopped' out.txt)) { throw 'The window did not say that the office has stopped.' }
+          exit 0
 
   # The same tests on real services, and one day in the office in a real browser.
   services:

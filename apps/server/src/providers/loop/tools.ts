@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { isTestCommand, oneLine, type Autonomy, type PlanStep } from '@agentverse/shared';
 import type { SessionContext } from '../types.ts';
-import { diffText, looksBinary, relativeTo, resolveInside, walk } from '../../lib/files.ts';
+import { diffText, isInside, looksBinary, relativeTo, resolveInside, walk } from '../../lib/files.ts';
 import { runCommand } from '../../lib/run.ts';
 import { isAbort, errorMessage } from '../../lib/errors.ts';
 
@@ -54,7 +54,7 @@ const defs = {
     writes: true,
   },
   run_command: {
-    description: `Run a shell command in the project folder and return its output. The shell is ${process.platform === 'win32' ? 'cmd.exe on Windows' : '/bin/sh'}. It has no terminal, so avoid interactive commands.`,
+    description: `Run a shell command in the project folder and return its output. The shell is ${process.platform === 'win32' ? 'cmd.exe on Windows, so give one line and join commands with &&' : '/bin/sh'}. It has no terminal, so avoid interactive commands.`,
     schema: z.object({ command: z.string(), timeout_seconds: z.number().int().min(1).max(900).default(120) }),
     writes: true,
   },
@@ -67,7 +67,7 @@ const defs = {
 type ToolName = keyof typeof defs;
 
 /**
- * Runs tools for agents that AgentVerse drives itself, and for the demo agent.
+ * Runs tools for agents that AgentVerse drives itself.
  * Every call is announced, checked against the employee's permissions, and
  * reported with its real result.
  */
@@ -146,7 +146,9 @@ export class ToolRunner {
   }
 
   private async readFile(a: { path: string; offset?: number; limit?: number }): Promise<ToolResult> {
-    const file = await resolveInside(this.ctx.cwd, a.path);
+    // Files from the CEO lie outside the project. They can be read, not changed.
+    const given = path.isAbsolute(a.path) && isInside(this.ctx.filesDir, a.path);
+    const file = await resolveInside(given ? this.ctx.filesDir : this.ctx.cwd, a.path);
     const buf = await fs.readFile(file);
     if (looksBinary(buf)) return { ok: false, output: `${a.path} is a binary file (${buf.length} bytes).` };
     const lines = buf.toString('utf8').split('\n');

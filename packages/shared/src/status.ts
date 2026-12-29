@@ -1,3 +1,5 @@
+import type { EmployeeRole } from './model.ts';
+
 /** Every state an employee can be in. The server derives it from real runtime events. */
 export const EMPLOYEE_STATUSES = [
   'offline',
@@ -31,6 +33,13 @@ export const STATUS_LABEL: Record<EmployeeStatus, string> = {
   paused: 'Paused',
   meeting: 'In a meeting',
 };
+
+/**
+ * The state in words that fit the person. A session that is not running only rests: it goes on with your next
+ * message. And whoever leads the front desk is there for you, whether a conversation has begun or not.
+ */
+export const statusLabel = (e: { status: EmployeeStatus; role: EmployeeRole; sessionId: string | null }): string =>
+  e.status !== 'offline' ? STATUS_LABEL[e.status] : e.role === 'lead' ? 'Ready to chat' : e.role === 'session' ? 'Resting' : e.sessionId ? STATUS_LABEL.offline : 'No session yet';
 
 /** The colour family each status uses everywhere: chips, lamps in 3D, charts. */
 export type StatusTone = 'busy' | 'needs-you' | 'trouble' | 'done' | 'quiet';
@@ -98,10 +107,12 @@ const BUILD_RE = /\b((npm|pnpm|yarn|bun)( run)? build|tsc|vite build|webpack|mak
 export const isTestCommand = (cmd: string): boolean => TEST_RE.test(cmd);
 export const isBuildCommand = (cmd: string): boolean => BUILD_RE.test(cmd);
 
+const TEAM_TOOLS: ReadonlySet<string> = new Set(['delegate_task', 'ask_colleague', 'share_deliverable', 'report_blocker', 'ask_ceo', 'request_meeting', 'list_colleagues', 'submit_deliverable', 'list_sessions', 'check_task', 'hire_employee', 'start_session']);
+
 /** Maps any provider's tool name onto a category the office understands. */
 export function toolCategory(name: string, input?: Record<string, unknown>): ToolCategory {
   const n = name.replace(/^mcp__office__/, 'office:').toLowerCase();
-  if (n.startsWith('office:') || ['delegate_task', 'ask_colleague', 'share_deliverable', 'report_blocker', 'ask_ceo', 'request_meeting', 'list_colleagues', 'submit_deliverable'].includes(n)) return 'team';
+  if (n.startsWith('office:') || TEAM_TOOLS.has(n)) return 'team';
   if (/^(write|edit|multiedit|notebookedit|write_file|edit_file|apply_patch|delete_file)$/.test(n)) return 'write';
   if (/^(read|ls|list_files|read_file|view_image|notebookread)$/.test(n)) return 'read';
   if (/^(glob|grep|search_files|toolsearch|lsp)$/.test(n)) return 'search';

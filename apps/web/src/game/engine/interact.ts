@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { useOffice } from '../../state/office.ts';
-import { go, toast, useUi } from '../../state/ui.ts';
+import { floorIdOf, placeText } from '../../state/where.ts';
+import { go, openSettings, toast, useUi } from '../../state/ui.ts';
 import type { Usable } from '../world/plan.ts';
 import { rig } from './camera.ts';
-import { throwPaper } from './fun.ts';
+import { prank, throwPaper } from './fun.ts';
 import { input } from './input.ts';
-import { game, sound, useGame, type Target } from './state.ts';
+import { game, later, shownFloor, sound, useGame, type Target } from './state.ts';
 
 const fwd = new THREE.Vector3();
 
@@ -53,7 +54,7 @@ function use(u: Usable): void {
     case 'coffee':
       sound('coffee', at);
       p.play('coffee', 3.4);
-      setTimeout(() => p.play('drink', 4.5), 3400);
+      later(3.4, () => p.play('drink', 4.5));
       return;
     case 'cooler':
       sound('water', at);
@@ -98,7 +99,11 @@ function use(u: Usable): void {
       return;
     case 'elevator':
       input.release();
-      useUi.setState({ menu: true });
+      useUi.setState({ elevator: true });
+      return;
+    case 'connect':
+      input.release();
+      openSettings('agents');
       return;
     case 'printer':
       sound('paper', at);
@@ -159,29 +164,83 @@ function nearestDesk(): string | null {
   return best;
 }
 
-/** Puts you next to someone, with their face and screens in view. */
+/** The key for "that again": the last joke you made, with whoever is in front of you. */
+export function gestureAgain(): void {
+  const { target: t, gesture } = useGame.getState();
+  if (t?.kind === 'employee') prank(gesture, t.id);
+}
+
+/** Shows another floor. You step out of its elevator. */
+export function showFloor(id: string | null): void {
+  if (id === null || id === shownFloor() || !useOffice.getState().floors[id]) return;
+  leaveScreens();
+  game.player?.stand(true);
+  game.outOfElevator = true;
+  useGame.setState({ floorId: id, target: null });
+}
+function arrived(title: string, note: string): void {
+  const p = game.player!.pos;
+  game.landing = { at: p.clone(), born: game.time };
+  sound('arrive', p);
+  useGame.setState({ arrival: { title, note, at: Date.now() } });
+}
+/** By elevator, chosen on its panel. */
+export function rideTo(id: string): void {
+  const { floors } = useOffice.getState(), f = floors[id];
+  if (!f || !game.player) return;
+  if (id !== shownFloor()) {
+    showFloor(id);
+    sound('elevator', game.player.pos);
+  }
+  if (useGame.getState().mode === 'overview') return;
+  // Counted in frames of the new floor, so the name is not already gone when a slow computer has built it.
+  later(0.1, () => useGame.setState({ arrival: { title: f.name, note: '', at: Date.now() } }));
+}
+
+/** Puts you next to someone on whatever floor they are, with their face and screens in view. */
 export function goToPerson(id: string): boolean {
-  const a = game.actors.get(id), p = game.player, w = game.world;
-  if (!a || !p || !w) return false;
+  const s = useOffice.getState(), e = s.employees[id], p = game.player, w = game.world;
+  if (!e || !p || !w) return false;
+  const floor = floorIdOf(e, s);
+  if (floor && floor !== w.floorId) {
+    showFloor(floor);
+    return false;
+  }
+  const a = game.actors.get(id);
+  if (!a) return false;
+  a.settle();
   if (useGame.getState().mode !== 'first') setWalkCamera('third');
-  // A step behind them and to the side, so both the person and the screens are in view.
-  const s = Math.sin(a.yaw), c = Math.cos(a.yaw);
-  for (const [back, side] of [[1.15, 0.75], [1.15, -0.75], [1.5, 0], [1.2, 1.3], [0.4, 1.2], [-1.2, 0]] as const) {
-    const to = { x: a.pos.x - s * back - c * side, z: a.pos.z - c * back + s * side };
+  // In front of a counter; at a desk a step behind and to the side, so both the person and the screens are in view.
+  const sin = Math.sin(a.yaw), cos = Math.cos(a.yaw);
+  const spots: [number, number][] = e.role === 'lead' ? [[-1.5, 0.25], [-1.7, -0.3], [-1.35, 0]] : [[1.15, 0.75], [1.15, -0.75], [1.5, 0], [1.2, 1.3], [1.2, -1.3], [0.4, 1.2], [0.4, -1.2], [-1.2, 0]];
+  // In a crowded corner, anywhere close by will do.
+  for (let r = 1.2; r < 4; r += 0.4) for (let k = 0; k < 12; k++) spots.push([Math.cos((k / 12) * Math.PI * 2) * r, Math.sin((k / 12) * Math.PI * 2) * r]);
+  for (const [back, side] of spots) {
+    const to = { x: a.pos.x - sin * back - cos * side, z: a.pos.z - cos * back + sin * side };
     if (!w.nav.isFree(to)) continue;
     p.placeAt({ ...to, yaw: 0 });
     rig.face(a.pos.x, a.pos.z, true);
     p.yaw = Math.atan2(a.pos.x - to.x, a.pos.z - to.z);
-    break;
+    arrived(e.name, placeText(e, s));
+    return true;
   }
   return true;
 }
 export function goToRoom(id: string): boolean {
-  const w = game.world, p = game.player, d = w?.doors.find((x) => x.roomId === id), r = w?.rooms.find((x) => x.id === id);
-  if (!w || !p || !d || !r) return false;
+  const s = useOffice.getState(), room = s.rooms[id], w = game.world, p = game.player;
+  if (!room || !w || !p) return false;
+  if (room.floorId !== w.floorId) {
+    showFloor(room.floorId);
+    return false;
+  }
+  const d = w.doors.find((x) => x.roomId === id), r = w.rooms.find((x) => x.id === id);
+  if (!r) return false;
   if (useGame.getState().mode !== 'first') setWalkCamera('third');
-  p.placeAt({ x: d.x - d.nx * 1.1, z: d.z - d.nz * 1.1, yaw: 0 });
-  rig.face(r.x + r.w / 2, r.z + r.d / 2);
+  // The front desk has no door: you step out of the elevator into it.
+  p.placeAt(d ? { x: d.x - d.nx * 1.1, z: d.z - d.nz * 1.1, yaw: 0 } : { ...w.spawn });
+  if (d) rig.face(r.x + r.w / 2, r.z + r.d / 2);
+  else rig.yaw = w.spawn.yaw;
   p.yaw = rig.yaw;
+  arrived(r.name, Object.keys(s.floors).length > 1 ? (s.floors[r.floorId]?.name ?? '') : '');
   return true;
 }

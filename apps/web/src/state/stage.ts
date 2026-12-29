@@ -7,6 +7,7 @@ export interface Stage {
   /** Both return false while the office is not built yet. */
   goToPerson(id: string): boolean;
   goToRoom(id: string): boolean;
+  rideTo(floorId: string): void;
   leaveScreens(): void;
   toggleOverview(): void;
 }
@@ -24,11 +25,16 @@ function whenReady(f: (s: Stage) => boolean): void {
   }, 120);
 }
 
-/** Jumps to someone, wherever they are. Used by lists, messages and commands. */
+/** Puts you next to someone, on whatever floor they are. Used by lists, messages and commands. */
 export function visit(id: string, open = true): void {
   go('office');
   whenReady((s) => s.goToPerson(id));
   if (open) openEmployee(id);
+}
+/** Takes the elevator to a floor. */
+export function ride(floorId: string): void {
+  go('office');
+  whenReady((s) => (s.rideTo(floorId), true));
 }
 export function visitRoom(id: string): void {
   go('office');

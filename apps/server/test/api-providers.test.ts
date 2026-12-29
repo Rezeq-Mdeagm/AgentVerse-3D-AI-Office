@@ -29,7 +29,7 @@ describe.each(KINDS)('$provider adapter over HTTP', ({ provider, make, env, mode
   const open = async (script: Script, extra: object = {}) => {
     fake = await make(script);
     o = await testOffice({ env: env(fake.url), onDisk: true });
-    await o.seed({ companyName: 'T', withDemoTeam: false });
+    await o.seed({ companyName: 'T' });
     return o.hire({ name: 'Alex', provider, model, autonomy: 'full', ...extra });
   };
 
@@ -50,7 +50,7 @@ describe.each(KINDS)('$provider adapter over HTTP', ({ provider, make, env, mode
     expect(live.filter((d) => d.kind === 'command').map((d) => 'text' in d && d.text).join('')).toBe('node hello.mjs');
     // The second request has to carry the result of the first tool.
     expect(JSON.stringify(fake!.calls.filter((c) => c.body)[1]!.body)).toContain('Created hello.mjs');
-    expect(o!.of('turn.ended').at(-1)).toMatchObject({ outcome: 'success', modelCalls: 3 });
+    expect(await o!.until('the turn is written down', () => o!.of('turn.ended').at(-1))).toMatchObject({ outcome: 'success', modelCalls: 3 });
     if (model) expect(task.costUsd).toBeGreaterThan(0);
     else expect((await o!.now(alex.id)).stats.costIncomplete).toBe(true);
   });
@@ -98,13 +98,14 @@ describe.each(KINDS)('$provider adapter over HTTP', ({ provider, make, env, mode
     await o!.until('failed', async () => (await o!.store.tasks.get(t.id))?.status === 'failed');
     expect((await o!.now(alex.id)).status).toBe('error');
     expect((await o!.store.tasks.get(t.id))!.error).toContain('fake failure');
-    expect(await o!.store.notifications.where(`WHERE kind = 'error'`)).toHaveLength(1);
+    await o!.until('the CEO is told', async () => (await o!.store.notifications.where(`WHERE kind = 'error'`)).length === 1);
   });
 
   it('refuses files outside the project folder', async () => {
     const alex = await open((_b, n) => (n === 0 ? { tools: [{ name: 'read_file', input: { path: '../../../../etc/hostname' } }, { name: 'write_file', input: { path: '../escape.txt', content: 'x' } }] } : { text: 'ok' }));
     const { result } = await o!.sessions.deliver(alex.id, { text: 'Look around', mode: 'instruction', from: { kind: 'ceo', name: 'Me' } });
     await result;
+    await o!.live.settled();
     const ends = o!.of('tool.ended');
     expect(ends.map((e) => e.type === 'tool.ended' && e.ok)).toEqual([false, false]);
     expect(ends[0]).toMatchObject({ output: expect.stringContaining('outside the project folder') });
@@ -116,7 +117,7 @@ describe('provider status', () => {
     o = await testOffice();
     expect(await o.registry.check('anthropic')).toMatchObject({ state: 'needs_setup' });
     expect(await o.registry.check('openai')).toMatchObject({ state: 'needs_setup' });
-    expect(await o.registry.check('demo')).toMatchObject({ state: 'ready', demo: true });
+    expect(await o.registry.check('compatible')).toMatchObject({ state: 'needs_setup' });
     const alex = await o.hire({ name: 'Alex', provider: 'openai', autonomy: 'full' });
     const t = await o.tasks.create({ title: 'x', employeeId: alex.id });
     await o.until('failed', async () => (await o!.store.tasks.get(t.id))?.status === 'failed');
@@ -140,6 +141,7 @@ describe('provider status', () => {
     o = await testOffice({ env: { OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: `${fake.url}/v1`, GITHUB_TOKEN: 'x', DATABASE_PASSWORD: 'x', AGENTVERSE_SECRET: 'x', HARMLESS: '1' } });
     const alex = await o.hire({ name: 'Alex', provider: 'openai' });
     await (await o.sessions.deliver(alex.id, { text: 'env', mode: 'instruction', from: { kind: 'ceo', name: 'Me' } })).result;
+    await o.live.settled();
     const out = o.of('tool.ended')[0]!;
     expect(out.type === 'tool.ended' && out.output).toContain('HARMLESS');
     expect(out.type === 'tool.ended' && out.output).not.toMatch(/API_KEY|TOKEN|PASSWORD|SECRET/);

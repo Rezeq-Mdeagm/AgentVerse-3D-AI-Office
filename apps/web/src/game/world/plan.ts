@@ -1,5 +1,5 @@
 import {
-  DOOR_HEIGHT, DOOR_WIDTH, WALL_HEIGHT, WALL_THICKNESS, deskSlots, doorOf, footprint, hashString, roomFrame, seatOf, seededRandom, spawnPoint,
+  DOOR_HEIGHT, DOOR_WIDTH, WALL_HEIGHT, WALL_THICKNESS, deskSlots, doorOf, footprint, hashString, isOpen, roomFrame, seatOf, seededRandom, spawnPoint,
   type Placement, type Rect, type Room,
 } from '@agentverse/shared';
 import type { Action } from '../character/pose.ts';
@@ -68,7 +68,7 @@ export interface Usable {
   x: number;
   z: number;
   reach: number;
-  use: 'coffee' | 'sit' | 'arcade' | 'pingpong' | 'cooler' | 'fridge' | 'whiteboard' | 'ceo-desk' | 'ceo-screens' | 'meeting' | 'elevator' | 'printer' | 'books';
+  use: 'coffee' | 'sit' | 'arcade' | 'pingpong' | 'cooler' | 'fridge' | 'whiteboard' | 'ceo-desk' | 'ceo-screens' | 'meeting' | 'elevator' | 'printer' | 'books' | 'connect';
   roomId: string | null;
   spotId?: string;
 }
@@ -89,6 +89,23 @@ export interface DeskPlace {
   desk: Placement;
   seat: Placement;
 }
+/** Who stands at which counter of the front desk. */
+export interface CounterUse {
+  /** The desk number of the lead. */
+  index: number;
+  text: string;
+  color: string;
+  /** Nobody is here yet: this is where you connect another tool. */
+  free?: boolean;
+}
+export interface Counter extends CounterUse {
+  roomId: string;
+  /** The middle of the counter. Its front looks along `yaw`. */
+  x: number;
+  z: number;
+  yaw: number;
+  stand: Placement;
+}
 /** Big screens on the walls of the CEO office and the meeting rooms. */
 export interface WallScreen {
   kind: 'overview' | 'projects' | 'activity' | 'meeting';
@@ -104,6 +121,7 @@ export interface WallScreen {
 }
 
 export interface WorldPlan {
+  floorId: string | null;
   foot: Rect;
   rooms: Room[];
   walls: WallPiece[];
@@ -116,6 +134,7 @@ export interface WorldPlan {
   usables: Usable[];
   desks: DeskPlace[];
   screens: WallScreen[];
+  counters: Counter[];
   meetingTables: { roomId: string; x: number; z: number; yaw: number; w: number; d: number }[];
   spawn: Placement;
   nav: NavGrid;
@@ -227,11 +246,12 @@ function wallRun(run: { a: number; b: number; outer: boolean; front: Room | null
   stretch(s, run.b, holes.length === 0, true);
 }
 
-export function planWorld(rooms: Room[]): WorldPlan {
+/** Lays out one floor. */
+export function planWorld(rooms: Room[], floorId: string | null = rooms[0]?.floorId ?? null, desk: CounterUse[] = []): WorldPlan {
   const foot = footprint(rooms);
-  const plan: WorldPlan = { foot, rooms, walls: [], groups: [], doors: [], signs: [], props: [], solids: [], spots: [], usables: [], desks: [], screens: [], meetingTables: [], spawn: spawnPoint(rooms), nav: null as never };
-  buildWalls(rooms, foot, plan);
-  for (const r of rooms) furnish(r, plan);
+  const plan: WorldPlan = { floorId, foot, rooms, walls: [], groups: [], doors: [], signs: [], props: [], solids: [], spots: [], usables: [], desks: [], screens: [], counters: [], meetingTables: [], spawn: spawnPoint(rooms), nav: null as never };
+  buildWalls(rooms.filter((r) => !isOpen(r)), foot, plan);
+  for (const r of rooms) furnish(r, plan, desk);
   furnishHall(rooms, plan);
   piers(plan);
   plan.nav = new NavGrid(foot, plan.solids);
@@ -279,9 +299,9 @@ function boxAt(x: number, z: number, yaw: number, w: number, d: number, h: numbe
   return { x0: x - hw, x1: x + hw, z0: z - hd, z1: z + hd, h };
 }
 
-function furnish(r: Room, plan: WorldPlan): void {
+/** Placing things in the frame of a room, however the room is turned. */
+function tools(r: Room, plan: WorldPlan) {
   const { U, V, yawIn, at } = roomFrame(r);
-  const rnd = seededRandom(hashString(r.id + r.kind));
   const toFar = yawIn, toDoor = yawIn + Math.PI, toRight = yawIn - Math.PI / 2, toLeft = yawIn + Math.PI / 2;
   const doorU = (() => {
     const d = doorOf(r), a = at(0, 0), b = at(1, 0);
@@ -301,10 +321,18 @@ function furnish(r: Room, plan: WorldPlan): void {
     const p = at(u, v);
     plan.usables.push({ id: `${r.id}:${use}:${plan.usables.length}`, label, key: use === 'ceo-screens' ? 'F' : 'E', x: p.x, z: p.z, reach, use, roomId: r.id, ...(spotId ? { spotId } : {}) });
   };
+  return { U, V, at, toFar, toDoor, toRight, toLeft, doorU, put, spot, usable };
+}
+
+function furnish(r: Room, plan: WorldPlan, desk: CounterUse[]): void {
+  const t = tools(r, plan), { U, V, at, toFar, toDoor, toRight, toLeft, doorU, put, spot, usable } = t;
+  const rnd = seededRandom(hashString(r.id + r.kind));
   const clearOfDoor = (u: number, w: number) => Math.abs(u - doorU) > w / 2 + DOOR_WIDTH / 2 + 0.25;
   const tint = r.color;
 
   switch (r.kind) {
+    case 'lobby':
+      return furnishLobby(r, plan, t, desk);
     case 'team':
     case 'project':
     case 'private': {
@@ -471,15 +499,57 @@ function furnish(r: Room, plan: WorldPlan): void {
   }
 }
 
-/** The shared space gets a reception, seating, plants and an elevator, wherever there is room for them. */
+/** How many tools can have a lead at the front desk, and how far apart they stand. */
+export const COUNTERS = 6;
+const COUNTER_PITCH = 2.75;
+
+/** The front desk: counters on both sides of the way in, and places to sit in the corners behind them. */
+function furnishLobby(r: Room, plan: WorldPlan, t: ReturnType<typeof tools>, desk: CounterUse[]): void {
+  const { U, V, at, put, spot, usable, toRight, toLeft, toFar, toDoor } = t;
+  const cu = U / 2, first = V - 4.7;
+  for (const c of desk) {
+    const side = c.index % 2 ? -1 : 1, v = first - Math.floor(c.index / 2) * COUNTER_PITCH, u = cu + side * 2.85, yaw = side > 0 ? toLeft : toRight;
+    if (v < 1 || c.index >= COUNTERS) continue;
+    plan.counters.push({ ...c, roomId: r.id, ...at(u, v), yaw, stand: { ...at(u + side * 0.52, v), yaw } });
+    put('helpdesk', u, v, yaw, { tint: c.color });
+    if (c.free) usable('connect', c.text, u - side * 0.35, v, 1.5);
+  }
+  put('rug', cu, V - 5.4, toFar + Math.PI / 2, { tint: '#8fa6c6', scale: 1.15 });
+  // Only where the lobby is deep enough do the corners stay free behind the counters.
+  for (const side of [1, -1] as const) {
+    const u = cu + side * 7.6, inner = side > 0 ? toLeft : toRight, along = V * 0.42;
+    if (u < 1.6 || u > U - 1.6) continue;
+    put('rug', u, along, toFar, { tint: side > 0 ? '#c98f6a' : '#7fae9a' });
+    put('sofa3', u + side * 1.35, along, inner, { tint: side > 0 ? '#4b6ea8' : '#3f8f6b' });
+    const s = spot('sofa', u + side * 1.3, along + 0.72, inner, { seated: true, action: 'relax', fromU: u + side * 0.55 });
+    spot('sofa', u + side * 1.3, along - 0.72, inner, { seated: true, action: 'sit', fromU: u + side * 0.55 });
+    usable('sit', 'Sit down', u + side * 1.0, along, 1.3, s.id);
+    put('coffeeTable', u - side * 0.25, along, 0);
+    put('armchair', u - side * 0.2, along + 1.95, toFar + Math.PI, { tint: '#e2a33b' });
+    put('floorLamp', u + side * 1.5, along - 1.75, 0);
+    put('bookshelf', u + side * 0.4, V - 0.28, toDoor);
+    usable('books', 'Browse the shelf', u + side * 0.4, V - 0.8, 1.1);
+    put('plantTall', u - side * 1.2, V - 0.6, 1.2 * side);
+  }
+  for (const side of [1, -1] as const) {
+    put('plantTall', cu + side * 1.75, V - 0.55, side);
+    put('plantSnake', cu + side * 4.9, V - 0.5, side);
+  }
+  put('waterCooler', cu + 2.6, V - 0.28, toDoor);
+  const w = spot('cooler', cu + 2.6, V - 1.0, toFar, { action: 'drink' });
+  usable('cooler', 'Get some water', cu + 2.6, V - 0.7, 1.1, w.id);
+}
+
+/** The shared space gets seating, plants and an elevator, wherever there is room for them. */
 function furnishHall(rooms: Room[], plan: WorldPlan): void {
   const { foot, spawn } = plan;
+  const walled = rooms.filter((r) => !isOpen(r));
   const inHall = (x: number, z: number, m: number) => x - m > foot.x && x + m < foot.x + foot.w && z - m > foot.z && z + m < foot.z + foot.d && !rooms.some((r) => x + m > r.x && x - m < r.x + r.w && z + m > r.z && z - m < r.z + r.d);
   const nearDoor = (x: number, z: number, m: number) => plan.doors.some((d) => Math.abs(d.x + d.nx - x) < m && Math.abs(d.z + d.nz - z) < m);
   const W = foot.x + T / 2;
   if (Math.abs(spawn.x - foot.x) < 4) {
     place(plan, 'elevator', W + 0.03, spawn.z, Math.PI / 2);
-    plan.usables.push({ id: 'elevator', label: 'Leave the office', key: 'E', x: W + 0.6, z: spawn.z, reach: 1.1, use: 'elevator', roomId: null });
+    plan.usables.push({ id: 'elevator', label: 'Take the elevator', key: 'E', x: W + 0.6, z: spawn.z, reach: 1.1, use: 'elevator', roomId: null });
   }
   // Seating islands along the middle of the hall, plants along the walls.
   const midZ = spawn.z;
@@ -510,7 +580,7 @@ function furnishHall(rooms: Room[], plan: WorldPlan): void {
     next = x + 5.6;
   }
   // Along the hall: a plant where two rooms meet, and a bench under a window, always clear of the doors.
-  const sides = rooms.filter((r) => r.doorSide === 's' || r.doorSide === 'n');
+  const sides = walled.filter((r) => r.doorSide === 's' || r.doorSide === 'n');
   for (const r of sides) {
     const out = r.doorSide === 's' ? 1 : -1, wallZ = r.doorSide === 's' ? r.z + r.d : r.z;
     const free = (x: number, w: number) => plan.doors.every((d) => Math.abs(d.x - x) > w / 2 + DOOR_WIDTH / 2 + 0.35 || Math.abs(d.z - wallZ) > 1.5) && inHall(x, wallZ + out * 0.6, 0.45);

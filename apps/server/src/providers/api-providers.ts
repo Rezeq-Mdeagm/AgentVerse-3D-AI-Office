@@ -1,10 +1,10 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { ModelInfo } from '@anthropic-ai/sdk/resources/models';
 import OpenAI from 'openai';
-import type { ModelOption, ProviderCapabilities } from '@agentverse/shared';
-import type { AgentProvider, AgentSession, ProviderSettings, SessionContext } from './types.ts';
+import { COMMON_EFFORTS, type ModelOption, type ProviderCapabilities } from '@agentverse/shared';
+import type { AgentProvider, AgentSession, CheckResult, ProviderSettings, SessionContext } from './types.ts';
 import { AnthropicClient } from './loop/anthropic.ts';
-import { ChatClient, ResponsesClient } from './loop/openai.ts';
+import { ChatClient, REASONS, ResponsesClient } from './loop/openai.ts';
 import { LoopSession, explain } from './loop/session.ts';
 import { AppError } from '../lib/errors.ts';
 
@@ -16,6 +16,9 @@ const LOOP: ProviderCapabilities = {
   attachExisting: false,
   observe: false,
   switchModel: true,
+  effort: true,
+  rename: false,
+  compact: false,
   approvals: true,
   asides: true,
   webSearch: true,
@@ -28,8 +31,8 @@ export class AnthropicProvider implements AgentProvider {
   readonly label = 'Claude API';
   readonly description = 'Claude models through the Anthropic API. AgentVerse runs the tools: files, commands and web search.';
   readonly docsUrl = 'https://platform.claude.com/docs/en/home';
+  readonly lead = { name: 'Claude API', head: 'bulb' as const, color: '#2f8f9d' };
   readonly capabilities = LOOP;
-  readonly demo = false;
   readonly fields: AgentProvider['fields'] = ['apiKey', 'defaultModel'];
   private readonly settings: ProviderSettings;
   private readonly env: NodeJS.ProcessEnv;
@@ -40,16 +43,16 @@ export class AnthropicProvider implements AgentProvider {
 
   private async sdk(): Promise<Anthropic> {
     const apiKey = await this.settings.get('apiKey');
-    if (!apiKey) throw new AppError(409, 'No Anthropic API key is set.', { hint: 'Add one in the settings, under Agents and keys.' });
+    if (!apiKey) throw new AppError(409, 'No Anthropic API key is set.', { hint: 'Add one in the settings, under Tools and keys.' });
     return new Anthropic({ apiKey, authToken: null, baseURL: (await this.settings.get('baseUrl')) ?? undefined, maxRetries: 3 });
   }
 
-  async check(): ReturnType<AgentProvider['check']> {
+  async check(): Promise<CheckResult> {
     if (!(await this.settings.get('apiKey'))) {
       return {
         state: 'needs_setup',
         detail: 'No API key yet.',
-        setup: ['Create a key at https://platform.claude.com/settings/keys', 'Enter it in the settings under Agents and keys, or put ANTHROPIC_API_KEY in the .env file and restart.'],
+        setup: ['Create a key at https://platform.claude.com/settings/keys', 'Enter it in the settings under Tools and keys, or put ANTHROPIC_API_KEY in the .env file and restart.'],
       };
     }
     try {
@@ -64,7 +67,8 @@ export class AnthropicProvider implements AgentProvider {
     const out: ModelOption[] = [];
     for await (const m of (await this.sdk()).models.list({ limit: 100 }, { timeout: TIMEOUT })) {
       if (m.lifecycle === 'retired') continue;
-      out.push({ id: m.id, label: m.display_name, ...(m.lifecycle === 'deprecated' ? { note: 'Being retired' } : {}) });
+      const e = m.capabilities?.effort, efforts = e?.supported ? (['low', 'medium', 'high', 'xhigh', 'max'] as const).filter((k) => e[k]?.supported) : [];
+      out.push({ id: m.id, label: m.display_name, ...(m.lifecycle === 'deprecated' ? { note: 'Being retired' } : {}), ...(efforts.length ? { efforts } : {}) });
     }
     return out;
   }
@@ -94,11 +98,11 @@ export class AnthropicProvider implements AgentProvider {
 
 export class OpenAiProvider implements AgentProvider {
   readonly id = 'openai';
-  readonly label = 'OpenAI';
+  readonly label = 'OpenAI API';
   readonly description = 'GPT models through the OpenAI Responses API. AgentVerse runs the tools: files, commands and web search.';
   readonly docsUrl = 'https://developers.openai.com/api/docs';
+  readonly lead = { name: 'OpenAI', head: 'radio' as const, color: '#33618f' };
   readonly capabilities = LOOP;
-  readonly demo = false;
   readonly fields: AgentProvider['fields'] = ['apiKey', 'defaultModel'];
   private readonly settings: ProviderSettings;
   private readonly env: NodeJS.ProcessEnv;
@@ -109,16 +113,16 @@ export class OpenAiProvider implements AgentProvider {
 
   async sdk(): Promise<OpenAI> {
     const apiKey = await this.settings.get('apiKey');
-    if (!apiKey) throw new AppError(409, 'No OpenAI API key is set.', { hint: 'Add one in the settings, under Agents and keys.' });
+    if (!apiKey) throw new AppError(409, 'No OpenAI API key is set.', { hint: 'Add one in the settings, under Tools and keys.' });
     return new OpenAI({ apiKey, baseURL: (await this.settings.get('baseUrl')) ?? undefined, maxRetries: 3 });
   }
 
-  async check(): ReturnType<AgentProvider['check']> {
+  async check(): Promise<CheckResult> {
     if (!(await this.settings.get('apiKey'))) {
       return {
         state: 'needs_setup',
         detail: 'No API key yet.',
-        setup: ['Create a key at https://platform.openai.com/api-keys', 'Enter it in the settings under Agents and keys, or put OPENAI_API_KEY in the .env file and restart.'],
+        setup: ['Create a key at https://platform.openai.com/api-keys', 'Enter it in the settings under Tools and keys, or put OPENAI_API_KEY in the .env file and restart.'],
       };
     }
     try {
@@ -134,7 +138,7 @@ export class OpenAiProvider implements AgentProvider {
     return all.data
       .filter((m) => /^(gpt-\d|o\d|chat-latest)/.test(m.id) && !/(audio|realtime|transcribe|tts|image|search|instruct|live|embedding|moderation)/.test(m.id))
       .sort((a, b) => b.created - a.created)
-      .map((m) => ({ id: m.id, label: m.id }));
+      .map((m) => ({ id: m.id, label: m.id, ...(REASONS.test(m.id) ? { efforts: COMMON_EFFORTS } : {}) }));
   }
 
   open(ctx: SessionContext): Promise<AgentSession> {
@@ -155,8 +159,8 @@ export class CompatibleProvider implements AgentProvider {
   readonly label = 'Other (OpenAI-compatible)';
   readonly description = 'Any server that speaks the Chat Completions protocol, such as Ollama, LM Studio, vLLM, OpenRouter or Groq.';
   readonly docsUrl = null;
+  readonly lead = { name: 'Guest', head: 'crate' as const, color: '#8a6a4f' };
   readonly capabilities = { ...LOOP, webSearch: false };
-  readonly demo = false;
   readonly fields: AgentProvider['fields'] = ['baseUrl', 'apiKey', 'defaultModel'];
   private readonly settings: ProviderSettings;
   private readonly env: NodeJS.ProcessEnv;
@@ -167,11 +171,11 @@ export class CompatibleProvider implements AgentProvider {
 
   private async sdk(): Promise<OpenAI> {
     const baseURL = await this.settings.get('baseUrl');
-    if (!baseURL) throw new AppError(409, 'No server address is set.', { hint: 'Add one in the settings, under Agents and keys.' });
+    if (!baseURL) throw new AppError(409, 'No server address is set.', { hint: 'Add one in the settings, under Tools and keys.' });
     return new OpenAI({ baseURL, apiKey: (await this.settings.get('apiKey')) ?? 'not-needed', maxRetries: 2 });
   }
 
-  async check(): ReturnType<AgentProvider['check']> {
+  async check(): Promise<CheckResult> {
     if (!(await this.settings.get('baseUrl'))) {
       return { state: 'needs_setup', detail: 'No server address yet.', setup: ['Start your model server. For Ollama the address is http://localhost:11434/v1', 'Enter the address, and a key if the server needs one.', 'Choose a model that supports tool calling.'] };
     }

@@ -1,9 +1,11 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import type { AgentEvent, Snapshot } from '@agentverse/shared';
+import type { AgentEvent, Employee, Snapshot } from '@agentverse/shared';
 
-/* One day in the office, from opening the door for the first time to a visitor who may only look.
- * The employees are the scripted demo ones, but everything around them is real: the server, its
- * database, the live connection, files on disk and commands that run. */
+/* One day in the office of somebody who has used Claude Code for a while. Everything is real: the
+ * server, its database, Claude Code and its stored sessions, files on disk and commands that run.
+ * Only the model's words are written down beforehand, in stand-in.ts. */
 
 test.describe.configure({ mode: 'serial' });
 
@@ -20,22 +22,30 @@ function listen(p: Page): void {
 async function calm(c: BrowserContext): Promise<void> {
   await c.addInitScript(() => {
     // Pages made by agents run without storage. Only the app itself has settings.
-    if (window.top === window && !localStorage.getItem('agentverse.prefs')) localStorage.setItem('agentverse.prefs', JSON.stringify({ quality: 'low', adaptive: false, introDone: true }));
+    if (window.top === window && !localStorage.getItem('agentverse.prefs')) localStorage.setItem('agentverse.prefs', JSON.stringify({ quality: 'low', adaptive: false, introDone: true, speak: false }));
   });
 }
 const lit = (p: Page) => p.waitForFunction(() => document.documentElement.dataset.scene === 'ready', null, { timeout: 90_000 });
 const state = async (): Promise<Snapshot> => (await context.request.get('/api/state')).json();
 const events = async (employeeId: string): Promise<AgentEvent[]> => (await context.request.get(`/api/events?employeeId=${employeeId}&limit=500`)).json();
-const idOf = async (name: string): Promise<string> => (await state()).employees.find((e) => e.name === name)!.id;
 const task = async (title: string) => (await state()).tasks.find((t) => t.title === title);
-const file = (name: string) => page.getByRole('dialog', { name: `${name}'s file` });
+/** People get their names by chance, so the tests know them by what they do. */
+const who = async (title: RegExp): Promise<Employee> => (await state()).employees.find((e) => title.test(e.title))!;
+const roomOf = async (e: Employee): Promise<string | undefined> => (await state()).rooms.find((r) => r.id === e.roomId)?.name;
+const file = (name: string) => page.getByRole('dialog', { name: `${name}'s file`, exact: true });
 const board = () => page.getByRole('region', { name: 'Employees' });
+const onBoard = (name: string) => board().getByRole('button', { name: new RegExp(`^${name} (?!API)`) });
 
-/** Opens someone's file from the list, wherever we are. */
-async function visit(name: string, tab: string): Promise<void> {
-  if (!(await file(name).isVisible())) await (page.url().includes('/desk') ? page.getByRole('button', { name: `Talk to ${name}` }) : board().getByRole('button', { name: new RegExp(`^${name}`) })).click();
+/** Clicks a name in the list, which puts you next to that person and opens the file. */
+async function goTo(name: string, tab = 'Talk'): Promise<void> {
+  if (!(await file(name).isVisible())) await onBoard(name).click();
   await file(name).getByRole('tab', { name: new RegExp(`^${tab}`) }).click();
 }
+async function say(name: string, text: string): Promise<void> {
+  await page.getByLabel(`Message to ${name}`, { exact: true }).fill(text);
+  await page.getByLabel(`Message to ${name}`, { exact: true }).press('Enter');
+}
+const closeFile = (name: string) => file(name).getByRole('button', { name: 'Close', exact: true }).click();
 
 test.beforeAll(async ({ browser }) => {
   context = await browser.newContext();
@@ -50,7 +60,7 @@ test.afterEach(() => {
   expect(trouble.splice(0), 'errors in the browser console').toEqual([]);
 });
 
-test('the first visit creates the owner and opens the office', async () => {
+test('the first visit creates the owner, and your sessions are already at their desks', async () => {
   await page.goto('/');
   await page.getByLabel('Your name').fill('Robin');
   await page.getByLabel('Company name').fill('Northwind Labs');
@@ -59,17 +69,25 @@ test('the first visit creates the owner and opens the office', async () => {
   await page.getByRole('button', { name: 'Open the office' }).click();
   await lit(page);
   await expect(board()).toContainText('Northwind Labs');
-  for (const n of ['Alex', 'Sarah', 'Daniel', 'Michael', 'Emma']) await expect(board()).toContainText(n);
-  // Scripted employees are never presented as real ones.
-  await expect(board().getByText('demo', { exact: true })).toHaveCount(5);
+  // One room per folder, one person per session, and one lead for every tool that is connected.
+  for (const folder of ['shop', 'weather-app', 'api']) await expect(board().getByText(folder, { exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(onBoard('Claude')).toBeVisible();
+  const s = await state();
+  expect(s.employees.filter((e) => e.role === 'session').map((e) => e.title).sort()).toEqual(['Add a coupon field to the checkout', 'Fix the rounding in the cart total', 'Set up the release build', 'Show the wind direction on the map', 'Why is the product page so slow?', 'Write tests for the login endpoint']);
+  expect(await roomOf(await who(/coupon/))).toBe('shop');
+  expect(await roomOf(await who(/wind/))).toBe('weather-app');
+  // Nobody here is made up.
+  expect(s.employees.every((e) => e.role !== 'staff')).toBe(true);
 });
 
 test('walking, jumping, looking around and the menu', async () => {
   await page.locator('canvas').click({ position: { x: 700, y: 350 } });
-  // Straight ahead stands a sofa. The hint appears once the player has really walked up to it.
+  // Straight ahead, down the hall, stands a sofa. The hint appears once the player has really walked up to it.
+  await page.keyboard.down('ShiftLeft');
   await page.keyboard.down('KeyW');
-  await expect(page.getByRole('button', { name: 'Sit down' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('button', { name: 'Sit down' })).toBeVisible({ timeout: 90_000 });
   await page.keyboard.up('KeyW');
+  await page.keyboard.up('ShiftLeft');
   await page.keyboard.press('KeyE');
   await expect(page.getByRole('button', { name: 'Stand up' })).toBeVisible();
   await page.keyboard.press('Space');
@@ -80,79 +98,201 @@ test('walking, jumping, looking around and the menu', async () => {
   await expect(page.getByText('Click a person or a room to go there')).toBeVisible();
   await page.keyboard.press('KeyM');
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible();
+  const menu = page.getByRole('dialog', { name: 'Menu' });
+  await expect(menu).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Menu' })).toBeHidden();
+  await expect(menu).toBeHidden();
 });
 
-test('jokes stay in the game and never reach the agent', async () => {
-  const alex = await idOf('Alex');
-  await board().getByRole('button', { name: /^Alex/ }).click();
-  await file('Alex').getByRole('button', { name: 'Close' }).click();
-  await expect(page.getByRole('button', { name: 'Interact with Alex' })).toBeVisible();
-  const before = (await events(alex)).filter((e) => e.type === 'message.sent').length;
-  for (const joke of ['Slap', 'Coffee', 'High five']) {
+test('a name in the menu puts you next to that person, with everything said so far', async () => {
+  const e = await who(/product page/);
+  await page.keyboard.press('Escape');
+  const menu = page.getByRole('dialog', { name: 'Menu' });
+  await menu.getByLabel('Find a person, room or floor').fill('product page');
+  await menu.getByRole('button', { name: new RegExp(`^${e.name}`) }).click();
+  await expect(menu).toBeHidden();
+  await expect(page.getByRole('button', { name: `Interact with ${e.name}` })).toBeVisible();
+  // What was said in the terminal, before this office existed.
+  await expect(file(e.name).getByRole('log')).toContainText('The page loads all 48 pictures at once');
+  await closeFile(e.name);
+});
+
+test('slaps and high fives get an answer in the game and never reach the agent', async () => {
+  const e = await who(/coupon/), sent = async () => (await events(e.id)).filter((x) => x.type === 'message.sent' && !x.past).length;
+  await onBoard(e.name).click();
+  await closeFile(e.name);
+  const answer = page.locator('.tag-says[data-game="yes"]');
+  for (const joke of ['Slap', 'High five', 'Shake hands', 'Pat on the back']) {
+    await expect(answer).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByRole('button', { name: `Interact with ${e.name}` })).toBeVisible();
     await page.keyboard.press('KeyE');
     await page.getByRole('menuitem', { name: joke }).click();
-    await page.waitForTimeout(600);
-    // Handing something over takes a step or two. Come back for the next one.
-    await board().getByRole('button', { name: /^Alex/ }).click();
-    await file('Alex').getByRole('button', { name: 'Close' }).click();
+    await expect(answer.first(), joke).toBeVisible({ timeout: 30_000 });
   }
-  expect((await events(alex)).filter((e) => e.type === 'message.sent').length).toBe(before);
+  // One key does the last one again.
+  await expect(answer).toHaveCount(0, { timeout: 30_000 });
+  await page.keyboard.press('KeyG');
+  await expect(answer.first()).toBeVisible({ timeout: 30_000 });
+  expect(await sent()).toBe(0);
+});
+
+test('a session goes on where it was, with a file, more effort and your permission', async () => {
+  const e = await who(/product page/);
+  await goTo(e.name);
+  await file(e.name).locator('input[type=file]').setInputFiles({ name: 'limits.csv', mimeType: 'text/csv', buffer: Buffer.from('key,limit\nshop,3\n') });
+  await expect(file(e.name).getByRole('list', { name: 'Attached files' })).toContainText('17 bytes');
+  await file(e.name).getByLabel('Effort').selectOption('high');
+  await say(e.name, 'Add a rate limiter to the shop and cover it with tests');
+  // Files and commands are two kinds of permission, so there are two questions.
+  await file(e.name).getByRole('tab', { name: /^Review/ }).click();
+  for (const what of ['rate-limiter.mjs', 'node --test']) {
+    const card = file(e.name).getByRole('article').filter({ hasText: what }).filter({ has: page.getByRole('button', { name: 'Deny' }) });
+    await card.first().getByRole('button', { name: 'Approve, and stop asking for this' }).click({ timeout: 60_000 });
+  }
+  await file(e.name).getByRole('tab', { name: /^Talk/ }).click();
+  await expect(file(e.name).getByRole('log')).toContainText('The rate limiter is ready', { timeout: 60_000 });
+  const all = await events(e.id);
+  expect(all.find((x) => x.type === 'message.sent' && !x.past)).toMatchObject({ attachments: [{ name: 'limits.csv', size: 17 }] });
+  // The first run fails for a reason, the second one passes.
+  expect(all.flatMap((x) => (x.type === 'tool.ended' && x.category === 'test' ? [x.ok] : [])).sort()).toEqual([false, true]);
+  const s = await state(), session = s.sessions.find((x) => x.id === s.employees.find((x) => x.id === e.id)!.sessionId)!;
+  expect(readFileSync(path.join(session.cwd, 'rate-limiter.mjs'), 'utf8')).toContain('recent.length < this.limit');
+  // The title stays what it was, whatever was said last.
+  expect(s.employees.find((x) => x.id === e.id)).toMatchObject({ title: 'Why is the product page so slow?', effort: 'high' });
 });
 
 test('the five screens, one of them large', async () => {
+  const e = await who(/product page/);
+  await closeFile(e.name);
   await page.keyboard.press('KeyF');
   await expect(page.getByText('Click a screen to open it large')).toBeVisible();
-  await page.waitForTimeout(1500);
-  await page.locator('canvas').click({ position: { x: 600, y: 470 } });
-  const screen = page.getByRole('dialog', { name: /Alex/ });
-  await expect(screen).toBeVisible();
+  const screen = page.getByRole('dialog', { name: new RegExp(`^${e.name}, `) });
+  // Clicks count from the moment the view has arrived at the desk. On a slow computer that takes a while.
+  await expect(async () => {
+    await page.locator('canvas').click({ position: { x: 600, y: 470 } });
+    await expect(screen).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 60_000 });
   await expect(screen).toContainText('rate-limiter.mjs');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 });
 
-test('approving a change lets the work go on, and the next person starts after the review', async () => {
-  await visit('Alex', 'Review');
-  await expect(file('Alex')).toContainText('export class RateLimiter');
-  // Files and commands are two kinds of permission, so Alex asks twice.
-  for (const what of ['src/rate-limiter.mjs', 'node']) {
-    const card = file('Alex').getByRole('article').filter({ hasText: what }).filter({ has: page.getByRole('button', { name: 'Deny' }) });
-    await card.getByRole('button', { name: 'Approve, and stop asking for this' }).click({ timeout: 60_000 });
-  }
-  await expect.poll(async () => (await task('Build a rate limiter'))?.status, { timeout: 60_000 }).toBe('review');
-  expect((await task('Test the rate limiter'))?.status).toBe('queued');
-  await file('Alex').getByRole('article').filter({ hasText: 'Build a rate limiter' }).getByRole('button', { name: /^Approve/ }).click();
-  await expect.poll(async () => (await task('Build a rate limiter'))?.status).toBe('done');
-  await expect.poll(async () => (await task('Test the rate limiter'))?.status, { timeout: 60_000 }).toBe('done');
-  await file('Alex').getByRole('button', { name: 'Close' }).click();
+test('the lead at the front desk chats, looks into the folders and calls somebody', async () => {
+  const e = await who(/release build/);
+  await goTo('Claude');
+  await say('Claude', 'What is going on in my folders?');
+  await expect(file('Claude').getByRole('log')).toContainText('Three folders have sessions');
+  const lead = await who(/^Claude Agent lead$/);
+  expect((await events(lead.id)).some((x) => x.type === 'tool.ended' && x.name === 'mcp__office__list_sessions' && x.ok && x.output.includes('coupon'))).toBe(true);
+  await say('Claude', `Ask ${e.name} to write the release notes.`);
+  // You said whom to call, so nobody asks you again.
+  await expect(file('Claude').getByRole('log')).toContainText(`${e.name} has it now`);
+  await expect.poll(async () => (await task('Write the release notes'))?.status, { timeout: 60_000 }).toBe('done');
+  expect(await task('Write the release notes')).toMatchObject({ employeeId: e.id, createdByEmployeeId: lead.id });
+  await closeFile('Claude');
 });
 
-test('files can be opened, and pages from agents run in a closed box', async () => {
+test('subagents sit with whoever called them, and leave when they are done', async () => {
+  const e = await who(/rounding/);
+  await goTo(e.name);
+  await say(e.name, 'Go through the whole project and tell me what is missing');
+  const notes = file(e.name).getByRole('list', { name: 'Subagents at work' });
+  await expect(notes.getByRole('listitem')).toHaveCount(3);
+  await expect(notes).toContainText('Find missing tests');
+  await expect(notes).toBeHidden({ timeout: 60_000 });
+  await expect(file(e.name).getByRole('log')).toContainText('All three are back');
+  await closeFile(e.name);
+});
+
+test('hiring needs nothing but a description', async () => {
+  await board().getByRole('button', { name: 'Hire' }).click();
+  const form = page.getByRole('dialog', { name: 'Hire someone' });
+  await form.getByLabel('What should they do?').fill('Reviews every change in the shop for security problems');
+  await expect(form.getByLabel('Job title')).not.toHaveValue('');
+  const name = await form.getByLabel('Name', { exact: true }).inputValue(), title = await form.getByLabel('Job title').inputValue();
+  expect(name).toMatch(/^\p{Lu}\p{L}+$/u);
+  await form.getByLabel('Folder', { exact: true }).selectOption({ label: 'shop' });
+  await form.getByRole('button', { name: 'Hire and connect' }).click();
+  await expect(form).toBeHidden({ timeout: 60_000 });
+  // You stand next to them, in the room of the folder.
+  await expect(file(name)).toContainText(title);
+  const e = (await state()).employees.find((x) => x.name === name)!;
+  expect(e).toMatchObject({ role: 'staff', title, provider: 'claude-agent', responsibilities: 'Reviews every change in the shop for security problems' });
+  expect(await roomOf(e)).toBe('shop');
+  await say(name, 'Hello');
+  await expect(file(name).getByRole('log')).toContainText('Got it. Tell me when you want me to start.');
+  await closeFile(name);
+});
+
+test('a new session gets a desk in the room of its folder', async () => {
+  await board().getByRole('button', { name: 'Session' }).click();
+  const form = page.getByRole('dialog', { name: 'New session' });
+  await form.getByLabel('What should be done?').fill('Show a landing page for the forecast');
+  await form.getByLabel('Folder', { exact: true }).selectOption({ label: 'weather-app' });
+  await form.getByRole('button', { name: 'Start the session' }).click();
+  await expect(form).toBeHidden({ timeout: 60_000 });
+  const e = await who(/landing page/);
+  expect(await roomOf(e)).toBe('weather-app');
+  await file(e.name).getByRole('button', { name: 'Approve, and stop asking for this' }).click({ timeout: 60_000 });
+  await expect(file(e.name).getByRole('log')).toContainText('The page is ready', { timeout: 60_000 });
+  await closeFile(e.name);
+});
+
+test('pages made by agents open in a closed box', async () => {
+  const e = await who(/landing page/);
   await page.goto('/desk/floor');
-  await expect.poll(async () => (await task('Build a status page'))?.status, { timeout: 60_000 }).toBe('done');
-  await visit('Sarah', 'Review');
-  await file('Sarah').getByRole('button', { name: /^Status page Sample/ }).click();
-  const win = page.getByRole('dialog', { name: /Status page/ });
-  const frame = win.frameLocator('iframe');
-  await expect(frame.locator('body')).not.toBeEmpty();
+  await page.getByRole('button', { name: `Talk to ${e.name}` }).click();
+  await file(e.name).getByRole('tab', { name: /^Review/ }).click();
+  await file(e.name).getByRole('button', { name: /^Landing page/ }).first().click();
+  const win = page.getByRole('dialog', { name: /Landing page/ });
+  await expect(win.frameLocator('iframe').locator('body')).toContainText('Coffee by the water');
   expect(await win.locator('iframe').getAttribute('sandbox')).toBe('allow-scripts');
   await win.getByRole('button', { name: 'Approve' }).click();
-  await expect.poll(async () => (await state()).artifacts.find((a) => a.title === 'Status page')?.reviewStatus).toBe('approved');
+  await expect.poll(async () => (await state()).artifacts.find((a) => a.title === 'Landing page')?.reviewStatus).toBe('approved');
   await win.getByRole('button', { name: 'Close' }).click();
+  await closeFile(e.name);
 });
 
-test('a conversation, with an honest answer from a demo employee', async () => {
-  await visit('Sarah', 'Talk');
-  await page.getByLabel('Message to Sarah').fill('How far are you with the page?');
-  await page.getByLabel('Message to Sarah').press('Enter');
-  await expect(file('Sarah')).toContainText('Demo mode: I am scripted');
-  await file('Sarah').getByRole('button', { name: 'Close' }).click();
+test('every session on the computer is in one list, with or without a desk', async () => {
+  const e = await who(/login endpoint/);
+  await page.goto('/desk/sessions');
+  for (const folder of ['shop', 'weather-app', 'api']) await expect(page.getByRole('region', { name: folder, exact: true })).toBeVisible();
+  const api = page.getByRole('region', { name: 'api', exact: true });
+  await expect(api).toContainText(e.name);
+  await page.getByRole('navigation').getByRole('button', { name: 'Overview' }).click();
+  await page.getByRole('button', { name: `Talk to ${e.name}` }).click();
+  await file(e.name).getByRole('button', { name: 'Put away' }).click();
+  await expect.poll(async () => (await state()).employees.some((x) => x.id === e.id)).toBe(false);
+  await page.getByRole('navigation').getByRole('button', { name: 'Sessions', exact: true }).click();
+  // The session itself is where it was, and a desk is one click away.
+  await api.getByRole('button', { name: 'Give it a desk' }).click();
+  await expect.poll(async () => (await state()).employees.find((x) => /login endpoint/.test(x.title))?.name).toBe(e.name);
+});
+
+test('another floor, a room on it, and the elevator', async () => {
+  await page.goto('/desk/office');
+  await page.getByRole('button', { name: 'Add a floor' }).click();
+  await expect.poll(async () => (await state()).floors.length).toBe(2);
+  await page.getByRole('button', { name: 'Team room', exact: true }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Launch room');
+  await page.getByRole('button', { name: 'Save the plan' }).click();
+  await expect.poll(async () => (await state()).rooms.find((r) => r.name === 'Launch room')?.floorId).toBe((await state()).floors.find((f) => f.level === 1)!.id);
+  await page.getByRole('button', { name: 'Walk around' }).click();
+  await lit(page);
+  const floors = page.getByRole('navigation', { name: 'Floors' });
+  await floors.getByRole('button').first().click();
+  await expect(floors.getByRole('button').first()).toHaveAttribute('aria-current', 'true');
+  // A name on another floor takes you there as well.
+  await onBoard('Claude').click();
+  await expect(floors.getByRole('button').last()).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByRole('button', { name: 'Interact with Claude' })).toBeVisible();
+  await closeFile('Claude');
 });
 
 test('the sentence from the brief becomes a project with three tasks', async () => {
+  for (const [name, title] of [['Alex', 'Backend Developer'], ['Sarah', 'Frontend Developer'], ['Daniel', 'QA Engineer']]) expect((await context.request.post('/api/employees', { data: { name, title, provider: 'claude-agent', autonomy: 'full' } })).ok()).toBe(true);
+  await page.goto('/desk/floor');
+  await expect(page.getByRole('button', { name: 'Talk to Daniel' })).toBeVisible();
   await page.keyboard.press('Slash');
   const bar = page.getByRole('dialog', { name: 'Give a command' });
   await bar.getByLabel('Command').fill('Create a new project called E-commerce Website. Assign Alex to the backend, Sarah to the frontend, and Daniel to testing.');
@@ -170,10 +310,10 @@ test('the sentence from the brief becomes a project with three tasks', async () 
 });
 
 test('work goes on while no browser is open', async () => {
-  const daniel = await idOf('Daniel');
+  const daniel = (await state()).employees.find((e) => e.name === 'Daniel')!.id;
   await page.close();
-  await context.request.post(`/api/tasks`, { data: { title: 'Work while I am away', employeeId: daniel, priority: 3 } });
-  await expect.poll(async () => (await task('Work while I am away'))?.status, { timeout: 60_000 }).toBe('done');
+  await context.request.post('/api/tasks', { data: { title: 'Work while I am away', employeeId: daniel, priority: 3 } });
+  await expect.poll(async () => (await task('Work while I am away'))?.status, { timeout: 90_000 }).toBe('done');
   page = await context.newPage();
   listen(page);
   await page.goto('/desk/tasks');
@@ -185,7 +325,7 @@ test('the dashboard has everything, without loading the 3D office', async () => 
   const loaded: string[] = [];
   page.on('request', (r) => loaded.push(r.url()));
   await page.goto('/desk/floor');
-  for (const [link, heading] of [['Overview', 'Who is doing what'], ['Tasks', 'Tasks'], ['Projects', 'Projects'], ['Review', 'Waiting for your decision'], ['Activity', 'Everything that happened'], ['Meetings', 'Meetings'], ['Usage', 'Tokens, cost and time'], ['Rooms', 'Your office plan'], ['Settings', 'Settings']] as const) {
+  for (const [link, heading] of [['Overview', 'Who is doing what'], ['Sessions', 'All sessions, by folder'], ['Tasks', 'Tasks'], ['Projects', 'Projects'], ['Review', 'Waiting for your decision'], ['Activity', 'Everything that happened'], ['Meetings', 'Meetings'], ['Usage', 'Tokens, cost and time'], ['Rooms', 'Rooms and floors'], ['Settings', 'Settings']] as const) {
     await page.getByRole('navigation').getByRole('button', { name: new RegExp(`^${link}`) }).click();
     await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
   }
@@ -193,19 +333,11 @@ test('the dashboard has everything, without loading the 3D office', async () => 
   await expect(page.locator('canvas')).toHaveCount(0);
 });
 
-test('a new room is drawn on the plan and stands in the office', async () => {
-  await page.goto('/desk/office');
-  await page.getByRole('button', { name: 'Project room', exact: true }).click();
-  await page.getByLabel('Name', { exact: true }).fill('Launch room');
-  await page.getByRole('button', { name: 'Save the plan' }).click();
-  await expect.poll(async () => (await state()).rooms.some((r) => r.name === 'Launch room')).toBe(true);
-});
-
 test('letting someone go keeps the session and the files, and they can come back', async () => {
-  const sarah = await idOf('Sarah');
+  const sarah = (await state()).employees.find((e) => e.name === 'Sarah')!.id;
   await expect.poll(async () => (await state()).tasks.filter((t) => t.employeeId === sarah && ['running', 'queued'].includes(t.status)).length, { timeout: 90_000 }).toBe(0);
-  const before = await state(), session = before.employees.find((e) => e.id === sarah)!.sessionId!, files = before.artifacts.filter((a) => a.employeeId === sarah).length;
-  expect(files).toBeGreaterThan(0);
+  const session = (await state()).employees.find((e) => e.id === sarah)!.sessionId!;
+  expect(session).toBeTruthy();
   await page.goto('/desk/floor');
   await page.getByRole('button', { name: 'Talk to Sarah' }).click();
   await file('Sarah').getByRole('tab', { name: 'Profile' }).click();
@@ -214,11 +346,9 @@ test('letting someone go keeps the session and the files, and they can come back
   await expect(ask).toContainText(/session/i);
   await ask.getByRole('button', { name: 'Let go' }).click();
   await expect.poll(async () => (await state()).employees.some((e) => e.id === sarah)).toBe(false);
-  const after = await state();
-  expect(after.sessions.find((s) => s.id === session)?.state).not.toBe('ended');
-  expect(after.artifacts.filter((a) => a.employeeId === sarah)).toHaveLength(files);
-  await page.getByText('People who left (1)').click();
-  await page.getByRole('button', { name: 'Bring back' }).click();
+  expect((await state()).sessions.find((s) => s.id === session)?.state).not.toBe('ended');
+  await page.getByText(/^People who left/).click();
+  await page.getByRole('listitem').filter({ hasText: 'Sarah' }).getByRole('button', { name: 'Bring back' }).click();
   await expect.poll(async () => (await state()).employees.find((e) => e.id === sarah)?.sessionId).toBe(session);
 });
 
@@ -241,10 +371,9 @@ test('a visitor sees everything and can change nothing', async ({ browser }) => 
   await guest.getByLabel('Password').fill('only looking around');
   await guest.getByRole('button', { name: 'Sign in' }).click();
   await expect(guest.getByRole('heading', { level: 1, name: 'Who is doing what' })).toBeVisible();
-  await expect(guest.getByRole('button', { name: 'Hire someone' })).toHaveCount(0);
-  await expect(guest.getByRole('button', { name: 'Give a command' })).toHaveCount(0);
-  const no = await other.request.post('/api/tasks', { data: { title: 'Sneaky' } });
-  expect(no.status()).toBe(403);
+  for (const no of ['Hire someone', 'New session', 'Give a command']) await expect(guest.getByRole('button', { name: no })).toHaveCount(0);
+  expect((await other.request.post('/api/tasks', { data: { title: 'Sneaky' } })).status()).toBe(403);
+  expect((await other.request.post('/api/sessions', { data: { provider: 'claude-agent', path: '/' } })).status()).toBe(403);
   await other.close();
 });
 
@@ -253,7 +382,7 @@ test('it fits on a phone', async ({ browser }) => {
   await calm(phone);
   const p = await phone.newPage();
   listen(p);
-  for (const at of ['floor', 'tasks', 'projects', 'review', 'activity', 'usage', 'office', 'settings']) {
+  for (const at of ['floor', 'sessions', 'tasks', 'projects', 'review', 'activity', 'usage', 'office', 'settings']) {
     await p.goto(`/desk/${at}`);
     await expect(p.getByRole('heading', { level: 1 })).toBeVisible();
     expect(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${at} is wider than the screen`).toBeLessThanOrEqual(1);

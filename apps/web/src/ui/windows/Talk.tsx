@@ -1,13 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { describeEvent, isBusy, isQuestion, oneLine, type AgentEvent, type Employee, type EventOf, type MessageMode } from '@agentverse/shared';
 import { browserCanListen, hush, say, startListening, stopListening, tell, useVoice } from '../../audio/voice.ts';
-import { list, useCanManage, useLive, useOffice } from '../../state/office.ts';
+import { ApiFailure, api } from '../../net/api.ts';
+import { list, mergeHistory, useCanManage, useLive, useOffice } from '../../state/office.ts';
 import { usePrefs } from '../../state/prefs.ts';
-import { openArtifact, problem } from '../../state/ui.ts';
+import { openArtifact, problem, useUi } from '../../state/ui.ts';
+import { AttachButton, AttachList, DropZone, FileChips, onPasteFiles, useAttachments, type Attachments } from '../attach.tsx';
+import { QuickPicks } from '../forms.tsx';
 import { Icon, type IconName } from '../icons.tsx';
-import { Ago, Button, Empty, Markdown, cx } from '../kit.tsx';
+import { Ago, Button, Empty, Markdown, NOTE_COLORS, cx } from '../kit.tsx';
 import { Note, PersonLink, useHistory } from '../parts.tsx';
 import { ApprovalCard } from './ApprovalCard.tsx';
+import { SessionBar } from './SessionBar.tsx';
 
 type Item =
   | { kind: 'said'; key: number; e: EventOf<'message.sent'> | EventOf<'message.reply'> | EventOf<'meeting.spoke'> }
@@ -22,6 +26,12 @@ function conversation(events: AgentEvent[]): Item[] {
   const out: Item[] = [];
   for (const e of events) {
     const last = out[out.length - 1];
+    if (e.type === 'tool.ended' && last?.kind !== 'work') {
+      // Something else happened in between. The result belongs to where the work began.
+      const began = out.findLast((i) => i.kind === 'work' && i.events.some((x) => x.type === 'tool.started' && x.callId === e.callId));
+      if (began?.kind === 'work') began.events.push(e);
+      continue;
+    }
     if (e.type === 'message.sent' || e.type === 'meeting.spoke' || (e.type === 'message.reply' && !e.subagent)) out.push({ kind: 'said', key: e.seq, e });
     else if (WORK.has(e.type) || (e.type === 'message.reply' && e.subagent)) {
       if (last?.kind === 'work') last.events.push(e);
@@ -56,38 +66,96 @@ function sumUp(events: AgentEvent[]): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** Brings in what was said in a session before it came into this office, for example in a terminal. */
+function usePast(e: Employee): boolean {
+  const [loading, setLoading] = useState(!!e.sessionId);
+  useEffect(() => {
+    if (!e.sessionId) return setLoading(false);
+    let on = true;
+    setLoading(true);
+    api.loadPast(e.id).then(async (r) => {
+      if (r.imported) mergeHistory(e.id, await api.events({ employeeId: e.id, limit: 400 }));
+    }).catch(() => undefined).finally(() => on && setLoading(false));
+    return () => void (on = false);
+  }, [e.id, e.sessionId]);
+  return loading;
+}
+
+const none: AgentEvent[] = [];
 export function Talk({ e }: { e: Employee }) {
-  const events = useOffice((s) => s.eventsOf[e.id]);
-  const items = useMemo(() => conversation(events ?? []), [events]);
-  const { more, end, loading } = useHistory(e.id);
+  const events = useOffice((s) => s.eventsOf[e.id]) ?? none;
+  const items = useMemo(() => {
+    // One conversation at a time. The others are in the list above.
+    const several = new Set(events.flatMap((x) => (x.sessionId ? [x.sessionId] : []))).size > 1;
+    return conversation(several && e.sessionId ? events.filter((x) => !x.sessionId || x.sessionId === e.sessionId) : events);
+  }, [events, e.sessionId]);
+  const { more, end, loading } = useHistory(e.id), reading = usePast(e), files = useAttachments();
   const box = useRef<HTMLDivElement>(null), stuck = useRef(true), height = useRef(0);
   const typing = useLive((s) => s.streams[e.id]?.text?.text);
+  // Files that were dropped on this person in the office.
+  const handed = useUi((s) => (s.handed?.id === e.id ? s.handed.files : null));
+  useEffect(() => {
+    if (!handed) return;
+    files.add(handed);
+    useUi.setState({ handed: null });
+  }, [handed]);
 
   // Stay at the newest message, unless the reader scrolled up. Older ones load above without a jump.
   useLayoutEffect(() => {
     const b = box.current;
     if (!b) return;
-    if (stuck.current) b.scrollTop = b.scrollHeight;
+    if (!items.length) b.scrollTop = 0;
+    else if (stuck.current) b.scrollTop = b.scrollHeight;
     else if (loading) height.current = b.scrollHeight;
     else if (height.current) {
       b.scrollTop += b.scrollHeight - height.current;
       height.current = 0;
     }
-  }, [items, typing, loading]);
+  }, [items, typing, loading, reading]);
 
   return (
-    <div className="flex h-full flex-col">
+    <DropZone a={files} text={`Drop files for ${e.name}`} className="flex h-full flex-col">
+      <SessionBar e={e} />
+      <Subagents e={e} />
       <div ref={box} onScroll={(x) => {
         const b = x.currentTarget;
         stuck.current = b.scrollHeight - b.scrollTop - b.clientHeight < 60;
       }} className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto px-4 py-4" role="log" aria-label={`Conversation with ${e.name}`}>
         {!end && items.length > 20 && <Button small look="quiet" className="justify-self-center" disabled={loading} onClick={more}>{loading ? 'Loading…' : 'Show earlier messages'}</Button>}
-        {!items.length && !loading && <Empty title={`You have not talked with ${e.name} yet`}>Say what you need. {e.status === 'offline' ? 'A session starts by itself with your first message.' : ''}</Empty>}
+        {!items.length && (loading || reading ? <p className="py-8 text-center text-ink2" role="status">Reading the conversation…</p> : <Beginning e={e} />)}
         {items.map((i) => <Row key={i.key} i={i} e={e} />)}
         <Now e={e} />
       </div>
-      <Composer e={e} />
-    </div>
+      <Composer e={e} files={files} />
+    </DropZone>
+  );
+}
+
+/** Who works for them right now. */
+function Subagents({ e }: { e: Employee }) {
+  if (!e.helpers?.length) return null;
+  return (
+    <ul aria-label="Subagents at work" className="flex shrink-0 gap-2 overflow-x-auto border-b border-rule bg-well px-3 py-2">
+      {e.helpers.map((h, i) => (
+        <li key={h.id} title={h.doing ? `${h.name}: ${h.doing}` : h.name} className="w-48 shrink-0 rounded-xs px-2.5 py-1.5 text-[#1d2740] shadow-[0_1px_3px_rgb(29_39_64/0.25)]" style={{ background: NOTE_COLORS[i % NOTE_COLORS.length] }}>
+          <b className="block truncate font-head text-[14.5px] font-medium leading-5">{h.name}</b>
+          <span className="block truncate text-[13px] leading-4.5">{h.doing || 'Getting started'}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What to say first. A lead can do more than people expect, so there are examples. */
+function Beginning({ e }: { e: Employee }) {
+  const may = useCanManage(), folder = useOffice((s) => list(s.rooms).find((r) => r.kind === 'project')?.name), who = useOffice((s) => list(s.employees).find((x) => x.role === 'staff')?.name);
+  if (e.role !== 'lead') return <Empty title={e.role === 'session' ? 'This session has no messages yet' : `You have not talked with ${e.name} yet`}>Say what you need. {e.status === 'offline' ? 'The session starts by itself with your first message.' : ''}</Empty>;
+  const ideas = ['What is going on in my folders?', folder ? `Start a session in ${folder} that looks for bugs` : 'Start a session in one of my folders', who ? `Ask ${who} to check the latest changes` : 'Hire someone who reviews my code'];
+  return (
+    <Empty title={`${e.name} is all ears`} tight>
+      <p>Chat about anything. {e.name} can also look at your sessions, start new ones, hire people and hand work to them.</p>
+      {may && <div className="mt-3 grid gap-1.5">{ideas.map((x) => <button key={x} type="button" onClick={() => window.dispatchEvent(new CustomEvent('agentverse:write', { detail: { id: e.id, text: x } }))} className="rounded-full border border-rule bg-sheet px-4 py-1.5 text-ink hover:border-pen hover:bg-pen-soft">{x}</button>)}</div>}
+    </Empty>
   );
 }
 
@@ -111,6 +179,7 @@ function Bubble({ x, e }: { x: Extract<Item, { kind: 'said' }>['e']; e: Employee
       <div className={cx('rounded-xl px-3.5 py-2.5', mine ? 'rounded-br-sm bg-pen-soft' : 'rounded-bl-sm border border-rule bg-sheet')}>
         {x.type === 'message.reply' || x.type === 'meeting.spoke' ? <Markdown text={text} /> : <p className="whitespace-pre-wrap break-words">{text}</p>}
         {long && <button type="button" className="mt-1 text-[14px] text-pen underline" onClick={() => setAll(!all)}>{all ? 'Show less' : 'Show all'}</button>}
+        {x.type === 'message.sent' && x.attachments && <FileChips files={x.attachments} className={text ? 'mt-2' : ''} />}
       </div>
       <p className={cx('flex flex-wrap items-center gap-x-2 text-[13px] text-ink3', mine && 'justify-end')}>
         {other ? <span><PersonLink id={other.id} /> {FROM[(x as EventOf<'message.sent'>).mode] ?? 'wrote'}</span> : mine ? <span>{x.type === 'message.sent' && x.voice ? 'You said this' : x.type === 'message.sent' && x.from.kind === 'system' ? x.from.name : 'You'}{x.type === 'message.sent' && FROM[x.mode] && x.from.kind === 'ceo' ? ` (${FROM[x.mode]})` : ''}</span> : <span>{e.name}</span>}
@@ -180,43 +249,62 @@ function Now({ e }: { e: Employee }) {
 /* ---------- writing and speaking ---------- */
 
 type Mode = 'instruction' | 'question' | 'feedback';
-function Composer({ e }: { e: Employee }) {
+function Composer({ e, files }: { e: Employee; files: Attachments }) {
   const may = useCanManage();
   const session = useOffice((s) => (e.sessionId ? s.sessions[e.sessionId] : undefined));
   const can = useOffice((s) => s.providers[e.provider]?.capabilities);
   const observed = session?.origin === 'observed' && e.status !== 'offline';
   const working = useOffice((s) => list(s.tasks).some((t) => t.employeeId === e.id && (t.status === 'running' || t.status === 'review')));
   const [text, setText] = useState(''), [mode, setMode] = useState<Mode | null>(null), [cut, setCut] = useState(false), [busy, setBusy] = useState(false);
+  /** What could not be sent, because another program has the session open. */
+  const [held, setHeld] = useState<{ text: string; as: Mode } | null>(null);
   const v = useVoice();
   const speak = usePrefs((s) => s.speak);
   const input = useRef<HTMLTextAreaElement>(null);
-  const active = isBusy(e.status);
+  const active = isBusy(e.status), staff = e.role === 'staff';
   // Until you choose, a question is asked on the side and everything else is an instruction.
   const now: Mode = observed ? 'question' : (mode ?? (isQuestion(text) ? 'question' : 'instruction'));
 
   useEffect(() => {
     if (matchMedia('(pointer: fine)').matches) input.current?.focus({ preventScroll: true });
   }, [e.id]);
+  useEffect(() => {
+    // Examples are written into the field. You send them yourself.
+    const f = (x: Event) => {
+      const d = (x as CustomEvent<{ id: string; text: string }>).detail;
+      if (d.id !== e.id) return;
+      setText(d.text);
+      input.current?.focus({ preventScroll: true });
+    };
+    window.addEventListener('agentverse:write', f);
+    return () => window.removeEventListener('agentverse:write', f);
+  }, [e.id]);
 
   if (!may) return <div className="border-t border-rule p-3"><Note icon="eye">Your account can read along. Ask the owner if you want to give instructions.</Note></div>;
 
-  const send = async (said: string, as: Mode | 'report') => {
+  const send = async (said: string, as: Mode | 'report', takeOver = false) => {
     if (busy) return;
     setBusy(true);
     try {
-      await tell(e.id, said, { mode: as, interrupt: cut && as !== 'question' && as !== 'report' });
-      if (as !== 'report') setText('');
+      await tell(e.id, said, { mode: as, interrupt: cut && as !== 'question' && as !== 'report', ...(as === 'report' ? {} : { attachments: files.ids }), takeOver });
+      if (as !== 'report') {
+        setText('');
+        files.clear();
+      }
       setCut(false);
       setMode(null);
+      setHeld(null);
     } catch (x) {
-      problem(x);
+      if (x instanceof ApiFailure && x.code === 'elsewhere' && as !== 'report') setHeld({ text: said, as });
+      else problem(x);
     }
     setBusy(false);
     input.current?.focus({ preventScroll: true });
   };
+  const ready = (!!text.trim() || files.ids.length > 0) && !files.busy;
   const submit = (x: FormEvent) => {
     x.preventDefault();
-    if (text.trim()) void send(text.trim(), now);
+    if (ready) void send(text.trim(), now);
   };
   const keys = (k: KeyboardEvent<HTMLTextAreaElement>) => {
     if (k.key === 'Enter' && !k.shiftKey && !k.nativeEvent.isComposing) {
@@ -229,31 +317,44 @@ function Composer({ e }: { e: Employee }) {
       k.currentTarget.blur();
     }
   };
-  const hint = now === 'question' ? (active && can?.asides ? `${e.name} answers on the side. The work goes on.` : '') : active ? (cut ? 'The current work stops first.' : `${e.name} gets this with the next step.`) : working && now === 'instruction' ? 'This belongs to the open task.' : '';
+  const hint = now === 'question' ? (active && can?.asides && !files.items.length ? `${e.name} answers on the side. The work goes on.` : '') : active ? (cut ? 'The current work stops first.' : `${e.name} gets this with the next step.`) : working && now === 'instruction' ? 'This belongs to the open task.' : '';
+  const wish = e.role === 'lead' ? `Ask ${e.name} anything` : now === 'question' ? `Ask ${e.name} something` : now === 'feedback' ? `Tell ${e.name} what was good or should change` : `Tell ${e.name} what to do`;
+  // A chat needs no buttons for what kind of sentence it is. They matter when somebody is at work.
+  const kinds = !observed && (staff || active);
 
   return (
     <form onSubmit={submit} className="grid gap-2 border-t border-rule bg-well p-3">
-      {observed && <Note icon="eye">You are watching a session that runs somewhere else. You can ask about it. To give instructions, take it over.</Note>}
-      <div className="flex flex-wrap items-center gap-1.5 text-[14px]">
-        {!observed && (['instruction', 'question', 'feedback'] as const).map((m) => (
-          <button key={m} type="button" aria-pressed={now === m} onClick={() => setMode(m)} className={cx('min-h-7 rounded-full border px-2.5 font-head', now === m ? 'border-pen bg-pen text-on-pen' : 'border-rule bg-sheet text-ink2 hover:text-ink')}>{{ instruction: 'Instruction', question: 'Question', feedback: 'Feedback' }[m]}</button>
-        ))}
-        <button type="button" disabled={busy} onClick={() => void send('Give me a short status report.', 'report')} className="min-h-7 rounded-full border border-rule bg-sheet px-2.5 font-head text-ink2 hover:text-ink disabled:opacity-50">Ask for a report</button>
-        {active && can?.interrupt && now !== 'question' && (
-          <label className="ml-auto flex items-center gap-1.5 text-ink2"><input type="checkbox" className="accent-pen" checked={cut} onChange={(x) => setCut(x.target.checked)} />Interrupt first</label>
-        )}
-      </div>
+      {observed && <Note icon="eye">This session runs in another program right now, and you see it live. You can ask about it on the side. To give instructions, continue it here.</Note>}
+      {held && (
+        <Note tone="needs-you">
+          <p>Another program still has this session open, for example a terminal. Close it there first. When two programs write to one session, its history gets mixed up.</p>
+          <div className="mt-2 flex flex-wrap gap-1.5"><Button small look="primary" disabled={busy} onClick={() => send(held.text, held.as)}>I closed it, try again</Button><Button small disabled={busy} onClick={() => send(held.text, held.as, true)}>Continue here anyway</Button><Button small look="quiet" onClick={() => setHeld(null)}>Cancel</Button></div>
+        </Note>
+      )}
+      {(kinds || (active && can?.interrupt)) && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[14px]">
+          {kinds && (['instruction', 'question', 'feedback'] as const).map((m) => (
+            <button key={m} type="button" aria-pressed={now === m} onClick={() => setMode(m)} className={cx('min-h-7 rounded-full border px-2.5 font-head', now === m ? 'border-pen bg-pen text-on-pen' : 'border-rule bg-sheet text-ink2 hover:text-ink')}>{{ instruction: 'Instruction', question: 'Question', feedback: 'Feedback' }[m]}</button>
+          ))}
+          {kinds && <button type="button" disabled={busy} onClick={() => void send('Give me a short status report.', 'report')} className="min-h-7 rounded-full border border-rule bg-sheet px-2.5 font-head text-ink2 hover:text-ink disabled:opacity-50">Ask for a report</button>}
+          {active && can?.interrupt && now !== 'question' && (
+            <label className="ml-auto flex items-center gap-1.5 text-ink2"><input type="checkbox" className="accent-pen" checked={cut} onChange={(x) => setCut(x.target.checked)} />Interrupt first</label>
+          )}
+        </div>
+      )}
+      <AttachList a={files} />
       <div className="flex items-end gap-2">
-        <textarea ref={input} rows={Math.min(8, Math.max(2, text.split('\n').length))} className="field resize-none" value={v.listening && v.heard ? v.heard : text} readOnly={v.listening} aria-label={`Message to ${e.name}`} placeholder={v.listening ? 'Listening…' : now === 'question' ? `Ask ${e.name} something` : now === 'feedback' ? `Tell ${e.name} what was good or should change` : `Tell ${e.name} what to do`} maxLength={20_000} onChange={(x) => setText(x.target.value)} onKeyDown={keys} />
-        <div className="grid gap-1.5">
+        <textarea ref={input} rows={Math.min(8, Math.max(2, text.split('\n').length))} className="field resize-none" value={v.listening && v.heard ? v.heard : text} readOnly={v.listening} aria-label={`Message to ${e.name}`} placeholder={v.listening ? 'Listening…' : wish} maxLength={20_000} onChange={(x) => setText(x.target.value)} onKeyDown={keys} onPaste={onPasteFiles(files)} />
+        <div className="grid shrink-0 grid-cols-[auto_auto] gap-1.5">
+          <AttachButton a={files} />
           <HoldToTalk name={e.name} />
-          <Button look="primary" type="submit" icon="send" aria-label="Send" title="Send (Enter)" disabled={busy || !text.trim()} className="size-9.5 px-0!" />
+          <Button look="primary" type="submit" icon="send" aria-label="Send" title="Send (Enter)" disabled={busy || !ready} className="col-span-2 px-0!" />
         </div>
       </div>
-      <p className="flex min-h-5 items-center justify-between gap-3 text-[13.5px] text-ink2">
-        <span>{busy ? 'Sending…' : v.working ? 'Turning your words into text…' : hint}</span>
-        {v.speaking === e.id ? <button type="button" className="shrink-0 underline" onClick={hush}>Stop speaking</button> : !speak && <span className="shrink-0">Answers are not read aloud</span>}
-      </p>
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[13.5px] text-ink2">
+        {observed ? <span /> : <QuickPicks e={e} />}
+        <span className="ml-auto text-right">{busy ? 'Sending…' : files.busy ? 'Uploading…' : v.working ? 'Turning your words into text…' : v.speaking === e.id ? <button type="button" className="underline" onClick={hush}>Stop speaking</button> : hint || (!speak && 'Answers are not read aloud')}</span>
+      </div>
     </form>
   );
 }

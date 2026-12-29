@@ -11,6 +11,9 @@ export class CameraRig {
   yaw = Math.PI / 2;
   pitch = 0.3;
   private dist = 3.9;
+  /** Comes nearer for a moment when something happens between two people. */
+  private near = 3.9;
+  private closeUntil = 0;
   private readonly pan = new THREE.Vector3();
   private height = 27;
   private readonly eye = new THREE.Vector3();
@@ -23,7 +26,13 @@ export class CameraRig {
   private readonly smooth = new THREE.Vector3();
   /** Where the view turns by itself, until you move the mouse. */
   private goal: number | null = null;
+  private tilt: number | null = null;
   private fov = 52;
+
+  /** True once the view has arrived after a change. */
+  get arrived(): boolean {
+    return this.blend >= 1;
+  }
 
   update(cam: THREE.PerspectiveCamera, dt: number): void {
     const p = game.player, w = game.world;
@@ -82,12 +91,17 @@ export class CameraRig {
         fov = 50;
       }
     } else {
-      if (turn.x || turn.y) this.goal = null;
+      if (turn.x || turn.y) this.goal = this.tilt = null;
       this.yaw -= turn.x;
       if (this.goal !== null) {
         const d = Math.atan2(Math.sin(this.goal - this.yaw), Math.cos(this.goal - this.yaw));
         this.yaw += d * (1 - Math.exp(-5 * dt));
         if (Math.abs(d) < 0.01) this.goal = null;
+      }
+      if (this.tilt !== null) {
+        const d = this.tilt - this.pitch;
+        this.pitch += d * (1 - Math.exp(-6 * dt));
+        if (Math.abs(d) < 0.01) this.tilt = null;
       }
       const first = mode === 'first';
       this.pitch = clamp(this.pitch + turn.y, first ? -1.35 : -0.35, 1.35);
@@ -98,9 +112,12 @@ export class CameraRig {
         fov = 66;
       } else {
         this.dist = clamp(this.dist * (1 + zoom * 0.1), 1.7, 10);
+        if (zoom) this.closeUntil = 0;
+        const wish = game.time < this.closeUntil ? Math.min(this.dist, 2.55) : this.dist;
+        this.near += (wish - this.near) * (1 - Math.exp(-(zoom ? 30 : 5) * dt));
         const right = new THREE.Vector3().crossVectors(dir, up).normalize();
         look.copy(this.smooth).add(new THREE.Vector3(0, p.seat ? 1.12 : 1.42, 0)).addScaledVector(right, -0.42);
-        let d = this.dist;
+        let d = this.near;
         if (usePrefs.getState().walls === 'up') d = Math.min(d, this.free(look, dir, d));
         eye.copy(look).addScaledVector(dir, -d);
         eye.y = Math.max(0.35, eye.y);
@@ -129,13 +146,22 @@ export class CameraRig {
     }
     return d;
   }
-  /** Swings to the side of you and somebody else, so both can be seen. */
-  watch(x: number, z: number): void {
-    if (useGame.getState().mode !== 'third') return;
-    const p = game.player!.pos, to = Math.atan2(x - p.x, z - p.z);
+  /** Swings to the side of you and somebody else, so both can be seen. `screens` is the way a desk faces, `y` the height where it happens. */
+  watch(x: number, y: number, z: number, seconds = 0, screens: number | null = null): void {
+    const mode = useGame.getState().mode, p = game.player!.pos, to = Math.atan2(x - p.x, z - p.z);
+    if (seconds) this.closeUntil = game.time + seconds;
+    if (mode === 'first') {
+      this.goal = to;
+      this.tilt = clamp(Math.atan2(p.y + 1.66 - y, Math.hypot(x - p.x, z - p.z)), -0.1, 0.6);
+    }
+    if (mode !== 'third') return;
+    this.tilt = null;
+    this.pitch = clamp(this.pitch, 0.08, 0.42);
     const off = (a: number) => Math.abs(Math.atan2(Math.sin(a - this.yaw), Math.cos(a - this.yaw)));
     const [l, r] = [to + 1.15, to - 1.15];
-    this.goal = off(l) < off(r) ? l : r;
+    // Screens would hide what happens. The view comes from the other side of the desk.
+    const front = (a: number) => (screens === null ? 0 : Math.cos(a - screens));
+    this.goal = Math.abs(front(l) - front(r)) > 0.5 ? (front(l) > front(r) ? l : r) : off(l) < off(r) ? l : r;
   }
   /**
    * Turns the view towards a point, for example when you jump to someone's desk. With `beside`
@@ -143,10 +169,11 @@ export class CameraRig {
    */
   face(x: number, z: number, beside = false): void {
     const p = game.player!.pos;
-    this.goal = null;
+    this.goal = this.tilt = null;
     this.yaw = Math.atan2(x - p.x, z - p.z) - (beside ? 0.52 : 0);
     this.pitch = 0.3;
     if (beside) this.dist = Math.min(this.dist, 3.4);
+    this.near = this.dist;
   }
 }
 

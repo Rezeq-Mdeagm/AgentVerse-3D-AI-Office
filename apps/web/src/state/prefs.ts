@@ -2,14 +2,14 @@ import { create } from 'zustand';
 import { DEFAULT_APPEARANCE, type Appearance } from '@agentverse/shared';
 
 export type Quality = 'low' | 'medium' | 'high' | 'ultra';
-export type ActionKey = 'forward' | 'back' | 'left' | 'right' | 'run' | 'jump' | 'interact' | 'screens' | 'camera' | 'talk' | 'command' | 'overview' | 'menu';
+export type ActionKey = 'forward' | 'back' | 'left' | 'right' | 'run' | 'jump' | 'interact' | 'screens' | 'camera' | 'gesture' | 'talk' | 'command' | 'overview' | 'menu';
 
 export const KEY_LABEL: Record<ActionKey, string> = {
   forward: 'Walk forward', back: 'Walk back', left: 'Walk left', right: 'Walk right', run: 'Run', jump: 'Jump', interact: 'Interact', screens: 'Look at screens',
-  camera: 'First or third person', talk: 'Hold to talk', command: 'Give a command', overview: 'Look from above', menu: 'Main menu',
+  camera: 'First or third person', gesture: 'Same gesture again', talk: 'Hold to talk', command: 'Give a command', overview: 'Look from above', menu: 'Main menu',
 };
 export const DEFAULT_KEYS: Record<ActionKey, string> = {
-  forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', run: 'ShiftLeft', jump: 'Space', interact: 'KeyE', screens: 'KeyF', camera: 'KeyV', talk: 'KeyT', command: 'Slash', overview: 'KeyM', menu: 'Escape',
+  forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', run: 'ShiftLeft', jump: 'Space', interact: 'KeyE', screens: 'KeyF', camera: 'KeyV', gesture: 'KeyG', talk: 'KeyT', command: 'Slash', overview: 'KeyM', menu: 'Escape',
 };
 
 export interface Prefs {

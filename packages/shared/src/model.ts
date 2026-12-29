@@ -1,4 +1,4 @@
-import type { Appearance } from './appearance.ts';
+import type { Appearance, Head } from './appearance.ts';
 import type { EmployeeStatus } from './status.ts';
 
 export type Id = string;
@@ -21,7 +21,15 @@ export interface Department {
   color: string;
 }
 
-export type RoomKind = 'ceo' | 'team' | 'project' | 'private' | 'meeting' | 'kitchen' | 'recreation' | 'lounge';
+export interface Floor {
+  id: Id;
+  name: string;
+  /** 0 is the ground floor, with the front desk. */
+  level: number;
+}
+
+/** A project room belongs to one folder on disk. The lobby has no walls: it is where the leads stand. */
+export type RoomKind = 'ceo' | 'team' | 'project' | 'private' | 'meeting' | 'kitchen' | 'recreation' | 'lounge' | 'lobby';
 export type Side = 'n' | 's' | 'e' | 'w';
 export type FloorFinish = 'oak' | 'walnut' | 'carpet' | 'tile' | 'concrete';
 
@@ -29,6 +37,7 @@ export interface Room {
   id: Id;
   name: string;
   kind: RoomKind;
+  floorId: Id;
   departmentId: Id | null;
   projectId: Id | null;
   /** North-west corner and size, in metres. x grows east, z grows south. */
@@ -86,8 +95,23 @@ export interface EmployeeStats {
   busyMs: number;
 }
 
+/**
+ * staff: hired by you. session: stands for a session that lives in a folder.
+ * lead: stands at the front desk for one connected tool, chats with you and calls the others.
+ */
+export type EmployeeRole = 'staff' | 'session' | 'lead';
+
+/** A subagent at work. It comes with a job and leaves when the job is done. */
+export interface Helper {
+  id: string;
+  name: string;
+  /** What it does right now, once that is known. */
+  doing: string;
+}
+
 export interface Employee {
   id: Id;
+  role: EmployeeRole;
   name: string;
   title: string;
   departmentId: Id | null;
@@ -102,6 +126,8 @@ export interface Employee {
   voice: VoiceProfile;
   provider: ProviderId;
   model: string | null;
+  /** How hard the model thinks, in the words of its provider. Null leaves it to the model. */
+  effort: string | null;
   autonomy: Autonomy;
   /** The session currently attached to this employee, if any. */
   sessionId: Id | null;
@@ -111,6 +137,8 @@ export interface Employee {
   statusSince: IsoTime;
   currentTaskId: Id | null;
   currentTool: string | null;
+  /** Subagents that work for them. Known while the session is open, never stored. */
+  helpers?: Helper[];
   stats: EmployeeStats;
   createdAt: IsoTime;
 }
@@ -137,6 +165,11 @@ export interface SessionRecord {
   state: SessionState;
   cwd: string;
   title: string;
+  gitBranch: string | null;
+  /** Another program has this session open right now, for example a terminal. */
+  elsewhere: 'busy' | 'idle' | null;
+  /** How much of the model's memory for this conversation is used, in tokens. */
+  context: { used: number; max: number } | null;
   error: string | null;
   usage: Usage;
   costUsd: number;
@@ -145,7 +178,6 @@ export interface SessionRecord {
   endedAt: IsoTime | null;
 }
 
-/** A session that already exists in an agent runtime and can be attached. */
 /** Someone who left. Their session and files were kept, so they can come back. */
 export interface FormerEmployee {
   id: Id;
@@ -158,15 +190,53 @@ export interface FormerEmployee {
   hasSession: boolean;
 }
 
-export interface ExternalSession {
+/** A session that a tool keeps on this computer. */
+export interface FoundSession {
+  provider: ProviderId;
   id: string;
   title: string;
   cwd: string | null;
   gitBranch: string | null;
   lastModified: IsoTime;
   sizeBytes: number | null;
-  /** Set when an employee already holds this session. */
+  archived: boolean;
+  /** Another program has it open right now. */
+  open: 'busy' | 'idle' | null;
+  /** Who stands for this session in the office. */
   employeeId: Id | null;
+  /** Someone here worked in it before, but has another session now or has left. */
+  formerly: string | null;
+}
+
+/** Everything found in one folder. Each folder can have a room. */
+export interface FolderSessions {
+  /** Null for sessions whose folder is not known. */
+  path: string | null;
+  name: string;
+  /** False when the folder is gone from the disk. Its sessions can be read, not continued. */
+  exists: boolean;
+  /** You took its room away, so it does not come back by itself. */
+  hidden: boolean;
+  projectId: Id | null;
+  roomId: Id | null;
+  sessions: FoundSession[];
+}
+export interface Library {
+  folders: FolderSessions[];
+  scannedAt: IsoTime | null;
+}
+
+/** An agent described in a file, as Claude Code reads them from its agents folders. */
+export interface AgentFile {
+  provider: ProviderId;
+  name: string;
+  title: string;
+  description: string;
+  instructions: string;
+  model: string | null;
+  effort: string | null;
+  /** 'you' for the agents you have everywhere, 'folder' for those that come with a project. */
+  from: 'you' | 'folder';
 }
 
 export interface ProviderCapabilities {
@@ -179,6 +249,12 @@ export interface ProviderCapabilities {
   attachExisting: boolean;
   observe: boolean;
   switchModel: boolean;
+  /** Can be told how hard to think. */
+  effort: boolean;
+  /** Sessions have a title that the tool itself keeps. */
+  rename: boolean;
+  /** Can sum up a long conversation to make room. */
+  compact: boolean;
   approvals: boolean;
   /** Can answer a question from the session's context without disturbing the running work. */
   asides: boolean;
@@ -197,8 +273,12 @@ export interface ProviderInfo {
   setup: string[];
   docsUrl: string | null;
   capabilities: ProviderCapabilities;
-  /** True for the scripted provider: nothing it does comes from an AI model. */
-  demo: boolean;
+  /** How its lead at the front desk is called and looks. */
+  lead: { name: string; head: Head; color: string };
+  /** Something the office can do itself to get this tool ready. */
+  action: { kind: 'install' | 'signIn'; label: string; note: string } | null;
+  /** How much of your plan is used, where the tool says so. */
+  limits: { label: string; usedPercent: number; resetsAt: IsoTime | null }[];
   /** Which settings the UI may edit. */
   fields: { key: 'apiKey' | 'baseUrl' | 'defaultModel'; label: string; secret: boolean; value: string | null; placeholder: string }[];
   defaultModel: string | null;
@@ -209,6 +289,21 @@ export interface ModelOption {
   id: string;
   label: string;
   note?: string;
+  /** The effort levels this model knows, from quick to thorough. Left out when it has none. */
+  efforts?: string[];
+  defaultEffort?: string;
+}
+/** Used when a provider does not say which levels a model knows. */
+export const COMMON_EFFORTS = ['low', 'medium', 'high'];
+export const EFFORT_LABEL: Record<string, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Maximum', ultra: 'Ultra', persistent: 'Persistent' };
+export const effortLabel = (e: string): string => EFFORT_LABEL[e] ?? e.charAt(0).toUpperCase() + e.slice(1);
+
+/** A file you gave to an agent along with a message or a task. */
+export interface Attachment {
+  id: Id;
+  name: string;
+  mime: string;
+  size: number;
 }
 
 /* ---------- work ---------- */
@@ -246,6 +341,9 @@ export interface Task {
   dependsOn: Id[];
   /** When true the CEO has to approve the result before it counts as done. */
   requiresReview: boolean;
+  /** Only for this task. Null uses what the employee usually has. */
+  effort: string | null;
+  attachments: Attachment[];
   steps: PlanStep[];
   result: string | null;
   error: string | null;
@@ -374,6 +472,11 @@ export interface CompanySettings {
   /** Continue interrupted tasks by themselves after a server restart. */
   resumeAfterRestart: boolean;
   monthlyBudgetUsd: number | null;
+  /** Bring in the sessions that Claude Code and Codex keep on this computer. */
+  showSessions: boolean;
+  /** Sessions that rested longer than this stay in the list, without a desk. */
+  sessionDays: number;
+  sessionsPerRoom: number;
 }
 export const DEFAULT_SETTINGS: CompanySettings = {
   companyName: 'AgentVerse',
@@ -383,6 +486,9 @@ export const DEFAULT_SETTINGS: CompanySettings = {
   reconnectOnStart: true,
   resumeAfterRestart: false,
   monthlyBudgetUsd: null,
+  showSessions: true,
+  sessionDays: 30,
+  sessionsPerRoom: 6,
 };
 
 export interface UsageBucket {

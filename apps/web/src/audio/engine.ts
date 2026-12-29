@@ -195,6 +195,28 @@ class Sound {
         this.noise(out, { peak: 0.5, attack: 0.001, decay: 0.16, type: 'lowpass', freq: 700 });
         return;
       }
+      case 'bump': {
+        const out = this.at(pos, 'effects', 2.4);
+        this.noise(out, { peak: 0.9, attack: 0.001, decay: 0.06, type: 'lowpass', freq: 420 });
+        this.tone(out, { freq: 150, to: 70, peak: 0.3, decay: 0.09 });
+        // The little explosion afterwards.
+        this.noise(out, { t: t + 0.13, peak: 0.16, attack: 0.03, decay: 0.42, freq: 900, to: 260, q: 0.7 });
+        return;
+      }
+      case 'spin': {
+        const out = this.at(pos, 'effects', 2.2);
+        for (let i = 0; i < 5; i++) this.noise(out, { t: t + i * 0.34 * (1 + i * 0.16), peak: 0.2 - i * 0.03, attack: 0.12, decay: 0.24 + i * 0.05, freq: 380, to: 900 - i * 90, q: 1.8 });
+        this.tone(out, { t: t + 0.1, freq: 640, to: 820, peak: 0.02, attack: 0.1, decay: 1.4, type: 'triangle' });
+        return;
+      }
+      case 'elevator':
+        this.tone(this.at(pos, 'effects', 3), { freq: 988, peak: 0.16, decay: 0.7, type: 'triangle' });
+        this.tone(this.at(pos, 'effects', 3), { t: t + 0.2, freq: 784, peak: 0.16, decay: 0.9, type: 'triangle' });
+        return;
+      case 'arrive':
+        this.noise(this.at(pos, 'effects', 3), { peak: 0.13, attack: 0.1, decay: 0.24, freq: 500, to: 2400, q: 1.1 });
+        this.tone(this.at(pos, 'effects', 3), { t: t + 0.14, freq: 660, to: 990, peak: 0.07, attack: 0.02, decay: 0.2, type: 'triangle' });
+        return;
       case 'throw':
         this.noise(this.at(pos, 'effects'), { peak: 0.2, attack: 0.06, decay: 0.16, freq: 600, to: 1900, q: 1.6 });
         return;

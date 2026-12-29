@@ -85,7 +85,7 @@ function overPglite(lite: PGlite): Db {
 }
 
 /** Uses DATABASE_URL when set, otherwise an embedded Postgres stored in the data folder. */
-export async function openDb(config: Pick<Config, 'databaseUrl' | 'dataDir'>, log: Log, opts: { memory?: boolean } = {}): Promise<Db> {
+export async function openDb(config: Pick<Config, 'databaseUrl' | 'dataDir'>, log: Log, opts: { memory?: boolean; upTo?: number } = {}): Promise<Db> {
   let db: Db;
   if (config.databaseUrl) {
     const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10 });
@@ -96,16 +96,16 @@ export async function openDb(config: Pick<Config, 'databaseUrl' | 'dataDir'>, lo
     await lite.waitReady;
     db = overPglite(lite);
   }
-  await migrate(db, log);
+  await migrate(db, log, opts.upTo);
   return db;
 }
 
-async function migrate(db: Db, log: Log): Promise<void> {
+export async function migrate(db: Db, log: Log, upTo = MIGRATIONS.length): Promise<void> {
   await db.query('CREATE TABLE IF NOT EXISTS schema_migrations (id int PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
   const done = new Set((await db.query<{ id: number }>('SELECT id FROM schema_migrations')).map((r) => r.id));
   for (const [i, statements] of MIGRATIONS.entries()) {
     const id = i + 1;
-    if (done.has(id)) continue;
+    if (done.has(id) || id > upTo) continue;
     await db.tx(async (t) => {
       for (const s of statements) await t.query(s);
       await t.query('INSERT INTO schema_migrations (id) VALUES ($1)', [id]);

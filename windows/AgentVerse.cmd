@@ -1,18 +1,22 @@
 @echo off
 setlocal
 title AgentVerse
-rem Sets up AgentVerse the first time and starts it every time.
+rem Sets up AgentVerse the first time, brings the latest version every time, and starts it.
 rem If Git or Node.js is missing, it downloads them from their official sites into the TOOLS folder
-rem below and checks the files. They are used only by this file; nothing else on the PC changes.
+rem below and checks the files. They are used only by AgentVerse; nothing else on the PC changes.
 
 set "REPO=https://github.com/Rezeq-Mdeagm/AgentVerse-3D-AI-Office.git"
 set "APP=%USERPROFILE%\AgentVerse"
+if defined AGENTVERSE_DIR set "APP=%AGENTVERSE_DIR%"
 set "TOOLS=%LOCALAPPDATA%\AgentVerse-tools"
 set "PATH=%PATH%;%ProgramFiles%\nodejs;%ProgramFiles%\Git\cmd;%LOCALAPPDATA%\Programs\Git\cmd"
 if exist "%TOOLS%\git\cmd\git.exe" set "PATH=%TOOLS%\git\cmd;%PATH%"
 if exist "%TOOLS%\node\node.exe" set "PATH=%TOOLS%\node;%PATH%"
 set "PS_START=$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; $t=$env:TOOLS; New-Item -ItemType Directory -Force $t | Out-Null;"
 set "PS_CHECK=if((Get-FileHash $z -Algorithm SHA256).Hash -ne $h){throw 'The downloaded file is damaged.'};"
+
+powershell -NoProfile -Command "try{Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://localhost:4300/api/health | Out-Null; exit 0}catch{exit 1}"
+if not errorlevel 1 goto running
 
 where git >nul 2>nul
 if not errorlevel 1 goto git_ok
@@ -41,32 +45,30 @@ if errorlevel 1 goto failed
 :have_app
 cd /d "%APP%"
 if errorlevel 1 goto failed
-
-if exist "%APP%\node_modules\.agentverse-ready" goto packages_ok
-echo Installing the packages, about 1 GB. This can take several minutes.
-call npm install --no-fund --no-audit
-if errorlevel 1 goto failed
-echo ready> "%APP%\node_modules\.agentverse-ready"
-:packages_ok
-
-echo.
-echo Starting AgentVerse. Your browser opens at http://localhost:4300 when it is ready.
-echo Keep this window open. Closing it stops the office.
-echo.
-start "" /b powershell -NoProfile -Command "for($i=0;$i -lt 90;$i++){try{Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://localhost:4300 | Out-Null; Start-Process http://localhost:4300; break}catch{Start-Sleep 2}}"
-rem Messages go to a file, because Windows freezes a program that writes to a window where text is selected.
-call npm start > "%APP%\agentverse.log" 2>&1
-echo.
-echo AgentVerse has stopped. Its last messages:
-powershell -NoProfile -Command "Get-Content -LiteralPath (Join-Path $env:APP 'agentverse.log') -Tail 15 -Encoding UTF8"
-pause
-exit /b 0
+echo Looking for a new version.
+rem npm rewrites package-lock.json on some computers. That must not get in the way of an update.
+rem The update may replace this very file. Windows reads everything between the brackets before it begins.
+(
+  git checkout --quiet -- package-lock.json 2>nul
+  git pull --ff-only --quiet
+  if errorlevel 1 echo There was no update this time, see the lines above. AgentVerse starts as it is.
+  if not exist "windows\start.cmd" goto too_old
+  call "windows\start.cmd"
+  exit /b
+)
 
 :node_check
 where node >nul 2>nul
 if errorlevel 1 exit /b 1
 node -e "const [a,b]=process.versions.node.split('.').map(Number);process.exit(a>22||(a===22&&b>=12)?0:1)"
 exit /b %errorlevel%
+
+:running
+echo AgentVerse is running already, in another black window. Your browser opens it now.
+echo To get the latest version, close that window first. Then open this file again.
+start "" http://localhost:4300
+pause
+exit /b 0
 
 :no_git
 echo.
@@ -80,8 +82,14 @@ echo Node.js could not be downloaded, see the error above. You can also install 
 pause
 exit /b 1
 
+:too_old
+echo.
+echo The new version did not arrive. Check the internet connection and open this file again.
+pause
+exit /b 1
+
 :failed
 echo.
-echo The setup stopped because of the error above. Send a picture of this window to Claude.
+echo The setup stopped because of the error above.
 pause
 exit /b 1

@@ -11,9 +11,10 @@ import serveStatic from '@fastify/static';
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance, type FastifyReply, type FastifyRequest, type HTTPMethods } from 'fastify';
 import { z } from 'zod';
 import {
-  approvalDecisionSchema, baseName, commandSchema, credentialsSchema, departmentSchema, employeeCreateSchema, employeePatchSchema, meetingSchema, messageSchema, planSchema, projectPatchSchema, projectSchema,
-  providerConfigSchema, reviewSchema, roomCreateSchema, roomSchema, sessionStartSchema, settingsPatchSchema, setupSchema, speakSchema, taskActionSchema, taskCreateSchema, taskPatchSchema, userSchema,
-  type ApiError, type CommandAction, type Role, type Snapshot, type User,
+  approvalDecisionSchema, baseName, commandSchema, credentialsSchema, departmentSchema, employeeCreateSchema, employeePatchSchema, floorSchema, foundSessionSchema, meetingSchema, messageSchema, planSchema, projectPatchSchema,
+  projectSchema, providerConfigSchema, reviewSchema, roomCreateSchema, roomSchema, sessionCreateSchema, sessionStartSchema, settingsPatchSchema, setupSchema, speakSchema, suggestSchema, taskActionSchema, taskCreateSchema,
+  taskPatchSchema, userSchema,
+  type AgentFile, type ApiError, type CommandAction, type Role, type Snapshot, type Suggestion, type User,
 } from '@agentverse/shared';
 import { atLeast } from '../auth/auth.ts';
 import { isLoopback } from '../config.ts';
@@ -21,6 +22,7 @@ import { eventFromRow } from '../events/live.ts';
 import { AppError, badRequest, notFound } from '../lib/errors.ts';
 import type { Office } from '../office.ts';
 import { classify } from '../orchestration/artifacts.ts';
+import { MAX_ATTACHMENT } from '../orchestration/attachments.ts';
 import { Voice } from '../voice/voice.ts';
 import { Hub } from './hub.ts';
 
@@ -43,7 +45,7 @@ export interface App {
 }
 
 export async function createApp(office: Office): Promise<App> {
-  const { config, auth, sessions, people, tasks, store } = office;
+  const { config, auth, sessions, people, tasks, store, library } = office;
   const local = isLoopback(config.host);
   const http = Fastify({ loggerInstance: office.log.child({ part: 'http' }) as FastifyBaseLogger, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 2 * 1024 * 1024, trustProxy: config.trustProxy });
   const voice = new Voice(office.registry.settingsFor('openai'), config.env);
@@ -51,6 +53,8 @@ export async function createApp(office: Office): Promise<App> {
   await http.register(cookie);
   await http.register(rateLimit, { global: false });
   await http.register(multipart, { limits: { fileSize: 20 * 1024 * 1024, files: 1 } });
+  // Files you attach arrive as they are, one per request.
+  http.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: MAX_ATTACHMENT }, (_req, body, done) => done(null, body));
   await http.register(helmet, {
     // Set per route below: previews of agents' pages need other rules than the app.
     contentSecurityPolicy: false,
@@ -118,11 +122,12 @@ export async function createApp(office: Office): Promise<App> {
   if (relay) http.addHook('preHandler', async (req, reply) => {
     if (office.leads() || !/^\/(api|preview)\//.test(req.url) || OWN.test(req.url)) return;
     const head = (k: string) => (req.headers[k] ? { [k]: String(req.headers[k]) } : {});
-    const r = await relay.call({ method: req.method, url: req.url, headers: { ...head('cookie'), ...head('host'), ...head('user-agent'), 'x-agentverse-proto': req.protocol, ...(req.body === undefined ? {} : { 'content-type': 'application/json' }) }, body: req.body === undefined ? null : JSON.stringify(req.body) });
+    const raw = Buffer.isBuffer(req.body);
+    const r = await relay.call({ method: req.method, url: req.url, headers: { ...head('cookie'), ...head('host'), ...head('user-agent'), 'x-agentverse-proto': req.protocol, ...(req.body === undefined ? {} : { 'content-type': raw ? 'application/octet-stream' : 'application/json' }) }, body: req.body === undefined ? null : raw ? (req.body as Buffer).toString('base64') : JSON.stringify(req.body) });
     return reply.status(r.status).headers(r.headers).send(Buffer.from(r.body, 'base64'));
   });
   const lead = async (): Promise<void> => relay?.serve(async (c) => {
-    const r = await http.inject({ method: c.method as 'GET', url: c.url, headers: { ...c.headers, 'x-agentverse-relay': passOn }, ...(c.body === null ? {} : { payload: c.body }) });
+    const r = await http.inject({ method: c.method as 'GET', url: c.url, headers: { ...c.headers, 'x-agentverse-relay': passOn }, ...(c.body === null ? {} : { payload: c.headers['content-type'] === 'application/octet-stream' ? Buffer.from(c.body, 'base64') : c.body }) });
     return { status: r.statusCode, headers: Object.fromEntries(KEEP.flatMap((k) => (r.headers[k] ? [[k, String(r.headers[k])]] : []))), body: r.rawPayload.toString('base64') };
   });
   const snapshot = async (token: string): Promise<Snapshot> => {
@@ -134,10 +139,11 @@ export async function createApp(office: Office): Promise<App> {
   /* ---------- small helpers ---------- */
 
   type Handler = (req: FastifyRequest & { user: User }, reply: FastifyReply) => Promise<unknown>;
-  const route = (method: HTTPMethods, url: string, role: Role | 'anyone', fn: Handler, opts: { max?: number } = {}) => {
+  const route = (method: HTTPMethods, url: string, role: Role | 'anyone', fn: Handler, opts: { max?: number; bodyLimit?: number } = {}) => {
     http.route({
       method,
       url,
+      ...(opts.bodyLimit ? { bodyLimit: opts.bodyLimit } : {}),
       ...(opts.max ? { config: { rateLimit: { max: opts.max, timeWindow: '1 minute' } } } : {}),
       handler: async (req, reply) => {
         if (role !== 'anyone') {
@@ -150,6 +156,7 @@ export async function createApp(office: Office): Promise<App> {
     });
   };
   const id = (req: FastifyRequest): string => idParam.parse(req.params).id;
+  const disposition = (name: string, inline: boolean) => `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`;
   const ceo = (u: User) => ({ kind: 'ceo' as const, name: u.displayName });
   const signIn = (reply: FastifyReply, token: string, expires: Date) => reply.setCookie(COOKIE, token, { path: '/', httpOnly: true, sameSite: 'strict', secure: config.secureCookies, expires });
 
@@ -164,7 +171,7 @@ export async function createApp(office: Office): Promise<App> {
     const b = setupSchema.parse(req.body);
     if (!local && b.setupCode !== auth.setupCode) throw new AppError(403, 'The setup code is wrong.', { hint: 'It is printed in the terminal where the server runs.' });
     const user = await auth.createUser({ username: b.username, password: b.password, displayName: b.displayName, role: 'owner' }, true);
-    await office.seed({ companyName: b.companyName, withDemoTeam: b.withDemoTeam });
+    await office.seed({ companyName: b.companyName });
     const s = await auth.openSession(user.id, req.headers['user-agent'] ?? '');
     signIn(reply, s.token, s.expires);
     return { user };
@@ -207,7 +214,10 @@ export async function createApp(office: Office): Promise<App> {
   route('POST', '/api/rooms', 'manager', async (req) => people.addRoom(roomCreateSchema.parse(req.body)));
   route('PUT', '/api/rooms', 'manager', async (req) => people.savePlan(planSchema.parse(req.body)));
   route('PATCH', '/api/rooms/:id', 'manager', async (req) => people.editRoom(id(req), patchOf(roomSchema, req.body) as never));
-  route('DELETE', '/api/rooms/:id', 'manager', async (req) => people.removeRoom(id(req)));
+  route('DELETE', '/api/rooms/:id', 'manager', async (req) => library.removeRoom(id(req)));
+  route('POST', '/api/floors', 'manager', async (req) => people.addFloor(floorSchema.parse(req.body).name));
+  route('PATCH', '/api/floors/:id', 'manager', async (req) => people.editFloor(id(req), floorSchema.parse(req.body).name));
+  route('DELETE', '/api/floors/:id', 'manager', async (req) => people.removeFloor(id(req)));
   route('POST', '/api/departments', 'manager', async (req) => people.addDepartment(departmentSchema.parse(req.body)));
   route('PATCH', '/api/departments/:id', 'manager', async (req) => people.editDepartment(id(req), patchOf(departmentSchema, req.body)));
   route('DELETE', '/api/departments/:id', 'manager', async (req) => people.removeDepartment(id(req)));
@@ -230,13 +240,37 @@ export async function createApp(office: Office): Promise<App> {
 
   route('POST', '/api/employees', 'manager', async (req) => people.hire(employeeCreateSchema.parse(req.body)));
   route('PATCH', '/api/employees/:id', 'manager', async (req) => people.edit(id(req), patchOf(employeePatchSchema, req.body) as never));
-  route('DELETE', '/api/employees/:id', 'manager', async (req) => people.letGo(id(req), z.object({ stop: z.coerce.boolean().default(false) }).parse(req.query).stop));
+  route('DELETE', '/api/employees/:id', 'manager', async (req) => {
+    const { stop } = z.object({ stop: z.coerce.boolean().default(false) }).parse(req.query);
+    return (await people.employee(id(req))).role === 'session' ? library.putAway(id(req), stop) : people.letGo(id(req), stop);
+  });
+  route('POST', '/api/suggest', 'manager', async (req): Promise<Suggestion> => {
+    const b = suggestSchema.parse(req.body), rules = await people.suggest(b.description);
+    if (!b.ai) return { name: rules.name, title: rules.title ?? '', by: null };
+    return (await office.planner.suggest(b.description, b.provider)) ?? { name: rules.name, title: rules.title ?? 'Assistant', by: null };
+  }, { max: 40 });
+  /** Agents that are described in files, as Claude Code reads them. */
+  route('GET', '/api/agent-files', 'manager', async (req): Promise<AgentFile[]> => {
+    const { projectId } = z.object({ projectId: z.uuid().optional() }).parse(req.query);
+    const dir = projectId ? ((await store.projects.get(projectId))?.workspacePath ?? null) : null;
+    return (await Promise.all(office.registry.all().map((p) => p.agentFiles?.(dir) ?? []))).flat();
+  });
   route('GET', '/api/former', 'viewer', async () => people.former());
   route('POST', '/api/former/:id/return', 'manager', async (req) => people.bringBack(id(req)));
   route('POST', '/api/employees/:id/session', 'manager', async (req) => {
     const b = sessionStartSchema.parse(req.body);
-    return b.mode === 'launch' ? sessions.launch(id(req)) : sessions.attach(id(req), b.providerSessionId, b.mode);
+    if (b.mode === 'launch') return sessions.launch(id(req));
+    if (b.mode === 'open') return sessions.switchTo(id(req), b.sessionId);
+    const found = library.find((await people.employee(id(req))).provider, b.providerSessionId);
+    const s = await sessions.attach(id(req), found, b.mode);
+    // Whoever stood for this session until now has no more reason to be here.
+    void library.scan(false).catch(() => undefined);
+    return s;
   });
+  route('GET', '/api/employees/:id/sessions', 'viewer', async (req) => sessions.sessionsOf(id(req)));
+  route('POST', '/api/employees/:id/session-title', 'manager', async (req) => sessions.rename(id(req), z.object({ title: z.string().trim().min(1, 'Enter a title').max(120) }).parse(req.body).title));
+  route('POST', '/api/employees/:id/past', 'viewer', async (req) => ({ imported: await sessions.loadPast(id(req)) }));
+  route('POST', '/api/employees/:id/compact', 'manager', async (req) => sessions.compact(id(req)));
   route('POST', '/api/employees/:id/session/:action', 'manager', async (req) => {
     const { action } = z.object({ action: z.enum(['reconnect', 'disconnect', 'end']) }).parse(req.params);
     if (action === 'reconnect') {
@@ -259,6 +293,36 @@ export async function createApp(office: Office): Promise<App> {
   route('POST', '/api/employees/:id/resume', 'manager', async (req) => {
     await sessions.resume(id(req));
     tasks.pump(id(req));
+  });
+
+  /* ---------- the sessions on this computer ---------- */
+
+  route('GET', '/api/library', 'viewer', async (req) => (req.user.role === 'viewer' ? library.inside() : library.view()));
+  route('POST', '/api/library/scan', 'manager', async () => {
+    await library.scan(true);
+    return library.view();
+  });
+  route('POST', '/api/library/desk', 'manager', async (req) => {
+    const s = foundSessionSchema.parse(req.body);
+    return library.giveDesk(s.provider, s.id);
+  });
+  route('POST', '/api/library/folder', 'manager', async (req) => {
+    const b = z.object({ path: z.string().min(1).max(1000), visible: z.boolean() }).parse(req.body);
+    await library.showFolder(b.path, b.visible);
+  });
+  route('POST', '/api/sessions', 'manager', async (req) => library.begin(sessionCreateSchema.parse(req.body), ceo(req.user)));
+
+  route('POST', '/api/attachments', 'manager', async (req) => {
+    if (!Buffer.isBuffer(req.body)) throw badRequest('Send the file itself as the body of the request.');
+    return office.attachments.save(z.object({ name: z.string().min(1).max(400) }).parse(req.query).name, req.body);
+  }, { bodyLimit: MAX_ATTACHMENT });
+  route('GET', '/api/attachments/:id', 'viewer', async (req, reply) => {
+    const { file, stream } = await office.attachments.open(id(req));
+    const image = file.mime.startsWith('image/') && file.mime !== 'image/svg+xml';
+    reply.header('content-security-policy', "sandbox; default-src 'none'");
+    reply.header('content-disposition', disposition(file.name, image));
+    reply.header('content-length', file.size);
+    return reply.type(image ? file.mime : 'application/octet-stream').send(stream);
   });
 
   /* ---------- work ---------- */
@@ -290,7 +354,6 @@ export async function createApp(office: Office): Promise<App> {
 
   /* ---------- deliverables ---------- */
 
-  const disposition = (name: string, inline: boolean) => `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`;
   route('GET', '/api/artifacts/:id/versions', 'viewer', async (req) => office.artifacts.versions(id(req)));
   route('GET', '/api/artifacts/:id/content', 'viewer', async (req, reply) => {
     const q = z.object({ version: z.coerce.number().int().min(1).optional(), download: z.string().optional() }).parse(req.query);
@@ -349,7 +412,8 @@ export async function createApp(office: Office): Promise<App> {
   route('POST', '/api/providers/:pid/check', 'manager', async (req) => office.registry.check(pid(req)));
   route('PUT', '/api/providers/:pid', 'owner', async (req) => office.registry.configure(pid(req), providerConfigSchema.parse(req.body)));
   route('GET', '/api/providers/:pid/models', 'viewer', async (req) => office.registry.models(pid(req)));
-  route('GET', '/api/providers/:pid/sessions', 'manager', async (req) => office.registry.existingSessions(pid(req)));
+  route('GET', '/api/providers/:pid/sessions', 'manager', async (req) => library.of(pid(req)));
+  route('POST', '/api/providers/:pid/prepare', 'owner', async (req) => office.registry.prepare(pid(req), z.object({ kind: z.enum(['install', 'signIn']) }).parse(req.body).kind));
 
   /* ---------- voice ---------- */
 
@@ -382,6 +446,7 @@ export async function createApp(office: Office): Promise<App> {
   await http.ready();
   const parseCookies = (req: IncomingMessage): string | undefined => http.parseCookie(req.headers.cookie ?? '')[COOKIE];
   const hub = new Hub(http.server, office, { allowed: (req) => hostOk(req.headers.host) && !!req.headers.origin && originOk(req.headers.origin, req.headers.host), token: parseCookies, snapshot });
+  library.watched = () => hub.size > 0 || !!relay;
   http.addHook('onClose', async () => hub.close());
   return { http, hub, lead };
 }
@@ -405,7 +470,7 @@ const actionsSchema = z.object({
         z.object({ kind: z.literal('create_project'), ref, name: short, description: z.string().max(4000) }),
         z.object({ kind: z.literal('create_department'), name: short }),
         z.object({ kind: z.literal('create_room'), name: short, roomKind: roomSchema.shape.kind }),
-        z.object({ kind: z.literal('hire'), name: short, title: z.string().min(1).max(80), provider: z.string().max(60).nullable() }),
+        z.object({ kind: z.literal('hire'), name: z.string().max(60), title: z.string().max(80), provider: z.string().max(60).nullable(), instructions: z.string().max(4000) }),
         z.object({ kind: z.literal('assign_task'), ref, employeeId: uid, projectRef: ref.nullable(), title: z.string().min(1).max(200), details: z.string().max(20_000), priority: taskCreateSchema.shape.priority.unwrap(), after: z.array(ref).max(30) }),
         z.object({ kind: z.literal('move_to_project'), employeeId: uid, projectRef: ref }),
         z.object({ kind: z.literal('message'), employeeId: uid, text: z.string().max(20_000), mode: z.enum(['instruction', 'question', 'report']) }),

@@ -84,6 +84,10 @@
 }
 
 @layer base {
+  /* A grid without named columns has one that never grows wider than its box, so long names are cut and not pushed out. */
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
   html,
   body,
   #root {
@@ -177,15 +181,8 @@
   .tag[data-small='yes'] .tag-name {
     padding: 3px;
   }
-  .tag[data-small='yes'] .tag-name :is(b, i, span) {
+  .tag[data-small='yes'] .tag-name > :not(:first-child) {
     display: none;
-  }
-  .tag-name i {
-    padding: 0 6px;
-    border-radius: 4px;
-    background: #e3e8f0;
-    color: #4f5e7b;
-    font: 500 11.5px/1.5 var(--font-sans);
   }
   .tag[data-tone='needs-you'] .tag-name {
     background: #ffd23f;
@@ -331,6 +328,35 @@
 }
 .is-busy {
   animation: busy 1.4s ease-in-out infinite;
+}
+/* Coming out somewhere else: the picture opens up, and the name of the place stays for a moment. */
+@keyframes arrive-fade {
+  from {
+    opacity: 0.85;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.arrive-fade {
+  animation: arrive-fade 0.42s ease-out both;
+}
+@keyframes arrive-name {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  14%,
+  78% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.arrive-name {
+  animation: arrive-name 2.4s ease-out both;
 }
 @media (prefers-reduced-motion: reduce) {
   *,

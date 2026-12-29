@@ -1,12 +1,13 @@
 import { memo, useEffect, useMemo, useState } from 'react';
-import { EMPLOYEE_STATUSES, PRIORITY_LABEL, STATUS_LABEL, describeEvent, formatDuration, formatTokens, formatUsd, isStory, oneLine, type Employee, type EmployeeStatus, type FormerEmployee } from '@agentverse/shared';
-import { visit } from '../../state/stage.ts';
+import { EMPLOYEE_STATUSES, PRIORITY_LABEL, STATUS_LABEL, describeEvent, effortLabel, formatDuration, formatTokens, formatUsd, isStory, oneLine, type Employee, type EmployeeStatus, type FormerEmployee } from '@agentverse/shared';
+import { visit, visitRoom } from '../../state/stage.ts';
 import { api } from '../../net/api.ts';
 import { list, useCanManage, useOffice } from '../../state/office.ts';
 import { attempt, go, openEmployee, useUi, type DeskPage } from '../../state/ui.ts';
-import { Ago, Button, DemoBadge, Empty, IconButton, StatusIcon, StatusText, cx } from '../kit.tsx';
+import { Ago, Button, Empty, IconButton, StatusIcon, StatusText, cx } from '../kit.tsx';
 import { PersonLink, Section, Steps, useNamed } from '../parts.tsx';
-import { Portrait } from '../portrait.tsx';
+import { Portrait, ToolIcon } from '../portrait.tsx';
+import { roomOf } from '../../state/where.ts';
 import { countText, tone, useCounts } from '../hud/TopBar.tsx';
 import { byNeed } from '../parts.tsx';
 import { ApprovalCard } from '../windows/ApprovalCard.tsx';
@@ -23,9 +24,9 @@ interface Filters {
 }
 const NONE: Filters = { text: '', department: '', project: '', provider: '', status: '', priority: '' };
 
-/** The big in and out board: everyone, by department, with what they are doing right now. */
+/** The big in and out board: everyone, room by room, with what they are doing right now. */
 export function Floor() {
-  const all = useOffice((s) => s.employees), tasks = useOffice((s) => s.tasks), departments = useOffice((s) => s.departments);
+  const all = useOffice((s) => s.employees), tasks = useOffice((s) => s.tasks), rooms = useOffice((s) => s.rooms), floors = useOffice((s) => s.floors), meetings = useOffice((s) => s.meetings);
   const [f, setF] = useState(NONE), may = useCanManage(), n = useCounts();
   const people = useMemo(() => {
     const q = f.text.trim().toLowerCase();
@@ -37,12 +38,14 @@ export function Floor() {
   const groups = useMemo(() => {
     const g = new Map<string | null, Employee[]>();
     for (const e of people) {
-      const k = e.departmentId && departments[e.departmentId] ? e.departmentId : null;
+      const k = roomOf(e, { rooms, floors, meetings })?.id ?? null;
       g.set(k, [...(g.get(k) ?? []), e]);
     }
-    return [...g].sort(([a], [b]) => (a === null ? 1 : b === null ? -1 : departments[a]!.name.localeCompare(departments[b]!.name)));
-  }, [people, departments]);
-  const away = list(all).filter((e) => e.status === 'offline' && e.sessionId);
+    const rank = (id: string | null) => (id === null ? 2 : rooms[id]!.kind === 'lobby' ? 0 : 1);
+    return [...g].sort(([a], [b]) => rank(a) - rank(b) || (a && b ? rooms[a]!.name.localeCompare(rooms[b]!.name) : 0));
+  }, [people, rooms, floors, meetings]);
+  const many = Object.keys(floors).length > 1;
+  const away = list(all).filter((e) => e.role === 'staff' && e.status === 'offline' && e.sessionId);
   return (
     <div className="grid gap-5">
       <Facts />
@@ -57,6 +60,7 @@ export function Floor() {
                   const bad = r.filter((x) => x.status === 'rejected').length;
                   if (bad) throw new Error(`${away.length - bad} of ${away.length} are connected. The others show what went wrong.`);
                 }, 'Everyone is connected')}>Reconnect {away.length} people</Button>}
+                <Button small icon="terminal" onClick={() => useUi.setState({ dialog: { kind: 'session' } })}>New session</Button>
                 <Button small look="primary" icon="plus" onClick={() => useUi.setState({ dialog: { kind: 'hire' } })}>Hire someone</Button>
               </div>
             )}
@@ -65,11 +69,11 @@ export function Floor() {
           <FilterRow f={f} set={setF} />
           {groups.map(([id, people]) => (
             <div key={id ?? 'none'} className="@container overflow-hidden rounded-lg border border-rule bg-sheet">
-              <h2 className="flex items-center gap-2 border-b border-rule bg-well px-4 py-1.5 text-[16px]"><span className="size-3 rounded-sm" style={{ background: id ? departments[id]!.color : 'var(--c-ink3)' }} />{id ? departments[id]!.name : 'Without a department'}</h2>
+              <h2 className="flex items-center gap-2 border-b border-rule bg-well px-4 py-1 text-[16px]"><span className="size-3 rounded-sm" style={{ background: id ? rooms[id]!.color : 'var(--c-ink3)' }} />{id ? rooms[id]!.name : 'No desk yet'}{id && many && <span className="font-sans text-[13.5px] font-normal text-ink2">{floors[rooms[id]!.floorId]?.name}</span>}{id && <span className="ml-auto"><IconButton icon="walk" label={`Go to ${rooms[id]!.name}`} onClick={() => visitRoom(id)} /></span>}</h2>
               <ul>{people.map((e) => <Row key={e.id} e={e} />)}</ul>
             </div>
           ))}
-          {!people.length && (n.total ? <Empty title="Nobody matches these filters"><Button small onClick={() => setF(NONE)}>Remove the filters</Button></Empty> : <Empty title="Your office is empty">Hire your first employee and choose which agent works behind the desk.</Empty>)}
+          {!people.length && (n.total ? <Empty title="Nobody matches these filters"><Button small onClick={() => setF(NONE)}>Remove the filters</Button></Empty> : <Empty title="Your office is empty">Connect Claude Code or another tool in the settings. Its sessions move in by themselves, and you can hire people.</Empty>)}
           <Former />
         </section>
         <NeedsYou />
@@ -93,7 +97,7 @@ function Statuses({ f, set }: { f: Filters; set: (f: Filters) => void }) {
     <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show only one status">
       {shown.sort((a, b) => order.indexOf(a) - order.indexOf(b)).map((s) => (
         <button key={s} type="button" aria-pressed={f.status === s} onClick={() => set({ ...f, status: f.status === s ? '' : s })} className={cx('flex min-h-8 items-center gap-1.5 rounded-full border py-0.5 pl-1 pr-3 text-[14.5px]', f.status === s ? 'border-pen bg-pen-soft' : 'border-rule bg-sheet hover:bg-well', !n.get(s) && 'text-ink3')}>
-          <StatusIcon status={s} size={20} />{STATUS_LABEL[s]} <b className="font-head font-semibold tabular-nums">{n.get(s) ?? 0}</b>
+          <StatusIcon status={s} size={20} />{s === 'offline' ? 'Resting' : STATUS_LABEL[s]} <b className="font-head font-semibold tabular-nums">{n.get(s) ?? 0}</b>
         </button>
       ))}
     </div>
@@ -128,19 +132,19 @@ const Row = memo(function Row({ e }: { e: Employee }) {
       <Portrait look={e.appearance} size={44} />
       <div className="min-w-0">
         <button type="button" onClick={() => openEmployee(e.id)} className="block max-w-full truncate font-head text-[16.5px] font-semibold leading-5.5 hover:underline">{e.name}</button>
-        <p className="flex items-center gap-1.5 truncate text-[14px] text-ink2"><span className="truncate">{e.title}</span>{e.provider === 'demo' && <DemoBadge />}</p>
+        <p className="flex items-center gap-1.5 truncate text-[14px] text-ink2">{e.role !== 'lead' && <ToolIcon id={e.provider} size={16} />}<span className="truncate" title={e.title}>{e.title}</span></p>
       </div>
       <div className="order-4 col-span-3 min-w-0 @lg:order-none @lg:col-span-1">
-        <p className="flex items-baseline gap-2 text-[14.5px]"><StatusText status={e.status} className="font-medium" /><span className="hidden text-[13.5px] text-ink3 2xl:inline"><Ago at={e.statusSince} /></span></p>
-        <p className="truncate text-[14.5px] text-ink2" title={e.statusDetail}>{e.status === 'offline' ? (e.sessionId ? 'The session is kept' : 'No session yet') : e.statusDetail}</p>
+        <p className="flex items-baseline gap-2 text-[14.5px]"><StatusText e={e} className="font-medium" /><span className="hidden text-[13.5px] text-ink3 2xl:inline"><Ago at={e.statusSince} /></span></p>
+        <p className="truncate text-[14.5px] text-ink2" title={e.statusDetail}>{e.status === 'offline' ? (e.role === 'staff' ? (e.sessionId ? 'The session is kept' : 'Starts with your first message') : e.role === 'lead' ? 'At the front desk' : <>Last active <Ago at={e.statusSince} /></>) : e.statusDetail}</p>
       </div>
       <div className={cx('order-5 col-span-3 min-w-0 gap-1 text-[14px] @lg:col-start-2 @3xl:order-none @3xl:col-span-1 @3xl:col-start-auto', open ? 'grid' : 'hidden @3xl:grid')}>
         {open ? <><p className="truncate" title={open.title}>{open.title}</p><Steps t={open} slim /></> : <p className="truncate text-ink3">No open task</p>}
-        <p className="truncate text-[13px] text-ink3">{[project?.name, provider && !provider.demo ? `${provider.label}${e.model ? `, ${e.model}` : ''}` : ''].filter(Boolean).join(', ')}</p>
+        <p className="truncate text-[13px] text-ink3">{[e.role === 'staff' ? project?.name : '', provider?.label, e.model, e.effort ? `${effortLabel(e.effort).toLowerCase()} effort` : ''].filter(Boolean).join(', ')}</p>
       </div>
       <div className="flex justify-self-end">
         <IconButton icon="chat" label={`Talk to ${e.name}`} onClick={() => openEmployee(e.id)} />
-        <IconButton icon="building" label={`Walk to ${e.name}`} onClick={() => visit(e.id)} />
+        <IconButton icon="walk" label={`Go to ${e.name}`} onClick={() => visit(e.id)} />
       </div>
     </li>
   );

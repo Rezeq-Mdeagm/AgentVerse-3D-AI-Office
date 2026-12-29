@@ -1,5 +1,6 @@
 import { randomUUID, type UUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
   createSdkMcpServer,
@@ -7,8 +8,10 @@ import {
   getSessionMessages,
   listSessions,
   query,
+  renameSession,
   tool,
   type CanUseTool,
+  type EffortLevel,
   type ModelUsage,
   type Options,
   type PermissionMode,
@@ -17,15 +20,18 @@ import {
   type SDKMessage,
   type SDKResultMessage,
   type SDKUserMessage,
+  type SessionMessage,
 } from '@anthropic-ai/claude-agent-sdk';
-import { estimateCost, oneLine, type ApprovalQuestion, type Autonomy, type ExternalSession, type ModelOption, type PlanStep, type ProviderCapabilities, type Usage } from '@agentverse/shared';
+import { estimateCost, oneLine, titleOfAgent, type AgentFile, type ApprovalQuestion, type Autonomy, type ModelOption, type PlanStep, type ProviderCapabilities, type ProviderInfo, type Usage } from '@agentverse/shared';
 import type { Config } from '../config.ts';
 import type { Log } from '../lib/log.ts';
 import { AsyncQueue, Gate } from '../lib/async.ts';
 import { AppError, errorMessage } from '../lib/errors.ts';
 import { diffText, patchToDiff, relativeTo } from '../lib/files.ts';
-import type { AgentInput, AgentProvider, AgentSession, AsideResult, HistoryMessage, ProviderEvent, ProviderSettings, SessionContext } from './types.ts';
+import { frontmatter } from '../lib/frontmatter.ts';
+import type { AgentInput, AgentProvider, AgentSession, AsideResult, CheckResult, ProviderEvent, ProviderSettings, SessionContext, StoredSession } from './types.ts';
 import { noUsage } from './loop/session.ts';
+import { pictures, titleFrom } from './pictures.ts';
 
 /** Marks of a surrounding Claude Code session. A child process must not inherit them. */
 const PARENT_MARKS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SSE_PORT', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_PID'];
@@ -43,6 +49,16 @@ const DAY_MS = 86_400_000;
 
 type Block = { type: string; [k: string]: unknown };
 type Patch = Parameters<typeof patchToDiff>[0];
+/** What a stored message carries besides the documented fields. */
+type Stored = SessionMessage & { timestamp?: string; tool_use_result?: unknown; tool_result_meta?: { id: string; write_kind?: string }[] };
+
+/** What a person typed, without the notes that Claude Code adds for itself. */
+function promptText(content: unknown): string {
+  const text = typeof content === 'string' ? content : Array.isArray(content) ? (content as Block[]).filter((b) => b.type === 'text').map((b) => String(b.text)).join('\n') : '';
+  const command = /<command-name>\s*(\/?[^<\s]+)\s*<\/command-name>/.exec(text);
+  if (command) return `${command[1]} ${/<command-args>([\s\S]*?)<\/command-args>/.exec(text)?.[1] ?? ''}`.trim();
+  return text.replace(/<(system-reminder|local-command-[a-z]+|task-notification|ide_[a-z_]+)>[\s\S]*?<\/\1>/g, '').replace(/^\[Request interrupted[^\]]*\]$/gm, '').trim();
+}
 
 function resultText(content: unknown): string {
   if (typeof content === 'string') return content;
@@ -56,6 +72,8 @@ export class ClaudeTranslator {
   private blockCount = new Map<string, number>();
   private plan = new Map<string, PlanStep>();
   private agents = new Map<string, string>();
+  /** Whether somebody tells us when subagents in the background are done. A transcript does not say it. */
+  hearsBack = false;
   lastText = '';
   private readonly cwd: string;
   private readonly emit: (e: ProviderEvent) => void;
@@ -81,15 +99,19 @@ export class ClaudeTranslator {
 
   private toolStart(callId: string, name: string, input: Record<string, unknown>, subagent?: string): void {
     this.open.set(callId, { name, input });
-    if (name === 'Agent' || name === 'Task') this.agents.set(callId, oneLine(String(input.description ?? input.subagent_type ?? 'Helper'), 60));
     this.emit({ type: 'tool-start', callId, name, input, ...(subagent ? { subagent } : {}) });
+    if (name === 'Agent' || name === 'Task') {
+      const helper = oneLine(String(input.description ?? input.subagent_type ?? 'Helper'), 60);
+      this.agents.set(callId, helper);
+      this.emit({ type: 'helper', id: callId, name: helper, running: true });
+    }
     if (name === 'TodoWrite' && Array.isArray(input.todos)) {
       this.plan = new Map((input.todos as { content: string; status: string }[]).map((t, i) => [String(i), { id: String(i), title: t.content, status: planStatus(t.status) }]));
       this.emitPlan();
     }
   }
 
-  user(message: { content?: unknown }, structured: unknown): void {
+  user(message: { content?: unknown }, structured: unknown, created: ReadonlySet<string> = new Set()): void {
     if (!Array.isArray(message.content)) return;
     for (const b of message.content as Block[]) {
       if (b.type !== 'tool_result') continue;
@@ -99,11 +121,17 @@ export class ClaudeTranslator {
       const output = resultText(b.content);
       const ok = b.is_error !== true;
       const s = (structured && typeof structured === 'object' ? structured : {}) as Record<string, unknown>;
-      if (call && ok) this.sideEffects(call, s);
+      if (call && ok) this.sideEffects(call, created.has(callId) ? { ...s, type: 'create' } : s);
       const isShell = call?.name === 'Bash' || call?.name === 'PowerShell';
       const code = isShell ? (ok ? 0 : Number(/exit code (\d+)/i.exec(output)?.[1] ?? NaN)) : undefined;
       this.emit({ type: 'tool-end', callId, ok, output, ...(code !== undefined ? { exitCode: Number.isNaN(code) ? null : code } : {}) });
+      // Sent to the background, the call returns at once and the subagent goes on.
+      if (!(this.hearsBack && ok && (s.isAsync === true || s.status === 'async_launched'))) this.helperDone(callId);
     }
+  }
+  helperDone(callId: string): void {
+    const name = this.agents.get(callId);
+    if (name !== undefined) this.emit({ type: 'helper', id: callId, name, running: false });
   }
 
   private sideEffects(call: { name: string; input: Record<string, unknown> }, s: Record<string, unknown>): void {
@@ -131,11 +159,27 @@ export class ClaudeTranslator {
     this.emit({ type: 'plan', steps: [...this.plan.values()] });
   }
 
-  get hasOpenCalls(): boolean {
-    return this.open.size > 0;
+  /** A message from the stored transcript. Returns whether it began or ended a turn. */
+  stored(m: Stored): 'begins' | 'ends' | null {
+    const msg = m.message as { content?: unknown; stop_reason?: string | null };
+    if (m.type === 'user') {
+      const text = m.parent_tool_use_id ? '' : promptText(msg.content);
+      if (text) this.emit({ type: 'prompt', text });
+      this.user(msg, m.tool_use_result, new Set((m.tool_result_meta ?? []).filter((x) => x.write_kind === 'create').map((x) => x.id)));
+      return text ? 'begins' : null;
+    }
+    if (m.type !== 'assistant') return null;
+    this.assistant(msg as never, m.parent_tool_use_id);
+    // One answer can be stored in several parts, and each of them says how the whole answer ended.
+    const speaks = Array.isArray(msg.content) && (msg.content as Block[]).some((b) => b.type === 'text');
+    return speaks && !m.parent_tool_use_id && msg.stop_reason && msg.stop_reason !== 'tool_use' && msg.stop_reason !== 'pause_turn' ? 'ends' : 'begins';
   }
+
   abandonCalls(): void {
-    for (const callId of this.open.keys()) this.emit({ type: 'tool-end', callId, ok: false, output: 'Stopped before it finished.' });
+    for (const callId of this.open.keys()) {
+      this.emit({ type: 'tool-end', callId, ok: false, output: 'Stopped before it finished.' });
+      this.helperDone(callId);
+    }
     this.open.clear();
   }
 }
@@ -170,6 +214,8 @@ class ClaudeSession implements AgentSession {
   private dead: string | null = null;
   private held: AgentInput[] = [];
   private stream = { id: '', blocks: new Map<number, { type: string; id: string; name: string }>() };
+  /** The tool calls behind Claude Code's own task numbers. */
+  private readonly calls = new Map<string, string>();
   private totals: { usage: Usage; cost: number } | null;
   private stderrTail = '';
   private settle: (() => void) | null = null;
@@ -183,6 +229,7 @@ class ClaudeSession implements AgentSession {
     // A resumed session's first total also counts what it used before, so it cannot be used as is.
     this.totals = ctx.resumeId ? null : { usage: noUsage(), cost: 0 };
     this.t = new ClaudeTranslator(ctx.cwd, (e) => ctx.emit(e));
+    this.t.hearsBack = true;
     this.q = query({ prompt: this.input, options: this.options() });
     void this.pump();
   }
@@ -195,6 +242,8 @@ class ClaudeSession implements AgentSession {
       cwd: ctx.cwd,
       ...(ctx.model ? { model: ctx.model } : {}),
       ...(ctx.resumeId ? { resume: ctx.resumeId } : {}),
+      ...(ctx.effort ? { effort: ctx.effort as EffortLevel } : {}),
+      additionalDirectories: [ctx.filesDir],
       permissionMode: MODE[ctx.autonomy],
       canUseTool: this.canUseTool,
       includePartialMessages: true,
@@ -215,8 +264,8 @@ class ClaudeSession implements AgentSession {
           ),
         }),
       },
-      // Named, so it is easy to find with "claude --resume" and no title has to be generated.
-      ...(ctx.resumeId ? {} : { title: `AgentVerse: ${ctx.employeeName}, ${ctx.title}` }),
+      // Named, so it is easy to find with "claude --resume". Without a name, Claude Code finds one itself.
+      ...(ctx.resumeId || !ctx.sessionTitle ? {} : { title: ctx.sessionTitle }),
       hooks: {
         // Pausing: the next tool call waits here until the CEO resumes.
         PreToolUse: [
@@ -312,6 +361,12 @@ class ClaudeSession implements AgentSession {
           this.sessionUuid = m.session_id;
           this.model = m.model;
           ctx.emit({ type: 'ready', providerSessionId: m.session_id, model: m.model });
+        } else if (m.subtype === 'task_started') {
+          if (m.tool_use_id) this.calls.set(m.task_id, m.tool_use_id);
+        } else if (m.subtype === 'task_notification') {
+          const call = m.tool_use_id ?? this.calls.get(m.task_id);
+          if (call) this.t.helperDone(call);
+          this.calls.delete(m.task_id);
         } else if (m.subtype === 'compact_boundary') ctx.emit({ type: 'notice', level: 'info', text: 'The conversation was summarised to make room.' });
         else if (m.subtype === 'api_retry') ctx.emit({ type: 'notice', level: 'warning', text: `The model did not answer (${m.error_status ?? m.error}). Trying again, attempt ${m.attempt} of ${m.max_retries}.` });
         else if (m.subtype === 'permission_denied') ctx.emit({ type: 'notice', level: 'warning', text: `${m.tool_name} was refused: ${m.decision_reason ?? m.message}` });
@@ -404,6 +459,7 @@ class ClaudeSession implements AgentSession {
     }
     this.interrupting = false;
     this.settle?.();
+    void this.q.getContextUsage({ detail: 'summary' }).then((c) => c.maxTokens > 0 && ctx.emit({ type: 'context', used: c.totalTokens, max: c.maxTokens })).catch(() => undefined);
   }
 
   async send(input: AgentInput): Promise<void> {
@@ -412,11 +468,12 @@ class ClaudeSession implements AgentSession {
       this.held.push(input);
       return;
     }
+    const shown = await pictures(input.files);
     const running = this.active;
     this.begin();
     this.input.push({
       type: 'user',
-      message: { role: 'user', content: input.text },
+      message: { role: 'user', content: shown.length ? [...shown.map((p) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: p.mime as 'image/png', data: p.data } })), { type: 'text' as const, text: input.text }] : input.text },
       parent_tool_use_id: null,
       uuid: (/^[0-9a-f-]{36}$/.test(input.id) ? input.id : randomUUID()) as UUID,
       // A message during a turn is read at the next step instead of after the whole turn.
@@ -450,6 +507,12 @@ class ClaudeSession implements AgentSession {
   async setModel(model: string | null): Promise<void> {
     await this.q.setModel(model ?? undefined);
     this.model = model;
+  }
+  async setEffort(effort: string | null): Promise<void> {
+    await this.q.applyFlagSettings({ effortLevel: effort as EffortLevel | null });
+  }
+  async compact(): Promise<void> {
+    await this.send({ id: randomUUID(), text: '/compact', mode: 'instruction', files: [] });
   }
   async setAutonomy(a: Autonomy): Promise<void> {
     await this.q.setPermissionMode(MODE[a]);
@@ -515,13 +578,13 @@ async function askFork(base: Options, ctx: Pick<SessionContext, 'cwd' | 'systemP
   }
 }
 
-/** Follows a session that runs in somebody's terminal. It can be watched, not controlled. */
+/** Follows a session that runs in another program, such as a terminal. It can be watched, not controlled. */
 class ObservedSession implements AgentSession {
   private timer: NodeJS.Timeout | null = null;
+  private closed = false;
   private seen = 0;
   private lastModified = 0;
   private active = false;
-  private busy = false;
   private readonly t: ClaudeTranslator;
   private readonly ctx: SessionContext & { resumeId: string };
   private readonly base: () => Options;
@@ -537,43 +600,43 @@ class ObservedSession implements AgentSession {
     this.seen = (await getSessionMessages(this.ctx.resumeId)).length;
     this.lastModified = info.lastModified;
     this.ctx.emit({ type: 'ready', providerSessionId: this.ctx.resumeId });
-    this.timer = setInterval(() => void this.poll(), 1500);
+    this.next(0);
+  }
+
+  /** Long sessions take longer to read, so they are looked at less often. */
+  private next(tookMs: number): void {
+    if (!this.closed) this.timer = setTimeout(() => void this.poll(), Math.max(1500, tookMs * 8));
   }
 
   private async poll(): Promise<void> {
-    if (this.busy) return;
-    this.busy = true;
+    const began = Date.now();
     try {
       const info = await getSessionInfo(this.ctx.resumeId);
+      if (this.closed) return;
       if (!info) {
-        this.stop();
+        this.closed = true;
         this.ctx.emit({ type: 'closed', error: 'The session file is gone.' });
         return;
       }
-      if (info.lastModified === this.lastModified) return;
-      this.lastModified = info.lastModified;
-      const fresh = await getSessionMessages(this.ctx.resumeId, { offset: this.seen });
-      this.seen += fresh.length;
-      for (const m of fresh) {
-        const msg = m.message as { content?: unknown; stop_reason?: string | null };
-        if (m.type === 'user') {
-          const isPrompt = typeof msg.content === 'string' || (Array.isArray(msg.content) && (msg.content as Block[]).some((b) => b.type === 'text'));
-          if (isPrompt && !m.parent_tool_use_id) this.begin();
-          this.t.user(msg, (m as { tool_use_result?: unknown }).tool_use_result);
-        } else if (m.type === 'assistant') {
-          this.begin();
-          this.t.assistant(msg as never, m.parent_tool_use_id);
-          if (!m.parent_tool_use_id && msg.stop_reason && msg.stop_reason !== 'tool_use' && msg.stop_reason !== 'pause_turn') {
-            this.active = false;
-            this.ctx.emit({ type: 'turn-end', outcome: 'success', text: this.t.lastText });
-          }
+      if (info.lastModified !== this.lastModified) {
+        this.lastModified = info.lastModified;
+        const fresh = await getSessionMessages(this.ctx.resumeId, { offset: this.seen });
+        if (this.closed) return;
+        this.seen += fresh.length;
+        let last: ReturnType<ClaudeTranslator['stored']> = null;
+        for (const m of fresh as Stored[]) {
+          const prompt = m.type === 'user' && !m.parent_tool_use_id && !!promptText((m.message as { content?: unknown }).content);
+          // A prompt ends whatever was there before, and opens the turn before anything it causes.
+          if (prompt) this.end('success');
+          if (prompt || m.type === 'assistant') this.begin();
+          last = this.t.stored(m) ?? last;
         }
+        if (last === 'ends') this.end('success');
       }
     } catch (e) {
-      this.ctx.log.warn({ err: errorMessage(e) }, 'could not read observed session');
-    } finally {
-      this.busy = false;
+      this.ctx.log.warn({ err: errorMessage(e) }, 'could not read a watched session');
     }
+    this.next(Date.now() - began);
   }
 
   private begin(): void {
@@ -581,12 +644,20 @@ class ObservedSession implements AgentSession {
     this.active = true;
     this.ctx.emit({ type: 'turn-start' });
   }
-  private stop(): void {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
+  private end(outcome: 'success' | 'interrupted'): void {
+    if (!this.active) return;
+    this.active = false;
+    this.t.abandonCalls();
+    this.ctx.emit({ type: 'turn-end', outcome, text: this.t.lastText });
   }
+  /** Somebody who presses Escape in a terminal leaves no last message. The program itself says that it is idle again. */
+  owner(state: 'busy' | 'idle' | null): void {
+    if (state === 'busy') this.begin();
+    else if (this.active && Date.now() - this.lastModified > 4000) this.end('interrupted');
+  }
+
   private refuse(): never {
-    throw new AppError(409, 'AgentVerse is only watching this session, because it runs in another program.', { hint: 'Close it there, then choose Take over to control it from here.', code: 'observing' });
+    throw new AppError(409, 'AgentVerse is only watching this session, because it runs in another program.', { hint: 'Close it there, then take it over to control it from here.', code: 'elsewhere' });
   }
   async send(): Promise<void> {
     this.refuse();
@@ -599,12 +670,17 @@ class ObservedSession implements AgentSession {
     return askFork(this.base(), this.ctx, this.ctx.resumeId, this.ctx.model, question, onText, signal);
   }
   async close(): Promise<void> {
-    this.stop();
+    this.closed = true;
+    if (this.timer) clearTimeout(this.timer);
   }
 }
 
+const WINDOWS = process.platform === 'win32';
+/** Signing in happens in Claude Code itself, never in the office. */
+const SIGN_IN = WINDOWS ? 'Open "Claude sign-in" in the folder AgentVerse\\windows' : 'Run "npm run claude" in the AgentVerse folder and type /login';
+
 function hintFor(text: string): string | undefined {
-  if (/not logged in|please run \/login|invalid api key|authentication|oauth|401/i.test(text)) return 'Sign in by running "npm run claude" in the AgentVerse folder, or add an API key in the settings, under Agents and keys.';
+  if (/not logged in|please run \/login|invalid api key|authentication|oauth|401/i.test(text)) return `${SIGN_IN}, or add an API key in the settings, under Tools and keys.`;
   if (/ENOENT|not found|native binary/i.test(text)) return 'Claude Code could not be started. Run "npm install" again, or set CLAUDE_CODE_PATH.';
   if (/no conversation found/i.test(text)) return 'The stored conversation is gone. Start a new session.';
   return undefined;
@@ -615,9 +691,9 @@ export class ClaudeAgentProvider implements AgentProvider {
   readonly label = 'Claude Agent';
   readonly description = 'Runs real Claude Code sessions on this computer through Anthropic’s Agent SDK, with your own settings, CLAUDE.md files and permissions.';
   readonly docsUrl = 'https://code.claude.com/docs/en/agent-sdk/overview';
-  readonly demo = false;
+  readonly lead = { name: 'Claude', head: 'screen' as const, color: '#7a5bb0' };
   readonly fields: AgentProvider['fields'] = ['apiKey', 'defaultModel'];
-  readonly capabilities: ProviderCapabilities = { tools: true, interrupt: true, pause: 'between-steps', resumeSessions: true, attachExisting: true, observe: true, switchModel: true, approvals: true, asides: true, webSearch: true };
+  readonly capabilities: ProviderCapabilities = { tools: true, interrupt: true, pause: 'between-steps', resumeSessions: true, attachExisting: true, observe: true, switchModel: true, effort: true, rename: true, compact: true, approvals: true, asides: true, webSearch: true };
   private readonly config: Config;
   private readonly settings: ProviderSettings;
   private readonly log: Log;
@@ -630,7 +706,7 @@ export class ClaudeAgentProvider implements AgentProvider {
   }
 
   private async base(): Promise<() => Options> {
-    const env: NodeJS.ProcessEnv = { ...this.config.shellEnv, CLAUDE_AGENT_SDK_CLIENT_APP: 'agentverse/0.1.0' };
+    const env: NodeJS.ProcessEnv = { ...this.config.shellEnv, CLAUDE_AGENT_SDK_CLIENT_APP: 'agentverse/0.2.0' };
     for (const k of PARENT_MARKS) delete env[k];
     // Sessions are listed by this process and written by the child, so both must look in the same folder.
     if (this.config.env.CLAUDE_CONFIG_DIR) env.CLAUDE_CONFIG_DIR = this.config.env.CLAUDE_CONFIG_DIR;
@@ -639,7 +715,11 @@ export class ClaudeAgentProvider implements AgentProvider {
     return () => ({ env, settingSources: ['user', 'project', 'local'], ...(this.config.claudePath ? { pathToClaudeCodeExecutable: this.config.claudePath } : {}) });
   }
 
-  async check(): ReturnType<AgentProvider['check']> {
+  private configDir(): string {
+    return this.config.env.CLAUDE_CONFIG_DIR ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude');
+  }
+
+  async check(): Promise<CheckResult> {
     const idle = new AsyncQueue<SDKUserMessage>();
     const q = query({ prompt: idle, options: { ...(await this.base())(), cwd: this.config.dataDir, tools: [], persistSession: false } });
     // The stream has to be read for control requests to be answered.
@@ -650,15 +730,15 @@ export class ClaudeAgentProvider implements AgentProvider {
     try {
       const limit = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('Claude Code did not answer within 30 seconds.')), 30_000)));
       const [account, models] = await Promise.race([Promise.all([q.accountInfo(), q.supportedModels()]), limit]);
-      this.known = models.map((m) => ({ id: m.value, label: m.displayName, note: m.description }));
+      this.known = models.map((m) => ({ id: m.value, label: m.displayName, note: m.description, ...(m.supportsEffort && m.supportedEffortLevels?.length ? { efforts: [...m.supportedEffortLevels] } : {}) }));
       const viaKey = account.apiKeySource && account.apiKeySource !== 'none';
       const viaCloud = account.apiProvider && account.apiProvider !== 'firstParty';
       const viaToken = account.tokenSource && account.tokenSource !== 'none';
       if (!viaKey && !viaCloud && !viaToken && !account.email) {
-        return { state: 'needs_setup', detail: 'Claude Code is installed, but nobody is signed in.', setup: ['Open a terminal in the AgentVerse folder and run: npm run claude', 'Sign in there with /login. That is meant for your own use. If other people use this office too, enter an Anthropic API key in the settings under Agents and keys instead.', 'Test the connection again.'] };
+        return { state: 'needs_setup', detail: 'Claude Code is installed, but nobody is signed in.', setup: [`${SIGN_IN}. ${WINDOWS ? 'Your browser opens Anthropic’s sign-in page.' : 'It opens Anthropic’s sign-in page in your browser.'}`, 'That is meant for your own use. If other people use this office too, enter an Anthropic API key below instead.', 'Test the connection again.'] };
       }
       const who = viaKey ? 'with an API key' : viaCloud ? `through ${account.apiProvider}` : `as ${account.email ?? 'your Claude account'}${account.subscriptionType ? ` (${account.subscriptionType})` : ''}`;
-      return { state: 'ready', detail: `Claude Code is ready, signed in ${who}.`, setup: [] };
+      return { state: 'ready', detail: `Claude Code is ready, signed in ${who}.`, setup: [], limits: viaKey || viaCloud ? [] : await planLimits(q) };
     } catch (e) {
       const text = errorMessage(e);
       this.log.warn({ err: text }, 'claude code check failed');
@@ -685,27 +765,60 @@ export class ClaudeAgentProvider implements AgentProvider {
     return s;
   }
 
-  async existingSessions(limit: number): Promise<Omit<ExternalSession, 'employeeId'>[]> {
-    const all = await listSessions({ limit, includeProgrammatic: true });
-    return all.map((s) => ({ id: s.sessionId, title: oneLine(s.customTitle ?? s.summary ?? s.firstPrompt ?? 'Untitled session', 120), cwd: s.cwd ?? null, gitBranch: s.gitBranch ?? null, lastModified: new Date(s.lastModified).toISOString(), sizeBytes: s.fileSize ?? null }));
+  /** Without a title of its own a session is called after its first message. The latest one, which the library offers, changes all the time. */
+  async existingSessions(limit: number): Promise<StoredSession[]> {
+    const [all, typed] = await Promise.all([listSessions({ limit, includeProgrammatic: true }), listSessions({ limit, includeProgrammatic: false })]);
+    const people = new Set(typed.map((s) => s.sessionId));
+    return all.map((s) => ({
+      id: s.sessionId, title: titleFrom(s.customTitle ?? s.firstPrompt ?? s.summary ?? 'Untitled session'), cwd: s.cwd ?? null, gitBranch: s.gitBranch && s.gitBranch !== 'HEAD' ? s.gitBranch : null,
+      lastModified: new Date(s.lastModified).toISOString(), sizeBytes: s.fileSize ?? null, archived: s.archived === true, byProgram: !people.has(s.sessionId),
+    }));
   }
 
-  async readHistory(id: string, limit: number): Promise<HistoryMessage[]> {
-    const all = await getSessionMessages(id);
-    const out: HistoryMessage[] = [];
-    for (const m of all) {
-      if (m.parent_tool_use_id || m.type === 'system') continue;
-      const c = (m.message as { content?: unknown }).content;
-      const text = typeof c === 'string' ? c : Array.isArray(c) ? (c as Block[]).filter((b) => b.type === 'text').map((b) => String(b.text)).join('\n') : '';
-      if (text.trim()) out.push({ role: m.type, text, at: (m as { timestamp?: string }).timestamp ?? null });
+  /** Every running Claude Code leaves a small note about itself. It is not documented, so without it we simply know less. */
+  async openElsewhere(): Promise<Map<string, 'busy' | 'idle'>> {
+    const dir = path.join(this.configDir(), 'sessions'), out = new Map<string, 'busy' | 'idle'>();
+    for (const f of await fs.readdir(dir).catch(() => [] as string[])) {
+      if (!/^\d+\.json$/.test(f)) continue;
+      const note = await fs.readFile(path.join(dir, f), 'utf8').then((t) => JSON.parse(t) as { pid?: number; sessionId?: string; status?: string }, () => null);
+      if (note?.sessionId && note.pid && isRunning(note.pid)) out.set(note.sessionId, note.status === 'idle' ? 'idle' : 'busy');
     }
-    return out.slice(-limit);
+    return out;
   }
 
-  async completeJson(prompt: string, schema: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+  async readPast(id: string, cwd: string, since: number | null, emit: (e: ProviderEvent, at: string) => void): Promise<void> {
+    const all = (await getSessionMessages(id)) as Stored[];
+    const fresh = all.filter((m) => since === null || !m.timestamp || Date.parse(m.timestamp) > since).slice(-PAST);
+    let at = new Date().toISOString();
+    const t = new ClaudeTranslator(cwd, (e) => emit(e, at));
+    for (const m of fresh) {
+      at = m.timestamp ?? at;
+      t.stored(m);
+    }
+  }
+
+  async rename(id: string, title: string): Promise<void> {
+    await renameSession(id, title);
+  }
+
+  async agentFiles(cwd: string | null): Promise<AgentFile[]> {
+    const read = async (dir: string, from: AgentFile['from']): Promise<AgentFile[]> => {
+      const files = (await fs.readdir(dir, { recursive: true }).catch(() => [] as string[])).filter((f) => f.endsWith('.md')).slice(0, 100);
+      const all = await Promise.all(files.map(async (f): Promise<AgentFile | null> => {
+        const text = await fs.readFile(path.join(dir, f), 'utf8').catch(() => '');
+        const { data, body } = frontmatter(text);
+        if (!data.name || !body) return null;
+        return { provider: this.id, name: data.name, title: titleOfAgent(data.name), description: oneLine(data.description ?? '', 300), instructions: body.slice(0, 20_000), model: data.model && data.model !== 'inherit' ? data.model : null, effort: data.effort ?? null, from };
+      }));
+      return all.filter((a): a is AgentFile => a !== null).sort((a, b) => a.name.localeCompare(b.name));
+    };
+    return [...(cwd ? await read(path.join(cwd, '.claude', 'agents'), 'folder') : []), ...(await read(path.join(this.configDir(), 'agents'), 'you'))];
+  }
+
+  async completeJson(prompt: string, schema: Record<string, unknown>, signal: AbortSignal, quick = false): Promise<unknown> {
     const abort = new AbortController();
     signal.addEventListener('abort', () => abort.abort(), { once: true });
-    const model = await this.settings.get('defaultModel');
+    const model = quick ? 'haiku' : await this.settings.get('defaultModel');
     const q = query({ prompt, options: { ...(await this.base())(), cwd: this.config.dataDir, settingSources: [], tools: [], persistSession: false, permissionMode: 'dontAsk', outputFormat: { type: 'json_schema', schema }, abortController: abort, ...(model ? { model } : {}) } });
     try {
       for await (const m of q) if (m.type === 'result') {
@@ -716,5 +829,31 @@ export class ClaudeAgentProvider implements AgentProvider {
     } finally {
       q.close();
     }
+  }
+}
+
+/** How many of the latest messages of a stored session are brought in. */
+const PAST = 400;
+
+const isRunning = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+};
+
+/** The SDK marks this call as unstable, so anything unexpected just means that no limits are shown. */
+async function planLimits(q: Query): Promise<ProviderInfo['limits']> {
+  try {
+    const late = new Promise<null>((r) => setTimeout(() => r(null), 8000).unref());
+    const u = await Promise.race([q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }), late]);
+    const w = u?.rate_limits;
+    if (!w) return [];
+    const one = (label: string, x: { utilization: number | null; resets_at: string | null } | null | undefined) => (x && typeof x.utilization === 'number' ? [{ label, usedPercent: x.utilization, resetsAt: x.resets_at }] : []);
+    return [...one('5 hours', w.five_hour), ...one('7 days', w.seven_day), ...(w.model_scoped ?? []).flatMap((m) => one(`7 days, ${m.display_name}`, m))];
+  } catch {
+    return [];
   }
 }

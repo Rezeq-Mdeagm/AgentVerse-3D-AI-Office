@@ -1,23 +1,27 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { ModelInfo } from '@anthropic-ai/sdk/resources/models';
-import type { ContentBlock, MessageCreateParamsStreaming, MessageParam, ToolResultBlockParam, ToolUnion } from '@anthropic-ai/sdk/resources/messages/messages';
+import type { ContentBlock, ImageBlockParam, MessageCreateParamsStreaming, MessageParam, TextBlockParam, ToolResultBlockParam, ToolUnion } from '@anthropic-ai/sdk/resources/messages/messages';
 import type { ModelClient, ModelStep, StepRequest } from './session.ts';
 import type { ToolCall } from './tools.ts';
+import type { Said } from '../pictures.ts';
 
 const CLEARED = '[cleared to save space]';
 
 export class AnthropicClient implements ModelClient {
   readonly model: string;
+  readonly window: number | null;
   private readonly sdk: Anthropic;
   private readonly info: ModelInfo | null;
   constructor(sdk: Anthropic, model: string, info: ModelInfo | null) {
     this.sdk = sdk;
     this.model = model;
     this.info = info;
+    this.window = info?.max_input_tokens ?? null;
   }
 
   private params(req: StepRequest): MessageCreateParamsStreaming {
     const caps = this.info?.capabilities;
+    const effort = req.effort as keyof NonNullable<typeof caps>['effort'] | null | undefined;
     const tools: ToolUnion[] = req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema as never, eager_input_streaming: true }));
     if (caps?.server_tools?.supported !== false) tools.push({ type: 'web_search_20250305', name: 'web_search', max_uses: 8 });
     return {
@@ -30,6 +34,8 @@ export class AnthropicClient implements ModelClient {
       stream: true,
       ...(req.forbidTools ? { tool_choice: { type: 'none' as const } } : {}),
       // The summary is what Anthropic makes available of the model's thinking. The raw thinking is never requested.
+      // A level the model does not know would be refused, for example after a change of model.
+      ...(effort && (!caps || (caps.effort[effort] as { supported?: boolean } | null)?.supported) ? { output_config: { effort: effort as 'high' } } : {}),
       ...(caps?.thinking?.types.adaptive.supported ? { thinking: { type: 'adaptive' as const, display: 'summarized' as const } } : {}),
     };
   }
@@ -91,17 +97,20 @@ export class AnthropicClient implements ModelClient {
     }
   }
 
-  user(text: string): MessageParam {
-    return { role: 'user', content: [{ type: 'text', text }] };
+  private parts(m: Said): (TextBlockParam | ImageBlockParam)[] {
+    return [...m.pictures.map((p): ImageBlockParam => ({ type: 'image', source: { type: 'base64', media_type: p.mime as 'image/png', data: p.data } })), { type: 'text', text: m.text }];
+  }
+  user(m: Said): MessageParam {
+    return { role: 'user', content: this.parts(m) };
   }
 
-  results(results: { call: ToolCall; ok: boolean; output: string }[], extra: string[]): MessageParam[] {
+  results(results: { call: ToolCall; ok: boolean; output: string }[], extra: Said[]): MessageParam[] {
     return [
       {
         role: 'user',
         content: [
           ...results.map((r): ToolResultBlockParam => ({ type: 'tool_result', tool_use_id: r.call.id, content: r.output || '[no output]', is_error: !r.ok })),
-          ...extra.map((text) => ({ type: 'text' as const, text })),
+          ...extra.flatMap((m) => this.parts(m)),
         ],
       },
     ];

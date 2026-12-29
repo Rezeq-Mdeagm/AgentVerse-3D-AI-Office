@@ -1,9 +1,10 @@
 import type { AgentEvent, LiveDelta } from './events.ts';
-import type { Approval, Artifact, CompanySettings, Department, Employee, Id, Meeting, Notification, Project, ProviderInfo, Room, SessionRecord, Task, User } from './model.ts';
+import type { Approval, Artifact, CompanySettings, Department, Employee, Floor, Id, Meeting, Notification, Project, ProviderInfo, Room, SessionRecord, Task, User } from './model.ts';
 
 /** The entity collections that live in every client's store. */
 export interface EntityMap {
   departments: Department;
+  floors: Floor;
   rooms: Room;
   projects: Project;
   employees: Employee;
@@ -53,7 +54,7 @@ export type CommandAction =
   | { kind: 'create_project'; ref: string; name: string; description: string }
   | { kind: 'create_department'; name: string }
   | { kind: 'create_room'; name: string; roomKind: Room['kind'] }
-  | { kind: 'hire'; name: string; title: string; provider: string | null }
+  | { kind: 'hire'; name: string; title: string; provider: string | null; instructions: string }
   | { kind: 'assign_task'; ref: string; employeeId: Id; projectRef: string | null; title: string; details: string; priority: 0 | 1 | 2 | 3; after: string[] }
   | { kind: 'move_to_project'; employeeId: Id; projectRef: string }
   | { kind: 'message'; employeeId: Id; text: string; mode: 'instruction' | 'question' | 'report' }

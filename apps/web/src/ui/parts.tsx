@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { PRIORITY_LABEL, STATUS_LABEL, formatDuration, type Employee, type Priority, type Task, type TaskStatus } from '@agentverse/shared';
+import { PRIORITY_LABEL, formatDuration, statusLabel, type Employee, type Priority, type Task, type TaskStatus } from '@agentverse/shared';
 import { api } from '../net/api.ts';
 import { list, mergeHistory, useCanManage, useOffice } from '../state/office.ts';
 import { attempt, openEmployee, useUi } from '../state/ui.ts';
 import { Icon, type IconName } from './icons.tsx';
-import { Button, DemoBadge, StatusIcon, cx, useNow } from './kit.tsx';
-import { Portrait } from './portrait.tsx';
+import { visit } from '../state/stage.ts';
+import { Button, IconButton, StatusIcon, cx, useNow } from './kit.tsx';
+import { Portrait, ToolIcon } from './portrait.tsx';
 
 /** Pages narrower than this show windows as full sheets. */
 export function useNarrow(limit = 760): boolean {
@@ -25,26 +26,32 @@ export const useEmployee = (id: string | null | undefined): Employee | undefined
 const RANK = { 'needs-you': 0, trouble: 1, busy: 2, done: 3, quiet: 4 } as const;
 export const byNeed = (tone: (e: Employee) => keyof typeof RANK) => (a: Employee, b: Employee): number => RANK[tone(a)] - RANK[tone(b)] || a.name.localeCompare(b.name);
 
+/** One line about somebody: what they do now, or what they are here for while they rest. */
+export const lineOf = (e: Employee): string => (e.status === 'offline' ? (e.role === 'session' ? e.title : statusLabel(e)) : e.statusDetail || statusLabel(e));
+
+/** Puts you right next to somebody in the office, on whatever floor they are. */
+export const GoButton = ({ e, small }: { e: Pick<Employee, 'id' | 'name'>; small?: boolean }) => (small ? <IconButton icon="walk" label={`Go to ${e.name}`} onClick={() => visit(e.id, false)} /> : <Button small icon="walk" onClick={() => visit(e.id, false)}>Go there</Button>);
+
 /** Portrait, name and what they are doing, as one line you can press. */
-export function PersonLine({ e, onClick, right, detail = true, className }: { e: Employee; onClick?: () => void; right?: ReactNode; detail?: boolean; className?: string }) {
+export function PersonLine({ e, onClick, right, detail = true, className, title }: { e: Employee; onClick?: () => void; right?: ReactNode; detail?: boolean; className?: string; title?: string }) {
   const inner = (
     <>
       <span className="relative shrink-0">
         <Portrait look={e.appearance} size={34} />
-        <span className="absolute -bottom-1 -right-1 rounded-full ring-2 ring-sheet"><StatusIcon status={e.status} size={17} /></span>
+        <span className="absolute -bottom-1 -right-1 rounded-full ring-2 ring-sheet"><StatusIcon status={e.status} size={17} lead={e.role === 'lead'} /></span>
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5 font-head text-[15px] font-medium leading-5">
           <span className="truncate">{e.name}</span>
-          {e.provider === 'demo' && <DemoBadge />}
+          {e.role !== 'lead' && <ToolIcon id={e.provider} size={15} />}
         </span>
-        {detail && <span className="block truncate text-[13.5px] leading-4.5 text-ink2" title={e.statusDetail}>{e.status === 'offline' ? STATUS_LABEL.offline : e.statusDetail || STATUS_LABEL[e.status]}</span>}
+        {detail && <span className="block truncate text-[13.5px] leading-4.5 text-ink2" title={e.statusDetail || e.title}>{lineOf(e)}</span>}
       </span>
       {right}
     </>
   );
   return onClick ? (
-    <button type="button" onClick={onClick} className={cx('flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-well', className)}>{inner}</button>
+    <button type="button" onClick={onClick} title={title} className={cx('flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-well', className)}>{inner}</button>
   ) : (
     <div className={cx('flex items-center gap-2.5', className)}>{inner}</div>
   );
@@ -65,7 +72,7 @@ export function Pick({ id, value, onChange, items, none, className, disabled }: 
     </select>
   );
 }
-export const useNamed = (what: 'employees' | 'projects' | 'departments' | 'rooms'): { id: string; name: string }[] => {
+export const useNamed = (what: 'employees' | 'projects' | 'departments' | 'rooms' | 'floors'): { id: string; name: string }[] => {
   const all = useOffice((s) => s[what]) as Record<string, { id: string; name: string }>;
   return useMemo(() => list(all).sort((a, b) => a.name.localeCompare(b.name)), [all]);
 };

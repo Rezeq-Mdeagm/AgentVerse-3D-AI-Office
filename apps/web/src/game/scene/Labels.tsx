@@ -1,11 +1,12 @@
 import { useFrame } from '@react-three/fiber';
 import { memo, useEffect, useState } from 'react';
 import * as THREE from 'three';
-import { STATUS_LABEL, STATUS_TONE, oneLine } from '@agentverse/shared';
+import { STATUS_TONE, oneLine, statusLabel } from '@agentverse/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { useLive, useOffice } from '../../state/office.ts';
 import { usePrefs } from '../../state/prefs.ts';
 import { StatusIcon } from '../../ui/kit.tsx';
+import { ToolIcon } from '../../ui/portrait.tsx';
 import { game, useGame } from '../engine/state.ts';
 
 const v = new THREE.Vector3();
@@ -38,6 +39,7 @@ export function LabelMover() {
     let changed = false;
     const seen: Seen[] | null = game.time > nextTidy ? [] : null;
     if (seen) nextTidy = game.time + 0.25;
+    const people = useOffice.getState().employees;
     for (const [id, el] of game.labels) {
       const a = game.actors.get(id);
       if (!a) {
@@ -49,7 +51,8 @@ export function LabelMover() {
         quips.now.set(id, q);
         changed = true;
       }
-      v.set(a.pos.x, a.headY + 0.36, a.pos.z);
+      // Room for the subagents on the screens, which would be right behind the tag.
+      v.set(a.pos.x, a.headY + (a.atDesk && people[id]?.helpers?.length ? 0.68 : 0.36), a.pos.z);
       const d = v.distanceTo(camera.position);
       v.project(camera);
       const far = mode === 'overview' ? 400 : 17;
@@ -104,7 +107,7 @@ const Tag = memo(function Tag({ id, quip }: { id: string; quip: string }) {
     <div
       className="tag"
       data-tone={tone}
-      data-size={e.name.length + (e.provider === 'demo' ? 6 : 0)}
+      data-size={e.name.length + 2}
       ref={(el) => {
         if (el) game.labels.set(id, el);
         else game.labels.delete(id);
@@ -112,10 +115,10 @@ const Tag = memo(function Tag({ id, quip }: { id: string; quip: string }) {
     >
       {words && <p className="tag-says" data-game={quip ? 'yes' : 'no'}>{oneLine(quip || words.slice(-220), 130)}</p>}
       <p className="tag-name">
-        <StatusIcon status={e.status} />
+        <StatusIcon status={e.status} lead={e.role === 'lead'} />
         <b>{e.name}</b>
-        {e.provider === 'demo' && <i>demo</i>}
-        <span>{STATUS_LABEL[e.status]}</span>
+        {e.role !== 'lead' && <ToolIcon id={e.provider} size={15} />}
+        <span>{statusLabel(e)}{e.helpers?.length ? `, ${e.helpers.length === 1 ? 'one subagent' : `${e.helpers.length} subagents`}` : ''}</span>
       </p>
     </div>
   );

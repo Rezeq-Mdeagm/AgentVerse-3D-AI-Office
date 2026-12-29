@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
-import { PRIORITY_LABEL, STATUS_LABEL, randomAppearance, type Autonomy, type Employee, type ExternalSession, type Priority } from '@agentverse/shared';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { PRIORITY_LABEL, ROOM_KINDS, baseName, randomAppearance, statusLabel, titleOfAgent, type AgentFile, type Appearance, type Autonomy, type Employee, type FoundSession, type Priority, type RoomKind, type Suggestion } from '@agentverse/shared';
 import { ApiFailure, api, type Folders } from '../../net/api.ts';
 import { list, useOffice } from '../../state/office.ts';
-import { go, openEmployee, openWindow, toast, useUi, type Dialog } from '../../state/ui.ts';
-import { AutonomyPick, LookEditor, ModelPick, ProviderPick } from '../forms.tsx';
+import { visit, visitRoom } from '../../state/stage.ts';
+import { attempt, go, openEmployee, openWindow, toast, useUi, type Dialog } from '../../state/ui.ts';
+import { floorsOf } from '../../state/where.ts';
+import { AttachButton, AttachList, DropZone, onPasteFiles, useAttachments } from '../attach.tsx';
+import { AutonomyPick, EffortPick, LookEditor, ModelPick, ProviderPick, useTools } from '../forms.tsx';
 import { HUMOR } from '../windows/Profile.tsx';
 import { Icon } from '../icons.tsx';
 import { Ago, Button, Choice, Field, Switch, cx } from '../kit.tsx';
@@ -15,7 +18,7 @@ export default function Dialogs() {
   const d = useUi((s) => s.dialog), c = useUi((s) => s.confirm);
   return (
     <>
-      {d && <One key={JSON.stringify(d)} d={d} />}
+      {d && <One key={JSON.stringify({ ...d, files: undefined })} d={d} />}
       {c && <Confirm key={c.title} c={c} />}
     </>
   );
@@ -23,9 +26,13 @@ export default function Dialogs() {
 function One({ d }: { d: Dialog }) {
   switch (d.kind) {
     case 'hire':
-      return <Hire roomId={d.roomId ?? null} />;
+      return <Hire roomId={d.roomId ?? null} provider={d.provider} />;
+    case 'session':
+      return <NewSession projectId={d.projectId ?? null} provider={d.provider} />;
+    case 'room':
+      return <NewRoom floorId={d.floorId} />;
     case 'task':
-      return <TaskForm employeeId={d.employeeId ?? null} projectId={d.projectId ?? null} taskId={d.taskId} />;
+      return <TaskForm employeeId={d.employeeId ?? null} projectId={d.projectId ?? null} taskId={d.taskId} files={d.files} />;
     case 'project':
       return <ProjectForm id={d.id} />;
     case 'meeting':
@@ -64,78 +71,207 @@ const JOBS: { title: string; duties: string }[] = [
   { title: 'Technical Writer', duties: 'Writes and updates documentation so that new people can follow it.' },
 ];
 
-function Hire({ roomId }: { roomId: string | null }) {
-  const providers = useOffice((s) => s.providers), taken = useOffice((s) => s.employees);
-  const best = useMemo(() => list(providers).find((p) => p.state === 'ready' && !p.demo)?.id ?? list(providers).find((p) => p.demo)?.id ?? 'demo', []);
-  const [v, set] = useState({ name: '', title: '', responsibilities: '', personality: '', humor: 'cheerful' as Employee['humor'], provider: best, model: null as string | null, autonomy: 'ask' as Autonomy, departmentId: null as string | null, projectId: null as string | null, roomId, appearance: randomAppearance(crypto.randomUUID()), start: true });
-  const put = <K extends keyof typeof v>(k: K) => (x: (typeof v)[K]) => set((s) => ({ ...s, [k]: x }));
-  const departments = useNamed('departments'), projects = useNamed('projects'), rooms = useNamed('rooms'), all = useOffice((s) => s.rooms);
-  const p = providers[v.provider];
-  const double = list(taken).some((e) => e.name.toLowerCase() === v.name.trim().toLowerCase());
-  return (
-    <DialogForm wide title="Hire someone" action={v.start ? 'Hire and connect' : 'Hire'} busyText="Preparing the desk…" disabled={double} onSubmit={async () => {
-      const { start, ...b } = v;
-      const e = await api.hire(b);
-      if (start) await api.startSession(e.id, { mode: 'launch' }).catch((x: ApiFailure) => toast({ tone: 'trouble', title: `${e.name} is hired, but the session did not start: ${x.message}`, ...(x.hint ? { body: x.hint } : {}), employeeId: e.id }, 12_000));
-      toast({ tone: 'done', title: `${e.name} is in the office` }, 4000);
-      openEmployee(e.id);
-    }}>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Name" error={double ? 'Someone with this name works here already.' : null}>{(id) => <input id={id} className="field" autoFocus required maxLength={60} value={v.name} onChange={(e) => put('name')(e.target.value)} />}</Field>
-        <Field label="Job title">{(id) => <input id={id} className="field" required maxLength={80} value={v.title} onChange={(e) => put('title')(e.target.value)} />}</Field>
-      </div>
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Fill in a common job">
-        {JOBS.map((j) => <button key={j.title} type="button" onClick={() => set((s) => ({ ...s, title: j.title, responsibilities: j.duties }))} className="min-h-7 rounded-full border border-rule bg-sheet px-2.5 font-head text-[14px] text-ink2 hover:text-ink">{j.title}</button>)}
-      </div>
-      <Field label="Responsibilities" hint="The agent reads this as its job description.">{(id) => <textarea id={id} className="field min-h-20" maxLength={4000} value={v.responsibilities} onChange={(e) => put('responsibilities')(e.target.value)} />}</Field>
+/** The first tool that is ready and can work with files. */
+function useBestTool(wish?: string): string {
+  const tools = useTools();
+  const [best] = useState(() => wish ?? tools.find((p) => p.state === 'ready' && p.capabilities.tools)?.id ?? tools[0]?.id ?? 'claude-agent');
+  return best;
+}
 
-      <div className="grid gap-1.5"><h3 className="text-[17px]">Runs on</h3><ProviderPick value={v.provider} onChange={(x) => set((s) => ({ ...s, provider: x, model: null }))} /></div>
+/** One of the folders that are known here, or any other one on this computer. */
+const OTHER = 'other';
+function WherePick({ value, path, onChange, own }: { value: string | null; path: string; onChange: (projectId: string | null, path: string) => void; own?: string }) {
+  const projects = useNamed('projects');
+  const other = value === OTHER;
+  return (
+    <div className="grid gap-2">
+      <Field label="Folder" hint={other ? undefined : own && !value ? own : undefined}>
+        {(id) => (
+          <select id={id} className="field" value={value ?? ''} onChange={(e) => onChange(e.target.value || null, path)}>
+            {own && <option value="">None, a folder of their own</option>}
+            {!own && value === null && <option value="">Choose a folder</option>}
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            <option value={OTHER}>Another folder…</option>
+          </select>
+        )}
+      </Field>
+      {other && <FolderPick value={path} onChange={(p) => onChange(OTHER, p)} />}
+    </div>
+  );
+}
+
+/** Hiring begins with what somebody should do. A name and a title that fit are found from that. */
+function Hire({ roomId, provider }: { roomId: string | null; provider: string | undefined }) {
+  const providers = useOffice((s) => s.providers), taken = useOffice((s) => s.employees), best = useBestTool(provider);
+  const [v, set] = useState({ responsibilities: '', personality: '', humor: 'cheerful' as Employee['humor'], provider: best, model: null as string | null, effort: null as string | null, autonomy: 'ask' as Autonomy, departmentId: null as string | null, projectId: null as string | null, path: '', roomId, appearance: null as Appearance | null, start: true });
+  // Until you change the looks yourself, they follow the name.
+  const [face] = useState(() => crypto.randomUUID());
+  const put = <K extends keyof typeof v>(k: K) => (x: (typeof v)[K]) => set((s) => ({ ...s, [k]: x }));
+  /** What you typed yourself. Null means: take the suggestion. */
+  const [own, setOwn] = useState<{ name: string | null; title: string | null }>({ name: null, title: null }), [idea, setIdea] = useState<Suggestion | null>(null), [asking, setAsking] = useState(false);
+  const [files, setFiles] = useState<AgentFile[]>([]);
+  const departments = useNamed('departments'), rooms = useNamed('rooms'), all = useOffice((s) => s.rooms);
+  const p = providers[v.provider], text = v.responsibilities.trim(), latest = useRef(text);
+  latest.current = text;
+  useEffect(() => void api.agentFiles().then(setFiles, () => undefined), []);
+  useEffect(() => {
+    if (text.length < 6) return setIdea(null);
+    const t = setTimeout(() => void api.suggest(text, '', false).then((r) => latest.current === text && setIdea(r), () => undefined), 350);
+    return () => clearTimeout(t);
+  }, [text]);
+  const better = async () => {
+    setAsking(true);
+    const r = await attempt(() => api.suggest(text, v.provider, true));
+    if (r && latest.current === text) {
+      setIdea(r);
+      setOwn({ name: null, title: null });
+      if (!r.by) toast({ tone: 'plain', title: 'No tool had time for that, so this is the best guess' }, 5000);
+    }
+    setAsking(false);
+  };
+  const name = own.name ?? idea?.name ?? '', title = own.title ?? idea?.title ?? '';
+  const look = v.appearance ?? randomAppearance(face, name);
+  const double = list(taken).some((e) => e.name.toLowerCase() === name.trim().toLowerCase());
+  const suggested = (k: 'name' | 'title') => own[k] === null && !!(k === 'name' ? idea?.name : idea?.title);
+  const from = idea?.by ? `Suggested by ${idea.by}` : 'Suggested from the description';
+  const take = (f: AgentFile) => {
+    set((s) => ({ ...s, responsibilities: f.instructions || f.description, model: f.provider === s.provider || providers[f.provider]?.state === 'ready' ? f.model : null, effort: f.effort, provider: providers[f.provider]?.state === 'ready' ? f.provider : s.provider }));
+    setOwn((o) => ({ ...o, title: f.title || titleOfAgent(f.name) }));
+  };
+  return (
+    <DialogForm wide title="Hire someone" action={v.start ? 'Hire and connect' : 'Hire'} busyText="Preparing the desk…" disabled={double || (v.projectId === OTHER && !v.path.trim())} onSubmit={async () => {
+      const { start, path, projectId, ...b } = v;
+      const folder = projectId === OTHER ? (await api.addRoom({ kind: 'project', name: baseName(path) || 'Folder', path })).projectId : projectId;
+      const e = await api.hire({ ...b, appearance: look, name: name.trim(), title: title.trim(), projectId: folder });
+      if (start) await api.startSession(e.id, { mode: 'launch' }).catch((x: ApiFailure) => toast({ tone: 'trouble', title: `${e.name} is hired, but the session did not start: ${x.message}`, ...(x.hint ? { body: x.hint } : {}), employeeId: e.id }, 12_000));
+      toast({ tone: 'done', title: `${e.name} joins as ${e.title}` }, 4000);
+      if (useUi.getState().view === 'office') visit(e.id);
+      else openEmployee(e.id);
+    }}>
+      <Field label="What should they do?" hint="Write it like a job description or like instructions. The agent reads it before every conversation.">{(id) => <textarea id={id} className="field min-h-26" autoFocus maxLength={4000} placeholder="For example: Reviews every change in the shop for security problems and explains them in plain words" value={v.responsibilities} onChange={(e) => put('responsibilities')(e.target.value)} />}</Field>
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Fill in a common job">
+        {JOBS.map((j) => <button key={j.title} type="button" onClick={() => (put('responsibilities')(j.duties), setOwn((o) => ({ ...o, title: j.title })))} className="min-h-7 rounded-full border border-rule bg-sheet px-2.5 font-head text-[14px] text-ink2 hover:text-ink">{j.title}</button>)}
+      </div>
+      {files.length > 0 && (
+        <Field label="Or take one of your agents" hint="Read from the agents folder of Claude Code.">{(id) => <select id={id} className="field" value="" onChange={(e) => files[+e.target.value] && take(files[+e.target.value]!)}><option value="">Choose an agent</option>{files.map((f, i) => <option key={`${f.from}${f.name}`} value={i}>{f.title}{f.description ? `: ${f.description.slice(0, 80)}` : ''}</option>)}</select>}</Field>
+      )}
+      <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+        <Field label="Name" error={double ? 'Someone with this name works here already.' : null} hint={suggested('name') ? from : 'Leave it empty, and the office finds one.'}>{(id) => <input id={id} className={cx('field', suggested('name') && 'text-pen!')} maxLength={60} value={name} onChange={(e) => setOwn({ ...own, name: e.target.value })} onBlur={() => own.name === '' && setOwn({ ...own, name: null })} />}</Field>
+        <Field label="Job title" hint={suggested('title') ? from : 'Leave it empty, and the office finds one.'}>{(id) => <input id={id} className={cx('field', suggested('title') && 'text-pen!')} maxLength={80} value={title} onChange={(e) => setOwn({ ...own, title: e.target.value })} onBlur={() => own.title === '' && setOwn({ ...own, title: null })} />}</Field>
+        {text.length >= 6 && p?.state === 'ready' && <Button small icon="star" className="justify-self-start sm:col-span-2" disabled={asking} onClick={better}>{asking ? 'Thinking…' : `Ask ${p.lead.name} for a better name and title`}</Button>}
+      </div>
+
+      <div className="grid gap-1.5"><h3 className="text-[17px]">Runs on</h3><ProviderPick value={v.provider} onChange={(x) => set((s) => ({ ...s, provider: x, model: null, effort: null }))} /></div>
       <ModelPick provider={v.provider} value={v.model} onChange={put('model')} />
+      <EffortPick provider={v.provider} model={v.model} value={v.effort} onChange={put('effort')} />
       <div className="grid gap-1.5"><h3 className="text-[17px]">What needs your permission</h3><AutonomyPick value={v.autonomy} onChange={put('autonomy')} /></div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="Department">{(id) => <Pick id={id} value={v.departmentId} onChange={put('departmentId')} items={departments} none="None" />}</Field>
-        <Field label="Project" hint="Works in its folder.">{(id) => <Pick id={id} value={v.projectId} onChange={put('projectId')} items={projects} none="None, a folder of their own" />}</Field>
-        <Field label="Room">{(id) => <Pick id={id} value={v.roomId} onChange={put('roomId')} items={rooms.filter((r) => ['team', 'project', 'private'].includes(all[r.id]?.kind ?? ''))} none="Any free desk" />}</Field>
-      </div>
+      <WherePick value={v.projectId} path={v.path} own="They get an empty folder to work in." onChange={(projectId, path) => set((s) => ({ ...s, projectId, path }))} />
       <details>
-        <summary className="cursor-pointer font-head text-[17px] font-medium">Personality and looks</summary>
+        <summary className="cursor-pointer font-head text-[17px] font-medium">Department, desk, personality and looks</summary>
         <div className="mt-3 grid gap-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Department">{(id) => <Pick id={id} value={v.departmentId} onChange={put('departmentId')} items={departments} none="None" />}</Field>
+            <Field label="Room" hint="Otherwise they sit in the room of their folder.">{(id) => <Pick id={id} value={v.roomId} onChange={put('roomId')} items={rooms.filter((r) => ['team', 'project', 'private'].includes(all[r.id]?.kind ?? ''))} none="The best free desk" />}</Field>
+          </div>
           <Field label="Personality" hint="Colours how the agent talks to you.">{(id) => <textarea id={id} className="field min-h-16" maxLength={600} value={v.personality} onChange={(e) => put('personality')(e.target.value)} />}</Field>
           <Field label="Humour in the office" hint="Only for the game.">{(id) => <select id={id} className="field" value={v.humor} onChange={(e) => put('humor')(e.target.value as Employee['humor'])}>{Object.entries(HUMOR).map(([k, x]) => <option key={k} value={k}>{x}</option>)}</select>}</Field>
-          <LookEditor value={v.appearance} onChange={put('appearance')} />
+          <LookEditor value={look} onChange={put('appearance')} />
         </div>
       </details>
       <Switch label="Start a session right away" hint={p && p.state !== 'ready' ? `${p.label} is not ready yet, so this will not work until it is set up.` : 'Otherwise it starts with your first message.'} checked={v.start} onChange={put('start')} />
-      {p?.capabilities.attachExisting && <Note icon="terminal">To continue a session that already exists, hire first, then choose "Connect an existing session" in the file.</Note>}
+    </DialogForm>
+  );
+}
+
+/* ---------- a new session ---------- */
+
+function NewSession({ projectId, provider }: { projectId: string | null; provider: string | undefined }) {
+  const best = useBestTool(provider), files = useAttachments();
+  const [v, set] = useState({ text: '', projectId, path: '', provider: best, model: null as string | null, effort: null as string | null, autonomy: 'ask' as Autonomy });
+  const put = <K extends keyof typeof v>(k: K) => (x: (typeof v)[K]) => set((s) => ({ ...s, [k]: x }));
+  const p = useOffice((s) => s.providers[v.provider]), other = v.projectId === OTHER;
+  return (
+    <DialogForm wide title="New session" action="Start the session" busyText="Preparing the desk…" disabled={files.busy || p?.state !== 'ready' || (other ? !v.path.trim() : !v.projectId)} onSubmit={async () => {
+      const e = await api.newSession({ provider: v.provider, projectId: other ? null : v.projectId, path: other ? v.path : '', model: v.model, effort: v.effort, autonomy: v.autonomy, text: v.text.trim(), attachments: files.ids });
+      toast({ tone: 'done', title: `${e.name} sits at the desk for it` }, 4000);
+      if (useUi.getState().view === 'office') visit(e.id);
+      else openEmployee(e.id);
+    }}>
+      <DropZone a={files} text="Drop files for this session" className="grid gap-2">
+        <Field label="What should be done?" hint="This is the first message. Leave it empty to begin with an open conversation.">{(id) => <textarea id={id} className="field min-h-26" autoFocus maxLength={20_000} value={v.text} onChange={(e) => put('text')(e.target.value)} onPaste={onPasteFiles(files)} />}</Field>
+        <AttachList a={files} />
+        <AttachButton a={files} label="Attach files" className="justify-self-start" />
+      </DropZone>
+      <WherePick value={v.projectId} path={v.path} onChange={(x, path) => set((s) => ({ ...s, projectId: x, path }))} />
+      <div className="grid gap-1.5"><h3 className="text-[17px]">Runs on</h3><ProviderPick value={v.provider} need={(x) => x.capabilities.tools} onChange={(x) => set((s) => ({ ...s, provider: x, model: null, effort: null }))} /></div>
+      <ModelPick provider={v.provider} value={v.model} onChange={put('model')} />
+      <EffortPick provider={v.provider} model={v.model} value={v.effort} onChange={put('effort')} />
+      <div className="grid gap-1.5"><h3 className="text-[17px]">What needs your permission</h3><AutonomyPick value={v.autonomy} onChange={put('autonomy')} /></div>
+    </DialogForm>
+  );
+}
+
+/* ---------- a new room ---------- */
+
+const NEW_FLOOR = 'new';
+function NewRoom({ floorId }: { floorId: string | undefined }) {
+  const floors = useOffice((s) => s.floors);
+  const [v, set] = useState({ what: 'folder' as 'folder' | 'other', kind: 'team' as RoomKind, name: '', path: '', floorId: floorId ?? '' });
+  const kinds = (Object.keys(ROOM_KINDS) as RoomKind[]).filter((k) => k !== 'lobby' && k !== 'project'), folder = v.what === 'folder';
+  const name = v.name.trim() || (folder ? baseName(v.path) : ROOM_KINDS[v.kind].label);
+  return (
+    <DialogForm wide title="New room" action="Build it" busyText="Building…" disabled={folder && !v.path.trim()} onSubmit={async () => {
+      const where = v.floorId === NEW_FLOOR ? (await api.addFloor('')).id : v.floorId;
+      const r = await api.addRoom({ name: name || 'Room', kind: folder ? 'project' : v.kind, ...(folder ? { path: v.path } : {}), ...(where ? { floorId: where } : {}) });
+      toast({ tone: 'done', title: `${r.name} is ready` }, 3500);
+      if (useUi.getState().view === 'office') visitRoom(r.id);
+    }}>
+      <Choice label="What it is for" value={v.what} options={[{ id: 'folder', label: 'For a folder', icon: 'folder' }, { id: 'other', label: 'For something else', icon: 'building' }]} onChange={(what) => set({ ...v, what })} />
+      {folder ? (
+        <div className="grid gap-1.5"><span className="font-head text-[15px] font-medium">Folder</span><FolderPick value={v.path} onChange={(path) => set((s) => ({ ...s, path }))} /><p className="text-[14px] text-ink2">Everybody who works in this folder gets a desk here, and new sessions start in it.</p></div>
+      ) : (
+        <Field label="Kind" hint={ROOM_KINDS[v.kind].hint}>{(id) => <select id={id} className="field" value={v.kind} onChange={(e) => set({ ...v, kind: e.target.value as RoomKind })}>{kinds.map((k) => <option key={k} value={k}>{ROOM_KINDS[k].label}</option>)}</select>}</Field>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Name">{(id) => <input id={id} className="field" maxLength={60} placeholder={name || 'Like the folder'} value={v.name} onChange={(e) => set({ ...v, name: e.target.value })} />}</Field>
+        <Field label="Floor">{(id) => <select id={id} className="field" value={v.floorId} onChange={(e) => set({ ...v, floorId: e.target.value })}><option value="">Wherever there is space</option>{floorsOf({ floors }).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}<option value={NEW_FLOOR}>A new floor</option></select>}</Field>
+      </div>
     </DialogForm>
   );
 }
 
 /* ---------- tasks ---------- */
 
-function TaskForm({ employeeId, projectId, taskId }: { employeeId: string | null; projectId: string | null; taskId: string | undefined }) {
+function TaskForm({ employeeId, projectId, taskId, files: given }: { employeeId: string | null; projectId: string | null; taskId: string | undefined; files: File[] | undefined }) {
   const old = useOffice((s) => (taskId ? s.tasks[taskId] : undefined));
   const who = useEmployee(employeeId);
-  const [v, set] = useState(() => ({ title: old?.title ?? '', details: old?.details ?? '', employeeId: old ? old.employeeId : employeeId, projectId: old ? old.projectId : (projectId ?? who?.projectId ?? null), priority: old?.priority ?? (1 as Priority), dependsOn: old?.dependsOn ?? [], requiresReview: old?.requiresReview ?? false, interrupt: false }));
+  const [v, set] = useState(() => ({ title: old?.title ?? '', details: old?.details ?? '', employeeId: old ? old.employeeId : employeeId, projectId: old ? old.projectId : (projectId ?? who?.projectId ?? null), priority: old?.priority ?? (1 as Priority), dependsOn: old?.dependsOn ?? [], requiresReview: old?.requiresReview ?? false, effort: old?.effort ?? null, interrupt: false }));
+  const files = useAttachments(old?.attachments ?? []);
+  useEffect(() => given && files.add(given), []);
   const put = <K extends keyof typeof v>(k: K) => (x: (typeof v)[K]) => set((s) => ({ ...s, [k]: x }));
   const people = useNamed('employees'), projects = useNamed('projects'), tasks = useOffice((s) => s.tasks), e = useEmployee(v.employeeId);
   const open = useMemo(() => list(tasks).filter((t) => t.id !== taskId && !['done', 'cancelled', 'failed'].includes(t.status)), [tasks, taskId]);
   const busy = !!e && !['offline', 'idle', 'completed'].includes(e.status);
   return (
-    <DialogForm title={old ? 'Change the task' : who ? `A task for ${who.name}` : 'New task'} action={old ? 'Save changes' : v.employeeId ? 'Give the task' : 'Add to the list'} onSubmit={async () => {
-      const { interrupt, ...b } = v;
+    <DialogForm title={old ? 'Change the task' : who ? `A task for ${who.name}` : 'New task'} action={old ? 'Save changes' : v.employeeId ? 'Give the task' : 'Add to the list'} disabled={files.busy} onSubmit={async () => {
+      const { interrupt, ...rest } = v, b = { ...rest, attachments: files.ids };
       if (old) await api.editTask(old.id, b);
       else await api.addTask({ ...b, interrupt: interrupt && !!b.employeeId });
       toast({ tone: 'done', title: old ? 'Saved' : e ? (busy && !interrupt ? `${e.name} starts after the current work` : `${e.name} has the task`) : 'Added. Nobody is assigned yet.' }, 3500);
     }}>
       <Field label="What should be done?">{(id) => <input id={id} className="field" autoFocus required maxLength={200} value={v.title} onChange={(x) => put('title')(x.target.value)} />}</Field>
-      <Field label="Details" hint="Files, links, what the result should look like.">{(id) => <textarea id={id} className="field min-h-28" maxLength={20_000} value={v.details} onChange={(x) => put('details')(x.target.value)} />}</Field>
+      <DropZone a={files} text="Drop files for this task" className="grid gap-2">
+        <Field label="Details" hint="What the result should look like, and what to watch out for.">{(id) => <textarea id={id} className="field min-h-28" maxLength={20_000} value={v.details} onChange={(x) => put('details')(x.target.value)} onPaste={onPasteFiles(files)} />}</Field>
+        <AttachList a={files} />
+        <AttachButton a={files} label="Attach files" className="justify-self-start" />
+      </DropZone>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Who">{(id) => <Pick id={id} value={v.employeeId} onChange={(x) => set((s) => ({ ...s, employeeId: x, projectId: s.projectId ?? (x ? (useOffice.getState().employees[x]?.projectId ?? null) : null) }))} items={people} none="Nobody yet" disabled={old?.status === 'running'} />}</Field>
         <Field label="Project">{(id) => <Pick id={id} value={v.projectId} onChange={put('projectId')} items={projects} none="None" />}</Field>
       </div>
       <div className="grid gap-1"><span className="font-head text-[15px] font-medium">Priority</span><Choice label="Priority" value={String(v.priority)} options={([0, 1, 2, 3] as const).map((p) => ({ id: String(p), label: PRIORITY_LABEL[p] }))} onChange={(x) => put('priority')(+x as Priority)} /></div>
+      {e && <EffortPick provider={e.provider} model={e.model} value={v.effort} onChange={put('effort')} none="As usual" label="Effort for this task" />}
       {open.length > 0 && (
         <details open={v.dependsOn.length > 0}>
           <summary className="cursor-pointer font-head text-[15px] font-medium">Starts only after other tasks{v.dependsOn.length ? ` (${v.dependsOn.length})` : ''}</summary>
@@ -230,7 +366,7 @@ function MeetingForm({ ids, about }: { ids: string[]; about: string }) {
                 <input type="checkbox" className="accent-pen" checked={on} disabled={!on && n >= 8} onChange={() => set({ ...v, who: on ? v.who.filter((x) => x !== e.id) : [...v.who, e.id] })} />
                 <Portrait look={e.appearance} size={30} />
                 <span className="min-w-0 flex-1"><b className="font-head font-medium">{e.name}</b>, {e.title}</span>
-                <span className="text-[13.5px] text-ink2">{['idle', 'completed'].includes(e.status) ? 'Free' : e.status === 'offline' ? 'Will be connected' : `${STATUS_LABEL[e.status]}, joins afterwards`}</span>
+                <span className="text-[13.5px] text-ink2">{['idle', 'completed'].includes(e.status) ? 'Free' : e.status === 'offline' ? 'Will be connected' : `${statusLabel(e)}, joins afterwards`}</span>
               </label>
             );
           })}
@@ -249,7 +385,7 @@ function MeetingForm({ ids, about }: { ids: string[]; about: string }) {
 function Connect({ id }: { id: string }) {
   const e = useEmployee(id), people = useOffice((s) => s.employees);
   const provider = useOffice((s) => (e ? s.providers[e.provider] : undefined));
-  const [all, setAll] = useState<ExternalSession[] | null>(null), [error, setError] = useState<ApiFailure | null>(null), [find, setFind] = useState(''), [pick, setPick] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const [all, setAll] = useState<FoundSession[] | null>(null), [error, setError] = useState<ApiFailure | null>(null), [find, setFind] = useState(''), [pick, setPick] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const load = () => {
     setError(null);
     if (e) api.sessions(e.provider).then(setAll, setError);
@@ -277,7 +413,7 @@ function Connect({ id }: { id: string }) {
         <p className="text-[14.5px] text-ink2">Sessions that {provider?.label ?? 'this runtime'} has stored on the computer where the AgentVerse server runs.</p>
         <input className="field" type="search" aria-label="Search sessions" placeholder="Search by title, folder, branch or ID" value={find} onChange={(x) => setFind(x.target.value)} />
         {!all && !error && <p className="text-ink2" role="status">Looking for sessions…</p>}
-        {all && !all.length && <Note icon="terminal">No sessions were found. Start Claude Code in a project folder once, then look again.</Note>}
+        {all && !all.length && <Note icon="terminal">No sessions were found. Work with {provider?.label ?? 'the tool'} in a folder once, then look again.</Note>}
         <div role="radiogroup" aria-label="Sessions" className="grid gap-1.5">
           {shown?.slice(0, 100).map((s) => (
             <label key={s.id} className={cx('flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2', s.id === pick ? 'border-pen bg-pen-soft' : 'border-rule hover:bg-well')}>
@@ -285,7 +421,7 @@ function Connect({ id }: { id: string }) {
               <span className="min-w-0 flex-1">
                 <b className="block break-words font-head font-medium">{s.title || 'Without a title'}</b>
                 <span className="block break-all font-mono text-[12.5px] text-ink2">{s.cwd ?? 'Folder not known'}{s.gitBranch ? `, branch ${s.gitBranch}` : ''}</span>
-                {s.employeeId && <span className="text-[14px] text-stamp">Connected to {people[s.employeeId]?.name ?? 'someone who left'}</span>}
+                {s.employeeId && people[s.employeeId] && <span className="text-[14px] text-ink2">{people[s.employeeId]!.name} {people[s.employeeId]!.role === 'session' ? `stands for it now, and makes way for ${e.name}` : 'works in it now'}</span>}
               </span>
               <span className="shrink-0 text-[13.5px] text-ink2"><Ago at={s.lastModified} /></span>
             </label>

@@ -19,7 +19,12 @@ export function summarizeTool(name: string, input: Record<string, unknown>, cwd:
     case 'MultiEdit':
     case 'NotebookEdit':
     case 'edit_file':
+    case 'apply_patch':
       return `Editing ${at}`;
+    case 'view_image':
+      return `Looking at ${at}`;
+    case 'generate_image':
+      return 'Making a picture';
     case 'Bash':
     case 'PowerShell':
     case 'run_command':
@@ -68,6 +73,14 @@ export function summarizeTool(name: string, input: Record<string, unknown>, cwd:
       return `Calling a meeting: ${oneLine(str(input.topic), 60)}`;
     case 'list_colleagues':
       return 'Checking who is in the office';
+    case 'list_sessions':
+      return 'Looking through the folders and sessions';
+    case 'check_task':
+      return `Checking on "${oneLine(str(input.task), 60)}"`;
+    case 'hire_employee':
+      return `Hiring someone: ${oneLine(str(input.title) || str(input.instructions), 60)}`;
+    case 'start_session':
+      return `Starting a session in ${baseName(str(input.folder))}`;
     default: {
       const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
       return mcp ? `Using ${mcp[2]} from ${mcp[1]}` : `Using ${n}`;

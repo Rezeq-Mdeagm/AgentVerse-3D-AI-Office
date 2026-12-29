@@ -16,8 +16,8 @@ export class Player {
   speed = 0;
   stride = 0;
   grounded = true;
-  /** A one-off gesture such as waving. */
-  gesture: { action: Action; at: number; until: number } | null = null;
+  /** A one-off gesture such as waving. `touch` is the point in the office where a hand meets something. */
+  gesture: { action: Action; at: number; until: number; touch: THREE.Vector3 | null; yaw: number | null } | null = null;
   seat: { at: Placement; from: { x: number; z: number }; lift: number; action: Action; id: string } | null = null;
   private seatBlend = 0;
   /** Set to walk there without keys, for example after choosing a person in a list. */
@@ -45,8 +45,11 @@ export class Player {
     this.seat = null;
     useGame.setState({ sitting: null });
   }
-  play(action: Action, seconds: number): void {
-    this.gesture = { action, at: game.time, until: game.time + seconds };
+  play(action: Action, seconds: number, o: { touch?: THREE.Vector3 | null; yaw?: number } = {}): void {
+    this.gesture = { action, at: game.time, until: game.time + seconds, touch: o.touch ?? null, yaw: o.yaw ?? null };
+    // Hands need steady feet.
+    this.vel.x = this.vel.z = 0;
+    this.route = null;
   }
   walkTo(to: { x: number; z: number }, then?: () => void): boolean {
     const path = game.world?.nav.path(this.pos, to);
@@ -74,6 +77,9 @@ export class Player {
 
   update(dt: number, want: { x: number; y: number; run: boolean }, viewYaw: number, world: WorldPlan): void {
     const moving = Math.hypot(want.x, want.y) > 0.05;
+    const g = this.gesture;
+    // Walking on ends a gesture. Standing still, or the last step towards somebody, does not.
+    if (g && (game.time > g.until || (moving && game.time - g.at > 0.12))) this.gesture = null;
     if (this.seat) {
       if (moving) this.stand();
       else {
@@ -116,6 +122,7 @@ export class Player {
     this.vel.x += ((dx / l) * top - this.vel.x) * k;
     this.vel.z += ((dz / l) * top - this.vel.z) * k;
     if (top > 0) this.yaw = turn(this.yaw, Math.atan2(dx, dz), 11 * dt);
+    else if (this.gesture?.yaw != null) this.yaw = turn(this.yaw, this.gesture.yaw, 16 * dt);
 
     // Short steps, so nothing thin is skipped at low frame rates.
     const n = Math.max(1, Math.ceil((Math.hypot(this.vel.x, this.vel.z) * dt) / 0.12));

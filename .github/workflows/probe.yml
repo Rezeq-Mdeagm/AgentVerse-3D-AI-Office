@@ -3,21 +3,73 @@ on:
   push:
     branches: [windows-check]
 jobs:
-  probe:
+  # The office of the first version, with a demo team and an own employee, gets the new version through the file on the desktop.
+  update:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: npm ci
       - shell: pwsh
         run: |
-          $p = Start-Process cmd -ArgumentList '/c','AgentVerse.cmd' -RedirectStandardOutput out.txt -RedirectStandardError err.txt -PassThru
-          $ok = $false
-          for ($i=0; $i -lt 250; $i++) { try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://localhost:4300; $ok = $true; break } catch { Start-Sleep 2 } }
-          Write-Host "TEST ANSWERED $ok"
-          $node = (Get-NetTCPConnection -LocalPort 4300 -State Listen).OwningProcess | Select-Object -First 1
-          Stop-Process -Id $node -Force
-          Start-Sleep 8
-          Get-Content out.txt
-          taskkill /T /F /PID $p.Id
+          $ErrorActionPreference = 'Continue'
+          function Listeners { (Get-NetTCPConnection -LocalPort 4300 -State Listen -ErrorAction SilentlyContinue).OwningProcess | Select-Object -Unique }
+          function WaitFor($n) { for ($i = 0; $i -lt $n; $i++) { try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://localhost:4300/api/health | Out-Null; return $true } catch { Start-Sleep 2 } }; return $false }
+          git clone --bare . C:\remote.git 2>&1 | Out-Null
+          git -C C:\remote.git branch -f main HEAD
+          git -C C:\remote.git symbolic-ref HEAD refs/heads/main
+          git clone --quiet C:\remote.git $env:USERPROFILE\AgentVerse
+          git -C $env:USERPROFILE\AgentVerse reset --hard a8638fe
+          Write-Host "OLD $(git -C $env:USERPROFILE\AgentVerse log --oneline -1)"
+          # The model behind Claude Code, and sessions somebody had before.
+          $m = Start-Process node -ArgumentList '--import','tsx','trial.mts','world' -RedirectStandardOutput world.txt -RedirectStandardError world-err.txt -PassThru
+          for ($i = 0; $i -lt 120 -and -not (Test-Path model.url); $i++) { Start-Sleep 1 }
+          Get-Content world.txt, world-err.txt
+          $env:ANTHROPIC_BASE_URL = Get-Content model.url
+          $env:ANTHROPIC_API_KEY = 'test-key'
+          Push-Location $env:USERPROFILE\AgentVerse
+          cmd /c "npm install --no-fund --no-audit 2>&1" | Select-Object -Last 3
+          $old = Start-Process cmd -ArgumentList '/c','npm start > agentverse.log 2>&1' -PassThru
+          Write-Host "OLD ANSWERS $(WaitFor 60)"
+          Pop-Location
+          node --import tsx trial.mts before
+          Listeners | ForEach-Object { Stop-Process -Id $_ -Force }
+          Start-Sleep 5
+          taskkill /T /F /PID $old.Id 2>&1 | Out-Null
+          # The new file, from another folder, as on the desktop.
+          New-Item -ItemType Directory -Force C:\desk | Out-Null
+          Copy-Item windows\AgentVerse.cmd C:\desk\AgentVerse.cmd
+          $p = Start-Process cmd -ArgumentList '/c','C:\desk\AgentVerse.cmd' -WorkingDirectory C:\desk -RedirectStandardOutput out.txt -RedirectStandardError err.txt -PassThru
+          $ok = WaitFor 300
+          Write-Host "NEW ANSWERS $ok, $(git -C $env:USERPROFILE\AgentVerse log --oneline -1)"
+          git -C $env:USERPROFILE\AgentVerse status --short
+          node --import tsx trial.mts after
+          $code = $LASTEXITCODE
+          cmd /c "C:\desk\AgentVerse.cmd < nul"
+          Listeners | ForEach-Object { Stop-Process -Id $_ -Force }
+          Start-Sleep 6
+          Write-Host '--- the window'
+          Get-Content out.txt, err.txt
+          Write-Host '--- the log'
+          Get-Content $env:USERPROFILE\AgentVerse\agentverse.log -Tail 60
+          taskkill /T /F /PID $p.Id 2>&1 | Out-Null
+          Stop-Process -Id $m.Id -Force
           if (-not $ok) { exit 1 }
-          exit 0
+          exit $code
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm install --prefix "${{ runner.temp }}/codex" --no-audit --no-fund @openai/codex@0.180.0
+      - run: npm test
+        env:
+          CODEX_PATH: ${{ runner.temp }}/codex/node_modules/@openai/codex/bin/codex.js
+      - run: npm run build

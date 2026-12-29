@@ -1,7 +1,8 @@
 import { memo, useMemo } from 'react';
-import { formatDuration, formatTokens, formatUsd, type Employee, type Task } from '@agentverse/shared';
+import { effortLabel, formatDuration, formatTokens, formatUsd, type Employee, type Task } from '@agentverse/shared';
 import { list, useCanManage, useOffice } from '../../state/office.ts';
 import { useUi } from '../../state/ui.ts';
+import { FileChips } from '../attach.tsx';
 import { Button, Empty, Markdown } from '../kit.tsx';
 import { Fact, PriorityMark, Section, Steps, TaskActions, TaskState, TaskTime } from '../parts.tsx';
 
@@ -55,16 +56,17 @@ export const TaskCard = memo(function TaskCard({ t, who }: { t: Task; who?: Reac
         <h4 className="min-w-0 break-words text-[16px]">{t.title}</h4>
         <TaskState t={t} />
       </div>
-      <p className="flex flex-wrap items-center gap-x-3 text-[14px] text-ink2">{who}<PriorityMark p={t.priority} /><TaskTime t={t} />{t.steps.length > 0 && <span>{t.steps.filter((s) => s.status === 'done').length} of {t.steps.length} steps</span>}{t.costUsd > 0 && <span>{formatUsd(t.costUsd)}</span>}</p>
+      <p className="flex flex-wrap items-center gap-x-3 text-[14px] text-ink2">{who}<PriorityMark p={t.priority} /><TaskTime t={t} />{t.steps.length > 0 && <span>{t.steps.filter((s) => s.status === 'done').length} of {t.steps.length} steps</span>}{t.effort && <span>{effortLabel(t.effort)} effort</span>}{t.attachments.length > 0 && <span>{t.attachments.length} {t.attachments.length === 1 ? 'file' : 'files'}</span>}{t.costUsd > 0 && <span>{formatUsd(t.costUsd)}</span>}</p>
       <Steps t={t} slim />
       {(t.blocker || t.error) && <p className="break-words text-[14.5px] text-stamp">{t.blocker ?? t.error}</p>}
       {waits && t.status === 'queued' && <p className="text-[14px] text-ink2">Waits for: {waits}</p>}
-      {(t.details || t.result) && (
+      {(t.details || t.result || t.attachments.length > 0) && (
         <details className="text-[14.5px]">
           <summary className="cursor-pointer text-ink2 hover:text-ink">{t.result ? 'Result' : 'Details'}</summary>
           <div className="mt-2 grid gap-3">
             {t.result && <Markdown text={t.result} />}
             {t.details && <div className="rounded bg-well p-2.5"><p className="mb-1 text-[13.5px] text-ink2">What was asked</p><p className="whitespace-pre-wrap break-words">{t.details}</p></div>}
+            <FileChips files={t.attachments} />
           </div>
         </details>
       )}

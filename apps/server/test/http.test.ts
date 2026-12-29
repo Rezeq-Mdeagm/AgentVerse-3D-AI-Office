@@ -1,4 +1,6 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import type { ServerMessage, Snapshot } from '@agentverse/shared';
@@ -24,7 +26,7 @@ async function call(method: string, url: string, body?: unknown, cookie = '', he
   const text = await r.text();
   return { status: r.status, body: text && r.headers.get('content-type')?.includes('json') ? JSON.parse(text) : text, headers: r.headers, cookie: r.headers.get('set-cookie')?.split(';')[0] ?? '' };
 }
-const setup = async (withDemoTeam = false) => (await call('POST', '/api/setup', { ...OWNER, companyName: 'Acme', withDemoTeam })).cookie;
+const setup = async () => (await call('POST', '/api/setup', { ...OWNER, companyName: 'Acme' })).cookie;
 
 describe('accounts and access', () => {
   it('creates one owner, then only accepts the right password', async () => {
@@ -32,7 +34,7 @@ describe('accounts and access', () => {
     expect((await call('GET', '/api/state')).status).toBe(401);
     const cookie = await setup();
     expect((await call('GET', '/api/me', undefined, cookie)).body.user).toMatchObject({ username: 'boss', role: 'owner' });
-    expect((await call('POST', '/api/setup', { ...OWNER, username: 'other', companyName: 'X', withDemoTeam: false })).status).toBe(409);
+    expect((await call('POST', '/api/setup', { ...OWNER, username: 'other', companyName: 'X' })).status).toBe(409);
     expect((await call('POST', '/api/login', { username: 'boss', password: 'wrong' })).status).toBe(401);
     expect((await call('POST', '/api/login', { username: 'nobody', password: 'wrong' })).body.error).toBe('The username or password is wrong.');
     const again = await call('POST', '/api/login', OWNER);
@@ -56,7 +58,7 @@ describe('accounts and access', () => {
     for (const role of ['viewer', 'manager']) await call('POST', '/api/users', { username: role, password: 'long enough pw', displayName: role, role }, owner);
     const as = async (u: string) => (await call('POST', '/api/login', { username: u, password: 'long enough pw' })).cookie;
     const [viewer, manager] = [await as('viewer'), await as('manager')];
-    const person = { name: 'Alex', title: 'Developer', provider: 'demo' };
+    const person = { name: 'Alex', title: 'Developer', provider: 'scripted' };
     expect((await call('GET', '/api/state', undefined, viewer)).status).toBe(200);
     expect((await call('POST', '/api/employees', person, viewer)).status).toBe(403);
     expect((await call('POST', '/api/employees', person, manager)).status).toBe(200);
@@ -82,7 +84,7 @@ describe('accounts and access', () => {
     app = await createApp(o);
     await app.http.listen({ host: '127.0.0.1', port: 0 });
     base = `http://127.0.0.1:${(app.http.server.address() as AddressInfo).port}`;
-    const body = { ...OWNER, companyName: 'Acme', withDemoTeam: false };
+    const body = { ...OWNER, companyName: 'Acme' };
     expect((await call('GET', '/api/me')).body.needsSetupCode).toBe(true);
     expect((await call('POST', '/api/setup', body)).status).toBe(403);
     expect((await call('POST', '/api/setup', { ...body, setupCode: o.auth.setupCode })).status).toBe(200);
@@ -92,7 +94,7 @@ describe('accounts and access', () => {
 describe('the API', () => {
   it('returns clear errors for bad input', async () => {
     const cookie = await setup();
-    expect((await call('POST', '/api/employees', { name: '', title: 'x', provider: 'demo' }, cookie)).body.error).toContain('Enter a name');
+    expect((await call('POST', '/api/departments', { name: '', color: '#112233' }, cookie)).body.error).toContain('Enter a name');
     expect((await call('PATCH', '/api/tasks/not-an-id', {}, cookie)).status).toBe(400);
     expect((await call('POST', '/api/projects', { name: 'Mine', workspacePath: 'relative/path' }, cookie)).body.error).toContain('full path');
     expect((await call('GET', '/api/nothing', undefined, cookie)).status).toBe(404);
@@ -100,16 +102,20 @@ describe('the API', () => {
 
   it('keeps settings that were not sent when something is edited', async () => {
     const cookie = await setup();
-    const e = (await call('POST', '/api/employees', { name: 'Alex', title: 'Dev', provider: 'demo', personality: 'Calm', humor: 'grumpy', autonomy: 'full' }, cookie)).body;
+    const e = (await call('POST', '/api/employees', { name: 'Alex', title: 'Dev', provider: 'scripted', personality: 'Calm', humor: 'grumpy', autonomy: 'full' }, cookie)).body;
     const edited = (await call('PATCH', `/api/employees/${e.id}`, { title: 'Lead' }, cookie)).body;
     expect(edited).toMatchObject({ title: 'Lead', personality: 'Calm', humor: 'grumpy', autonomy: 'full', roomId: e.roomId, desk: e.desk });
   });
 
   it('serves deliverables without letting them run as part of the site', async () => {
     const cookie = await setup();
-    const e = (await call('POST', '/api/employees', { name: 'Sarah', title: 'Frontend Developer', provider: 'demo', autonomy: 'full' }, cookie)).body;
-    await call('POST', '/api/tasks', { title: 'Page', employeeId: e.id }, cookie);
-    const page = await o.until('page', async () => (await o.store.artifacts.where(`WHERE path = 'ui/index.html' AND submitted`))[0]);
+    const e = (await call('POST', '/api/employees', { name: 'Sarah', title: 'Frontend Developer', provider: 'scripted', autonomy: 'full' }, cookie)).body;
+    const root = await o.sessions.workspaceFor(e);
+    mkdirSync(path.join(root, 'ui'));
+    writeFileSync(path.join(root, 'ui/index.html'), '<link rel="stylesheet" href="styles.css"><h1>Hi</h1>');
+    writeFileSync(path.join(root, 'ui/styles.css'), ':root { --ink: #123; }');
+    await o.artifacts.capture({ employeeId: e.id, sessionId: null, taskId: null, root, path: 'ui/styles.css' });
+    const page = (await o.artifacts.capture({ employeeId: e.id, sessionId: null, taskId: null, root, path: 'ui/index.html', submitted: true }))!;
     const raw = await call('GET', `/api/artifacts/${page.id}/content`, undefined, cookie);
     expect(raw.headers.get('content-type')).toContain('text/plain');
     expect(raw.headers.get('content-security-policy')).toContain('sandbox;');
@@ -126,11 +132,11 @@ describe('the API', () => {
 
   it('says plainly when a control cannot work', async () => {
     const cookie = await setup();
-    const e = (await call('POST', '/api/employees', { name: 'Alex', title: 'Dev', provider: 'demo' }, cookie)).body;
+    const e = (await call('POST', '/api/employees', { name: 'Alex', title: 'Dev', provider: 'scripted' }, cookie)).body;
     const r = await call('POST', `/api/employees/${e.id}/interrupt`, {}, cookie);
     expect(r.status).toBe(409);
     expect(r.body).toMatchObject({ error: 'This employee has no connected session.' });
-    expect((await call('POST', `/api/employees/${e.id}/session`, { mode: 'attach', providerSessionId: 'x' }, cookie)).body.error).toContain('no sessions that can be connected');
+    expect((await call('POST', `/api/employees/${e.id}/session`, { mode: 'attach', providerSessionId: 'x' }, cookie)).body.error).toContain('was not found on this computer');
   });
 });
 
@@ -158,9 +164,10 @@ describe('the live connection', () => {
     const [a, b] = [await join(cookie), await join(cookie)];
     const snap = await o.until('snapshot', () => a.got.find((m) => m.t === 'snapshot'));
     const s = (snap as { snapshot: Snapshot }).snapshot;
-    expect(s.rooms).toHaveLength(9);
-    expect(s.providers.map((p) => p.id)).toEqual(['claude-agent', 'anthropic', 'openai', 'compatible', 'demo']);
-    const e = (await call('POST', '/api/employees', { name: 'Alex', title: 'Dev', provider: 'demo', autonomy: 'full' }, cookie)).body;
+    expect(s.rooms.map((r) => r.kind)).toEqual(['lobby', 'ceo', 'meeting', 'kitchen', 'recreation']);
+    expect(s.floors).toMatchObject([{ name: 'Ground floor', level: 0 }]);
+    expect(s.providers.map((p) => p.id)).toEqual(['claude-agent', 'codex', 'anthropic', 'openai', 'compatible', 'scripted']);
+    const e = (await call('POST', '/api/employees', { name: 'Alex', title: 'Dev', provider: 'scripted', autonomy: 'full' }, cookie)).body;
     a.ws.send(JSON.stringify({ t: 'watch', employeeIds: [e.id] }));
     await call('POST', '/api/tasks', { title: 'Go', employeeId: e.id }, cookie);
     await o.until('finished', () => a.got.some((m) => m.t === 'events' && m.items.some((x) => x.type === 'task.finished')));
@@ -176,7 +183,7 @@ describe('the live connection', () => {
   it('keeps agents working when every browser is gone, and shows the result on return', async () => {
     const cookie = await setup();
     const { ws } = await join(cookie);
-    const e = (await call('POST', '/api/employees', { name: 'Alex', title: 'Dev', provider: 'demo', autonomy: 'full' }, cookie)).body;
+    const e = (await call('POST', '/api/employees', { name: 'Alex', title: 'Dev', provider: 'scripted', autonomy: 'full' }, cookie)).body;
     const t = (await call('POST', '/api/tasks', { title: 'Go', employeeId: e.id }, cookie)).body;
     ws.terminate();
     await o.until('done without a browser', async () => (await o.store.tasks.get(t.id))?.status === 'done');

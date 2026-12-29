@@ -1,5 +1,6 @@
 * text=auto eol=lf
+# Windows needs its own line ends in these, also when they are downloaded one by one.
+*.cmd -text
 *.png binary
 *.webp binary
 *.mp3 binary
-*.cmd -text

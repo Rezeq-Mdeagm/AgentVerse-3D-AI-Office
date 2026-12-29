@@ -384,15 +384,25 @@ function arcade(): THREE.BufferGeometry {
 
 const tvStand = (): THREE.BufferGeometry => join([box(1.9, 0.42, 0.42, { ...wood, r: 0.012, at: [0, 0.23, 0] }), ...[-0.47, 0.47].map((x) => box(0.9, 0.34, 0.012, { color: lighter(OAK, 0.12), at: [x, 0.23, 0.213] })), box(1.72, 0.98, 0.04, { color: '#12151d', rough: 0.25, r: 0.012, at: [0, 1.02, -0.06] }), box(0.5, 0.05, 0.2, { ...dark, at: [0, 0.465, -0.06] }), box(1.66, 0.92, 0.006, { color: '#1d3350', glow: 0.5, rough: 0.2, at: [0, 1.02, -0.038] })]);
 
-const reception = (): THREE.BufferGeometry => join([
-  box(2.6, 1.02, 0.5, { color: WHITE, rough: 0.5, r: 0.03, seg: 2, at: [0, 0.51, 0.2] }),
-  box(2.7, 0.05, 0.62, { color: WALNUT, rough: 0.4, r: 0.012, at: [0, 1.045, 0.2] }),
-  box(2.4, 0.035, 0.6, { ...wood, r: 0.01, at: [0, 0.74, -0.25] }),
-  ...Array.from({ length: 13 }, (_, i) => box(0.06, 0.86, 0.02, { color: WALNUT, rough: 0.5, at: [-1.14 + i * 0.19, 0.5, 0.46] })),
-  box(0.5, 0.31, 0.02, { color: '#161a23', rough: 0.3, r: 0.006, at: [0.5, 1.0, -0.2], rot: [0, Math.PI, 0] }),
-  lathe([[0, 0], [0.05, 0], [0.07, 0.09], [0.04, 0.2], [0.05, 0.22], [0, 0.18]], { color: '#8fc7d9', rough: 0.25, at: [-0.95, 1.07, 0.2] }),
-  ...[0, 1, 2, 3, 4].map((i) => pipe([[-0.95, 1.2, 0.2], [-0.95 + Math.sin(i * 1.3) * 0.05, 1.38, 0.2 + Math.cos(i * 1.3) * 0.05]], 0.004, { color: '#4d7a45', seg: 3, sides: 4 })),
-  ...[0, 1, 2, 3, 4].map((i) => ball(0.035, { color: ['#ff7a6b', '#ffd23f', '#f4f6f8', '#d77fa1', '#ffb03b'][i]!, rough: 0.9, at: [-0.95 + Math.sin(i * 1.3) * 0.06, 1.4, 0.2 + Math.cos(i * 1.3) * 0.06], detail: 8 })),
+/** A counter for one lead. The panel in front takes the colour of their tool; its sign is drawn elsewhere. */
+const helpdesk = (): THREE.BufferGeometry => join([
+  box(1.86, 0.045, 0.56, { ...wood, r: 0.014, seg: 2, at: [0, 1.04, 0] }),
+  box(1.74, 0.94, 0.05, { color: '#ffffff', tint: 1, rough: 0.55, r: 0.016, seg: 2, at: [0, 0.55, 0.21] }),
+  box(1.7, 0.08, 0.05, { ...dark, at: [0, 0.04, 0.195] }),
+  box(1.74, 0.012, 0.012, { color: '#fff3d6', glow: 0.7, at: [0, 1.012, 0.238] }),
+  ...[1, -1].map((k) => box(0.05, 1.0, 0.44, { color: WHITE, rough: 0.5, r: 0.01, at: [k * 0.845, 0.51, -0.015] })),
+  box(1.64, 0.03, 0.38, { ...wood, at: [0, 0.62, -0.02] }),
+  ...['#2f5fc4', '#e2a33b', '#e9e6df', '#c94f4a'].map((c, i) => box(0.035 + i * 0.006, 0.24, 0.2, { color: c, rough: 0.8, at: [-0.66 + i * 0.052, 0.755, -0.04] })),
+  // A laptop that faces the lead.
+  box(0.37, 0.014, 0.25, { color: '#aeb7c4', metal: 0.6, rough: 0.35, r: 0.006, at: [0, 1.07, -0.09] }),
+  box(0.31, 0.003, 0.11, { color: '#2b303b', rough: 0.6, at: [0, 1.078, -0.12] }),
+  box(0.37, 0.245, 0.01, { color: '#c3cad4', metal: 0.6, rough: 0.35, r: 0.005, at: [0, 1.187, 0.07], rot: [0.28, 0, 0] }),
+  box(0.35, 0.222, 0.003, { color: '#9fd3ee', glow: 0.55, rough: 0.2, at: [0, 1.187, 0.063], rot: [0.28, 0, 0] }),
+  // A bell for the impatient, and something green.
+  lathe([[0, 0.052], [0.022, 0.049], [0.044, 0.03], [0.05, 0.008], [0.05, 0], [0, 0]], { color: '#d6a24a', metal: 0.8, rough: 0.22, at: [0.56, 1.07, 0.1], sides: 22 }),
+  ball(0.008, { color: '#d6a24a', metal: 0.8, rough: 0.22, at: [0.56, 1.128, 0.1], detail: 8 }),
+  lathe([[0, 0], [0.042, 0], [0.055, 0.085], [0.047, 0.085], [0.04, 0.02], [0, 0.02]], { color: '#e9e6df', rough: 0.5, at: [-0.7, 1.064, 0.06], sides: 18 }),
+  ...[0, 1, 2, 3, 4].map((i) => ball(0.034, { color: ['#4f9a5a', '#6bb06a', '#3f8f57', '#7fb05e', '#4f9a5a'][i]!, rough: 0.9, at: [-0.7 + Math.sin(i * 1.3) * 0.032, 1.18 + (i % 2) * 0.022, 0.06 + Math.cos(i * 1.3) * 0.032], detail: 8 })),
 ]);
 
 const elevator = (): THREE.BufferGeometry => join([
@@ -475,7 +485,7 @@ export const PROPS = {
   figurine: { build: figurine },
   arcade: { build: arcade, solid: [0.74, 0.86, 1.86], wall: true },
   tvStand: { build: tvStand, solid: [1.9, 0.44, 0.48], wall: true },
-  reception: { build: reception, solid: [2.7, 1.1, 1.06] },
+  helpdesk: { build: helpdesk, solid: [1.86, 0.52, 1.06] },
   elevator: { build: elevator, wall: true },
   trophyShelf: { build: trophyShelf, wall: true },
   pictureA: { build: picture(0), wall: true },

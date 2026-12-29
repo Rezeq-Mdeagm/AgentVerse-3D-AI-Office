@@ -4,7 +4,7 @@ import path from 'node:path';
 import { structuredPatch } from 'diff';
 import { AppError } from './errors.ts';
 
-const isInside = (root: string, p: string): boolean => {
+export const isInside = (root: string, p: string): boolean => {
   const rel = path.relative(root, p);
   return rel === '' || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel));
 };
@@ -33,6 +33,13 @@ export async function resolveInside(root: string, requested: string): Promise<st
   }
   throw new AppError(400, `${requested} is outside the project folder.`);
 }
+
+/** Windows does not tell capital letters apart, and takes both kinds of slashes. */
+export function pathKey(p: string): string {
+  const full = path.resolve(p);
+  return process.platform === 'win32' ? full.toLowerCase() : full;
+}
+export const samePath = (a: string, b: string): boolean => pathKey(a) === pathKey(b);
 
 export const toPosix = (p: string): string => p.split(path.sep).join('/');
 export const relativeTo = (root: string, p: string): string => {

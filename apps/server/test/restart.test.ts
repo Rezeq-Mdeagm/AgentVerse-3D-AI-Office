@@ -39,7 +39,7 @@ describe('after a restart of the server', () => {
   });
 
   it('says which work was cut off, and continues it when asked to', async () => {
-    o = await testOffice({ onDisk: true, demoSpeed: 1 });
+    o = await testOffice({ onDisk: true, speed: 1 });
     const alex = await o.hire({ name: 'Alex' });
     const t = await o.tasks.create({ title: 'Build a rate limiter', employeeId: alex.id });
     await o.until('work has begun', () => o!.of('tool.started', alex.id).length > 0);
@@ -54,12 +54,12 @@ describe('after a restart of the server', () => {
   });
 
   it('continues cut off work by itself when the CEO turned that on', async () => {
-    o = await testOffice({ onDisk: true, demoSpeed: 1 });
+    o = await testOffice({ onDisk: true, speed: 1 });
     await o.saveSettings({ resumeAfterRestart: true });
     const alex = await o.hire({ name: 'Alex' });
     const t = await o.tasks.create({ title: 'Build a rate limiter', employeeId: alex.id });
     await o.until('work has begun', () => o!.of('tool.started', alex.id).length > 0);
-    o = await restart(o, { demoSpeed: 40 });
+    o = await restart(o, { speed: 40 });
     await o.start();
     await o.until('finished', async () => (await o!.store.tasks.get(t.id))?.status === 'done');
   });

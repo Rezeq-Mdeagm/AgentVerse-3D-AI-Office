@@ -87,4 +87,42 @@ export const MIGRATIONS: string[][] = [
       input_tokens bigint NOT NULL, output_tokens bigint NOT NULL, cache_read_tokens bigint NOT NULL, cache_write_tokens bigint NOT NULL, cost_usd double precision)`,
     `CREATE INDEX usage_log_at ON usage_log (at)`,
   ],
+  /* Floors, folder rooms, leads and real sessions. The scripted demo team of the first version leaves. */
+  [
+    `CREATE TABLE floors (id uuid PRIMARY KEY, name text NOT NULL, level int NOT NULL UNIQUE, created_at timestamptz NOT NULL DEFAULT now())`,
+    `INSERT INTO floors (id, name, level) VALUES (gen_random_uuid(), 'Ground floor', 0)`,
+    `ALTER TABLE rooms ADD COLUMN floor_id uuid REFERENCES floors(id)`,
+    `UPDATE rooms SET floor_id = (SELECT id FROM floors WHERE level = 0)`,
+    `ALTER TABLE rooms ALTER COLUMN floor_id SET NOT NULL`,
+    // Made by the office for a folder, so the office may also take it away when nobody is left.
+    `ALTER TABLE rooms ADD COLUMN auto boolean NOT NULL DEFAULT false`,
+    `ALTER TABLE projects ADD COLUMN auto boolean NOT NULL DEFAULT false`,
+
+    `ALTER TABLE employees ADD COLUMN role text NOT NULL DEFAULT 'staff', ADD COLUMN effort text`,
+    `ALTER TABLE agent_sessions ADD COLUMN git_branch text, ADD COLUMN elsewhere text, ADD COLUMN context jsonb`,
+    `CREATE INDEX agent_sessions_known ON agent_sessions (provider, provider_session_id)`,
+    `ALTER TABLE tasks ADD COLUMN effort text, ADD COLUMN attachments jsonb NOT NULL DEFAULT '[]'`,
+    `CREATE TABLE attachments (id uuid PRIMARY KEY, name text NOT NULL, mime text NOT NULL, size bigint NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`,
+    `CREATE TABLE library_marks (
+      provider text NOT NULL, session_id text NOT NULL, mark text NOT NULL CHECK (mark IN ('seat','away')), created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (provider, session_id))`,
+    `CREATE TABLE hidden_folders (path text PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now())`,
+
+    // What scripted people did was a script. Tasks you gave them that are still open are kept, without an owner.
+    `CREATE TEMP TABLE scripted ON COMMIT DROP AS SELECT id FROM employees WHERE provider = 'demo'`,
+    `DELETE FROM notifications WHERE employee_id IN (SELECT id FROM scripted) OR task_id IN (SELECT id FROM tasks WHERE employee_id IN (SELECT id FROM scripted))`,
+    `DELETE FROM meetings m WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(m.participant_ids) p JOIN scripted s ON s.id::text = p)`,
+    `DELETE FROM tasks WHERE employee_id IN (SELECT id FROM scripted) AND (status IN ('done','failed','cancelled','review') OR details LIKE 'Sample task%' OR created_by_employee_id IN (SELECT id FROM scripted))`,
+    `UPDATE tasks SET employee_id = NULL, status = 'backlog', blocker = NULL, error = NULL, steps = '[]' WHERE employee_id IN (SELECT id FROM scripted)`,
+    `UPDATE tasks t SET depends_on = coalesce((SELECT jsonb_agg(d) FROM jsonb_array_elements(t.depends_on) d WHERE EXISTS (SELECT 1 FROM tasks x WHERE to_jsonb(x.id::text) = d)), '[]') WHERE t.depends_on <> '[]'`,
+    `DELETE FROM usage_log WHERE provider = 'demo'`,
+    `DELETE FROM events WHERE demo OR employee_id IN (SELECT id FROM scripted)`,
+    `DELETE FROM employees WHERE id IN (SELECT id FROM scripted)`,
+    `DELETE FROM projects p WHERE p.name = 'Sample project' AND p.description = 'A folder the demo team works in.' AND NOT EXISTS (SELECT 1 FROM employees WHERE project_id = p.id) AND NOT EXISTS (SELECT 1 FROM tasks WHERE project_id = p.id)`,
+    // The rooms that were only there for them, unless somebody real sits in one.
+    `DELETE FROM rooms r WHERE EXISTS (SELECT 1 FROM scripted) AND r.project_id IS NULL AND (r.name, r.kind) IN (('Game Development','team'),('Research','team'),('Personal Projects','team'),('Project room','project'),('Private office','private'))
+      AND NOT EXISTS (SELECT 1 FROM employees WHERE room_id = r.id AND archived_at IS NULL)`,
+    `DELETE FROM departments d WHERE EXISTS (SELECT 1 FROM scripted) AND d.name IN ('Game Development','Research','Personal Projects') AND NOT EXISTS (SELECT 1 FROM employees WHERE department_id = d.id) AND NOT EXISTS (SELECT 1 FROM rooms WHERE department_id = d.id)`,
+
+    `ALTER TABLE events DROP COLUMN demo, ADD COLUMN past boolean NOT NULL DEFAULT false`,
+  ],
 ];

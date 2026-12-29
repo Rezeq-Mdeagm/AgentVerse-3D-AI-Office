@@ -1,8 +1,8 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { EmployeeCreate } from '@agentverse/shared';
+import type { Employee, EmployeeCreate } from '@agentverse/shared';
 import { fakeAnthropic, type Fake, type Say } from './fakes.ts';
 import { restart, testOffice, type TestOffice } from './harness.ts';
 
@@ -26,12 +26,16 @@ async function open(script: (body: any, step: number) => Say, extra: Partial<Emp
   // Claude Code also makes small side requests, for example for titles. They have no tools.
   fake = await fakeAnthropic((b) => (b.tools?.length ? script(b, step++) : { text: 'side answer' }));
   o = await testOffice({ env: { ANTHROPIC_BASE_URL: fake.url, ANTHROPIC_API_KEY: 'test-key' }, onDisk: true });
-  await o.seed({ companyName: 'T', withDemoTeam: false });
+  await o.seed({ companyName: 'T' });
   // Listing sessions happens in this process, so it has to look in the test's folder too.
   process.env.CLAUDE_CONFIG_DIR = o.config.env.CLAUDE_CONFIG_DIR;
   return o.hire({ name: 'Alex', provider: 'claude-agent', autonomy: 'full', ...extra });
 }
-const say = async (id: string, text: string) => (await o.sessions.deliver(id, { text, mode: 'instruction', from: me })).result;
+const say = async (id: string, text: string) => {
+  const r = await (await o.sessions.deliver(id, { text, mode: 'instruction', from: me })).result;
+  await o.live.settled();
+  return r;
+};
 const lastRequest = () => JSON.stringify(fake.calls.filter((c) => c.body?.tools?.length).at(-1)!.body);
 
 describe('Claude Code sessions', () => {
@@ -142,36 +146,136 @@ describe('Claude Code sessions', () => {
     expect(all[0]!.providerSessionId).toBe(before);
   });
 
-  it('lists, watches and takes over a session that another program started', async () => {
+  /** Stands in for somebody who uses Claude Code in a terminal. */
+  const terminal = async (cwd: string, prompt: string, resume?: string) => {
+    let id = '';
+    for await (const m of query({ prompt, options: { cwd, env: { ...o.config.env, CLAUDE_CODE_ENTRYPOINT: 'cli' }, ...(resume ? { resume } : {}) } })) if (m.type === 'result') id = m.session_id;
+    return id;
+  };
+
+  it('finds the sessions of a terminal, reads their history and goes on with them', async () => {
+    await open((b) => ({ text: JSON.stringify(b).includes('maple') ? 'I remember maple.' : 'The word is maple.', ...(JSON.stringify(b).includes('Which word') ? {} : { thinking: 'A tree.' }) }));
+    const cwd = path.join(o.dir, '..', `${path.basename(o.dir)}-shop`);
+    mkdirSync(cwd);
+    try {
+      const id = await terminal(cwd, 'Pick a word');
+      await o.library.scan(true);
+      const found = o.library.find('claude-agent', id);
+      expect(found).toMatchObject({ cwd: realpathSync(cwd), title: expect.stringContaining('Pick a word') });
+      const mia = await o.library.giveDesk('claude-agent', id);
+      expect(mia).toMatchObject({ role: 'session', status: 'offline', title: found.title });
+      expect(await o.sessions.loadPast(mia.id)).toBe(3);
+      const past = await o.db.query<{ type: string; past: boolean; body: { text: string } }>('SELECT type, past, body FROM events WHERE employee_id = $1 ORDER BY seq', [mia.id]);
+      expect(past.map((e) => [e.type, e.past, e.body.text])).toEqual([['message.sent', true, 'Pick a word'], ['reasoning.summary', true, 'A tree.'], ['message.reply', true, 'The word is maple.']]);
+
+      // It continues in the terminal, and then here. Nothing is lost and nothing comes twice.
+      await terminal(cwd, 'Which word was it?', id);
+      expect((await say(mia.id, 'And now?')).text).toBe('I remember maple.');
+      expect((await o.store.sessions.get(mia.sessionId!))!.providerSessionId).toBe(id);
+      const texts = await o.db.query<{ t: string }>(`SELECT body->>'text' AS t FROM events WHERE employee_id = $1 AND type = 'message.sent' ORDER BY seq`, [mia.id]);
+      expect(texts.map((x) => x.t)).toEqual(['Pick a word', 'Which word was it?', 'And now?']);
+
+      await o.sessions.rename(mia.id, 'The maple session');
+      await o.library.scan(true);
+      expect(o.library.find('claude-agent', id).title).toBe('The maple session');
+      expect((await o.now(mia.id)).title).toBe('The maple session');
+    } finally {
+      rmSync(cwd, { recursive: true, force: true, maxRetries: 10 });
+    }
+  });
+
+  it('watches a session that another program has open, and connects it when that is over', async () => {
     const alex = await open((b) => ({ text: JSON.stringify(b).includes('maple') ? 'I remember maple.' : 'The word is maple.' }));
-    const cwd = await o.sessions.workspaceFor(alex);
-    // Stands in for somebody using Claude Code in a terminal.
-    const terminal = async (prompt: string, resume?: string) => {
-      let id = '';
-      for await (const m of query({ prompt, options: { cwd, env: o.config.env, ...(resume ? { resume } : {}) } })) if (m.type === 'result') id = m.session_id;
-      return id;
-    };
-    const id = await terminal('Pick a word');
-    const list = await o.registry.existingSessions('claude-agent');
-    expect(list.find((s) => s.id === id)).toMatchObject({ cwd, employeeId: null });
-
-    const watched = await o.sessions.attach(alex.id, id, 'observe');
+    const cwd = await o.sessions.workspaceFor(alex), id = await terminal(cwd, 'Pick a word');
+    await o.library.scan(true);
+    const watched = await o.sessions.attach(alex.id, o.library.find('claude-agent', id), 'observe');
     expect(watched.origin).toBe('observed');
-    expect(o.of('message.reply', alex.id).map((e) => e.type === 'message.reply' && e.text)).toContain('The word is maple.');
-    await expect(say(alex.id, 'Do something')).rejects.toThrow(/only watching/);
-    await terminal('Which word was it?', id);
+    await expect(say(alex.id, 'Do something')).rejects.toThrow(/open in another program/);
+    await terminal(cwd, 'Which word was it?', id);
     await o.until('mirrored reply', () => o.of('message.reply', alex.id).some((e) => e.type === 'message.reply' && e.text === 'I remember maple.'));
+    expect(o.of('message.sent', alex.id).map((e) => e.type === 'message.sent' && e.text)).toContain('Which word was it?');
+    await o.until('the turn is over', () => o.of('turn.ended', alex.id).length);
 
-    const taken = await o.sessions.attach(alex.id, id, 'attach');
+    const taken = await o.sessions.attach(alex.id, o.library.find('claude-agent', id), 'attach');
     expect(taken).toMatchObject({ origin: 'attached', providerSessionId: id });
     expect((await say(alex.id, 'And now?')).text).toBe('I remember maple.');
     const daniel = await o.hire({ name: 'Daniel', provider: 'claude-agent' });
-    await expect(o.sessions.attach(daniel.id, id, 'attach')).rejects.toThrow(/Alex already holds/);
+    await expect(o.sessions.attach(daniel.id, o.library.find('claude-agent', id), 'attach')).rejects.toThrow(/Alex already holds/);
+  });
+
+  it('notices when Claude Code runs in a terminal with a session', async () => {
+    const alex = await open(() => ({ text: 'Hello.' }));
+    const cwd = await o.sessions.workspaceFor(alex), id = await terminal(cwd, 'Hi');
+    await o.library.scan(true);
+    const [ann] = [await o.library.giveDesk('claude-agent', id)];
+    // The note that a running Claude Code leaves about itself. This test stands in for that program.
+    const notes = path.join(o.config.env.CLAUDE_CONFIG_DIR!, 'sessions');
+    mkdirSync(notes, { recursive: true });
+    const note = path.join(notes, `${process.pid}.json`);
+    writeFileSync(note, JSON.stringify({ pid: process.pid, sessionId: id, cwd, status: 'busy' }));
+    writeFileSync(path.join(notes, '999999.json'), JSON.stringify({ pid: 999_999, sessionId: 'long-gone', status: 'busy' }));
+    await o.library.scan(true);
+    expect(o.sessions.isObserved(ann!.id)).toBe(true);
+    await o.until('seen working', async () => (await o.now(ann!.id)).status === 'thinking');
+    await expect(o.sessions.message(ann!.id, { text: 'Hey', mode: 'instruction', interrupt: false, voice: false }, me, null)).rejects.toMatchObject({ code: 'elsewhere' });
+    rmSync(note);
+    await o.library.scan(true);
+    expect(o.sessions.isLive(ann!.id)).toBe(false);
+    expect((await say(ann!.id, 'Hey')).text).toBe('Hello.');
+  });
+
+  it('shows pictures to the model, says where other files are, and thinks as hard as told', async () => {
+    const alex = await open(() => ({ text: 'Seen.' }), { effort: 'low' });
+    const png = await o.attachments.save('shot.png', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+    const csv = await o.attachments.save('numbers.csv', Buffer.from('a,b\n1,2\n'));
+    await (await o.sessions.deliver(alex.id, { text: 'Look', mode: 'instruction', from: me, attachments: [png.id, csv.id] })).result;
+    const body = fake.calls.filter((c) => c.body?.tools?.length).at(-1)!.body;
+    const parts = body.messages.flatMap((m: { content: { type: string }[] | string }) => m.content) as { type: string }[];
+    expect(parts.some((p) => p.type === 'image')).toBe(true);
+    expect(JSON.stringify(parts)).toContain('numbers.csv (text/csv, 8 bytes)');
+    const effort = () => fake.calls.filter((c) => c.body?.tools?.length).at(-1)!.body.output_config?.effort;
+    expect(effort()).toBe('low');
+    await o.people.edit(alex.id, { effort: 'high' } as never);
+    await say(alex.id, 'Again');
+    expect(effort()).toBe('high');
+    const t = await o.tasks.create({ title: 'Only this once', employeeId: alex.id, effort: 'max' });
+    await o.until('done', async () => (await o.store.tasks.get(t.id))?.status === 'done');
+    expect(effort()).toBe('max');
+    await say(alex.id, 'And back');
+    expect(effort()).toBe('high');
+    // How full the memory is, as Claude Code itself counts it.
+    await o.until('context', async () => (await o.store.sessions.where(''))[0]?.context);
+    expect((await o.store.sessions.where(''))[0]!.context).toMatchObject({ used: expect.any(Number), max: expect.any(Number) });
+  });
+
+  it.each([false, true])('shows the subagents that work for somebody (background: %s)', async (background) => {
+    const step = (b: any) => b.messages.filter((m: any) => m.role === 'assistant').length;
+    const alex = await open((b): Say => {
+      // The subagent has a conversation of its own.
+      if (/Look at every test/.test(JSON.stringify(b.messages[0]))) return step(b) ? { text: 'There are none.', holdMs: 300 } : { tools: [{ name: 'Bash', input: { command: 'echo looking', description: 'Look' } }] };
+      return step(b) ? { text: 'That is all.' } : { tools: [{ name: 'Agent', input: { description: 'Find the tests', prompt: 'Look at every test', subagent_type: 'general-purpose', ...(background ? { run_in_background: true } : {}) } }] };
+    });
+    const seen = () => o.messages.flatMap((m) => (m.t === 'upsert' && m.entity === 'employees' ? (m.items as Employee[]) : [])).filter((e) => e.id === alex.id).map((e) => e.helpers ?? []);
+    await say(alex.id, 'Check the project');
+    await o.until('gone', () => Promise.resolve(seen().some((h) => h.length) && !seen().at(-1)!.length));
+    const at = seen().filter((h) => h.length);
+    expect(at[0]).toEqual([{ id: expect.any(String), name: 'Find the tests', doing: '' }]);
+    expect(at.at(-1)).toEqual([{ id: at[0]![0]!.id, name: 'Find the tests', doing: 'Running echo looking' }]);
+    expect(o.of('tool.started').find((e) => e.type === 'tool.started' && e.name === 'Bash')).toMatchObject({ subagent: 'Find the tests' });
+  });
+
+  it('reads agents from files', async () => {
+    await open(() => ({ text: 'x' }));
+    const dir = path.join(o.config.env.CLAUDE_CONFIG_DIR!, 'agents');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'reviewer.md'), '---\nname: code-reviewer\ndescription: "Reviews code: carefully"\nmodel: opus\n---\n\nYou review code.\n');
+    writeFileSync(path.join(dir, 'notes.md'), 'Not an agent.');
+    expect(await o.registry.get('claude-agent').agentFiles!(null)).toEqual([{ provider: 'claude-agent', name: 'code-reviewer', title: 'Code Reviewer', description: 'Reviews code: carefully', instructions: 'You review code.', model: 'opus', effort: null, from: 'you' }]);
   });
 
   it('hands work to a colleague through the orchestrator and gets the result back', async () => {
     const alex = await open((_b, n) => (n === 0 ? { tools: [{ name: 'mcp__office__delegate_task', input: { colleague: 'Daniel', title: 'Count files', instructions: 'Please', wait: true } }] } : { text: 'Daniel is finished.' }));
-    const daniel = await o.hire({ name: 'Daniel', title: 'Research Analyst', provider: 'demo' });
+    const daniel = await o.hire({ name: 'Daniel', title: 'Research Analyst', provider: 'scripted' });
     const turn = say(alex.id, 'Let Daniel count');
     const a = await o.until('handoff request', async () => (await o.store.approvals.where(`WHERE status = 'pending' AND kind = 'handoff'`))[0]);
     expect(a.title).toBe('Hand "Count files" to Daniel');
@@ -187,7 +291,7 @@ describe('Claude Code sessions', () => {
   it('says clearly when Claude Code cannot sign in', async () => {
     fake = await fakeAnthropic(() => ({ text: 'x' }));
     o = await testOffice({ env: { ANTHROPIC_BASE_URL: fake.url } });
-    expect(await o.registry.check('claude-agent')).toMatchObject({ state: 'needs_setup', setup: expect.arrayContaining([expect.stringContaining('/login')]) });
+    expect(await o.registry.check('claude-agent')).toMatchObject({ state: 'needs_setup', setup: expect.arrayContaining([expect.stringMatching(/\/login|Claude sign-in/)]) });
     const alex = await o.hire({ name: 'Alex', provider: 'claude-agent' });
     const t = await o.tasks.create({ title: 'x', employeeId: alex.id });
     await o.until('failed', async () => (await o.store.tasks.get(t.id))?.status === 'failed', 60_000);

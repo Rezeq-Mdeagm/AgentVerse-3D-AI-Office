@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { DEFAULT_SETTINGS, type AgentEvent, type Approval, type CompanySettings, type EntityMap, type EntityName, type LiveDelta, type ServerMessage, type Snapshot, type User } from '@agentverse/shared';
 
-const ENTITIES = ['departments', 'rooms', 'projects', 'employees', 'sessions', 'tasks', 'approvals', 'artifacts', 'notifications', 'meetings', 'providers'] as const satisfies readonly EntityName[];
+const ENTITIES = ['departments', 'floors', 'rooms', 'projects', 'employees', 'sessions', 'tasks', 'approvals', 'artifacts', 'notifications', 'meetings', 'providers'] as const satisfies readonly EntityName[];
 const KEEP_EVENTS = 600;
 const KEEP_PER_PERSON = 300;
 

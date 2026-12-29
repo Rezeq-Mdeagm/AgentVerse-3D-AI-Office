@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { hashString, type Appearance, type Employee, type Meeting } from '@agentverse/shared';
 import { useOffice } from '../../state/office.ts';
+import { floorIdOf } from '../../state/where.ts';
 import { useUi } from '../../state/ui.ts';
 import { buildPerson } from '../character/build.ts';
-import { Poser, type Action, type Motion } from '../character/pose.ts';
+import { CONTACT, Poser, type Action, type Motion } from '../character/pose.ts';
 import type { Spot, WorldPlan } from '../world/plan.ts';
 import type { Point } from '../world/nav.ts';
 import { angleTo, turn } from './player.ts';
@@ -17,7 +18,7 @@ interface Place {
   seated: boolean;
   lift: number;
   action: Action;
-  kind: 'desk' | 'meeting' | 'break' | 'stand';
+  kind: 'desk' | 'counter' | 'meeting' | 'break' | 'stand';
 }
 
 const CHEER_S = 5;
@@ -26,6 +27,8 @@ const taken = new Map<string, string>();
 
 /** What a person shows for a status. Only real states lead to working gestures. */
 export function actionFor(e: Employee, age: number): Action {
+  // Behind the front desk nobody sleeps or leans back: they wait for you.
+  if (e.role === 'lead' && (e.status === 'offline' || e.status === 'idle' || e.status === 'paused' || (e.status === 'completed' && age >= CHEER_S))) return 'idle';
   switch (e.status) {
     case 'thinking':
       return 'think';
@@ -68,7 +71,8 @@ export class Actor {
   private stride: number;
   private speed = 0;
   /** A short reaction to something the CEO did. It never touches the agent. */
-  reaction: { action: Action; at: number; until: number } | null = null;
+  reaction: { action: Action; at: number; until: number; touch: THREE.Vector3 | null; push: { x: number; z: number } | null; spin: number; yaw: number } | null = null;
+  private readonly aim = new THREE.Vector3();
   private nextPlan = 0;
   private breakUntil = 0;
   private motion: Motion;
@@ -104,6 +108,7 @@ export class Actor {
   }
   dispose(): void {
     this.leave();
+    this.body.mesh.removeFromParent();
     this.body.dispose();
   }
   private leave(): void {
@@ -114,7 +119,26 @@ export class Actor {
     return this.phase === 'there' && !!this.place?.seated;
   }
   get atDesk(): boolean {
+    return this.phase === 'there' && (this.place?.kind === 'desk' || this.place?.kind === 'counter');
+  }
+  get onChair(): boolean {
     return this.phase === 'there' && this.place?.kind === 'desk';
+  }
+  /** Has one of those large heads. */
+  get thing(): boolean {
+    return this.lookKey.includes('"head"') && !this.lookKey.includes('"head":"person"');
+  }
+  /** Where they are, or where they are on their way to. */
+  get goal(): { x: number; z: number; yaw: number } {
+    return this.phase === 'there' || !this.place ? { x: this.pos.x, z: this.pos.z, yaw: this.yaw } : this.place.at;
+  }
+  /** Skips the rest of the way. For when you jump to someone who is still walking. */
+  settle(): void {
+    if (this.phase === 'there' || !this.place) return;
+    this.pos.set(this.place.at.x, this.place.lift, this.place.at.z);
+    this.yaw = this.place.at.yaw;
+    this.phase = 'there';
+    this.path = null;
   }
   /** Height of the face, for tags, bubbles and looking at each other. */
   get headY(): number {
@@ -122,6 +146,8 @@ export class Actor {
   }
 
   private deskPlace(e: Employee, w: WorldPlan): Place | null {
+    const c = e.role === 'lead' ? w.counters.find((x) => x.roomId === e.roomId && x.index === e.desk) : undefined;
+    if (c) return { key: `counter:${c.index}`, at: c.stand, from: c.stand, seated: false, lift: 0, action: 'idle', kind: 'counter' };
     const d = e.roomId !== null && e.desk !== null ? w.desks.find((x) => x.roomId === e.roomId && x.index === e.desk) : undefined;
     if (!d) return null;
     const fx = Math.sin(d.seat.yaw), fz = Math.cos(d.seat.yaw);
@@ -152,7 +178,7 @@ export class Actor {
 
   private plan(e: Employee, w: WorldPlan, meetings: Meeting[], now: number, age: number): void {
     const desk = this.deskPlace(e, w);
-    const idle = (e.status === 'idle' && age > 12) || (e.status === 'completed' && age > 25);
+    const idle = e.role !== 'lead' && ((e.status === 'idle' && age > 12) || (e.status === 'completed' && age > 25));
     let want = this.meetingPlace(e, w, meetings) ?? (idle && !this.talkingToCeo() ? this.breakPlace(w, now) : null) ?? desk;
     if (!idle) this.breakUntil = 0;
     if (!want) {
@@ -172,6 +198,14 @@ export class Actor {
     taken.set(want.key, this.id);
     const old = this.place;
     this.place = want;
+    if (first && this.walksIn) {
+      // New here: they come out of the elevator, like everybody else.
+      const k = hashString(this.id) % 5;
+      this.pos.set(w.spawn.x + 0.2, 0, w.spawn.z + (k - 2) * 0.42);
+      this.yaw = w.spawn.yaw;
+      this.setOff(w);
+      return;
+    }
     if (first) {
       this.pos.set(want.at.x, want.lift, want.at.z);
       this.yaw = want.at.yaw;
@@ -186,6 +220,8 @@ export class Actor {
     } else this.setOff(w);
   }
   private exit: Point = { x: 0, z: 0 };
+  /** Set when the person appears while you are watching the floor. */
+  walksIn = false;
 
   private setOff(w: WorldPlan): void {
     const p = w.nav.path(this.pos, this.place!.from);
@@ -257,7 +293,7 @@ export class Actor {
       this.pos.z += (spot.z - this.pos.z) * k;
       this.pos.y += ((up ? 0 : place.lift) - this.pos.y) * k;
       seated = place.seated && !up;
-      action = place.kind === 'desk' ? actionFor(e, age) : place.action;
+      action = place.kind === 'desk' || place.kind === 'counter' ? actionFor(e, age) : place.action;
       let yaw = place.at.yaw;
       const talking = this.talkingToCeo() && game.player;
       const calm = !hurry && e.status !== 'offline';
@@ -266,9 +302,16 @@ export class Actor {
         if (place.kind !== 'meeting') yaw = to;
         action = game.speaking.has(this.id) ? 'talk' : 'listen';
       } else if (game.speaking.has(this.id) && place.kind !== 'desk') action = 'talk';
-      // Whoever gets a high five turns around for it, even in the middle of work.
-      if (this.reaction && now < this.reaction.until && this.reaction.action !== 'slapped' && game.player && place.kind !== 'meeting') yaw = Math.atan2(game.player.pos.x - this.pos.x, game.player.pos.z - this.pos.z);
-      this.yaw = turn(this.yaw, yaw, 6 * dt);
+      const r = this.reaction && now < this.reaction.until ? this.reaction : null;
+      if (r?.spin) {
+        // Three times round, slower and slower.
+        const k = Math.min(1, (now - r.at) / 2.6);
+        this.yaw = k < 1 ? r.yaw + (1 - (1 - k) ** 2.2) * r.spin * Math.PI * 2 : turn(this.yaw, yaw, 3 * dt);
+      } else {
+        // Whoever gets a high five turns around for it, even in the middle of work.
+        if (r && r.action !== 'slapped' && r.action !== 'listen' && game.player && place.kind !== 'meeting') yaw = Math.atan2(game.player.pos.x - this.pos.x, game.player.pos.z - this.pos.z);
+        this.yaw = turn(this.yaw, yaw, (r ? 11 : 6) * dt);
+      }
       if (place.kind === 'desk') this.chair = { x: place.at.x, z: place.at.z, yaw: this.yaw };
     }
     if (this.reaction) {
@@ -281,7 +324,7 @@ export class Actor {
       m.action = action;
       this.actionAt = now;
     }
-    this.cup = action === 'drink' || action === 'coffee';
+    this.cup = action === 'drink' || action === 'coffee' || (action === 'take' && !!this.reaction && now - this.reaction.at > CONTACT.give);
     this.glance(e, dt);
     // Far away people move in fewer, larger steps. Nobody can see the difference.
     if (this.lod === 0 || Math.floor(now * (this.lod === 1 ? 24 : 9) + this.seed * 10) !== Math.floor((now - dt) * (this.lod === 1 ? 24 : 9) + this.seed * 10)) {
@@ -293,6 +336,8 @@ export class Actor {
       m.lookYaw = this.lookYaw;
       m.lookPitch = this.lookPitch;
       m.speaking = (game.speaking.get(this.id) ?? 0) > 0.02;
+      m.aim = this.reaction?.touch ? toLocal(this.reaction.touch, this.pos, this.yaw, this.body.mesh.scale.y, this.aim) : null;
+      m.push = this.reaction?.push ? { x: this.reaction.push.x * Math.cos(this.yaw) - this.reaction.push.z * Math.sin(this.yaw), z: this.reaction.push.x * Math.sin(this.yaw) + this.reaction.push.z * Math.cos(this.yaw) } : null;
       this.poser.update(m, this.lod === 0 ? dt : this.lod === 1 ? 1 / 24 : 1 / 9);
     }
     this.body.mesh.position.copy(this.pos);
@@ -303,8 +348,9 @@ export class Actor {
   private glance(e: Employee, dt: number): void {
     const p = game.player;
     let yaw = 0, pitch = 0;
-    if (p && e.status !== 'offline') {
+    if (p && (e.status !== 'offline' || e.role === 'lead')) {
       const dx = p.pos.x - this.pos.x, dz = p.pos.z - this.pos.z, d = Math.hypot(dx, dz);
+      if (e.role === 'lead') this.greet(e, d);
       const busy = e.status === 'working' || e.status === 'executing';
       if (d < (busy ? 1.9 : 3.6) && d > 0.2) {
         const a = angleTo(this.yaw, Math.atan2(dx, dz));
@@ -319,26 +365,46 @@ export class Actor {
     this.lookPitch += (pitch - this.lookPitch) * k;
   }
 
-  react(action: Action, seconds: number, quip?: string): void {
-    this.reaction = { action, at: game.time, until: game.time + seconds };
+  private met = -Infinity;
+  private close = false;
+  /** Whoever stands at the front desk waves when you walk up, but not every time you turn around. */
+  private greet(e: Employee, d: number): void {
+    const was = this.close;
+    this.close = d < (was ? 6 : 4.4);
+    if (!this.close || was) return;
+    const free = ['offline', 'idle', 'completed'].includes(e.status) && !this.reaction && this.phase === 'there';
+    if (free && game.time - this.met > 60) this.react('wave', 2);
+    this.met = game.time;
+  }
+
+  react(action: Action, seconds: number, quip?: string, o: { touch?: THREE.Vector3; push?: { x: number; z: number }; spin?: number } = {}): void {
+    this.reaction = { action, at: game.time, until: game.time + seconds, touch: o.touch ?? null, push: o.push ?? null, spin: o.spin ?? 0, yaw: this.yaw };
     if (quip) this.quip = { text: quip, until: game.time + Math.max(2.6, seconds) };
   }
 }
 
-/** Keeps one actor per employee and moves them all. */
+/** A point in the office, seen from somebody's feet. */
+export function toLocal(at: THREE.Vector3, pos: THREE.Vector3, yaw: number, scale: number, out: THREE.Vector3): THREE.Vector3 {
+  const dx = at.x - pos.x, dz = at.z - pos.z, s = Math.sin(yaw), c = Math.cos(yaw);
+  return out.set((dx * c - dz * s) / scale, (at.y - pos.y) / scale, (dx * s + dz * c) / scale);
+}
+
+/** Keeps one actor for everybody on this floor and moves them all. */
 export function updateActors(group: THREE.Group, w: WorldPlan, dt: number, now: number, eye: THREE.Vector3, detail: number): void {
   const s = useOffice.getState();
+  const here = (e: Employee) => floorIdOf(e, s) === w.floorId;
   for (const [id, a] of game.actors) {
-    if (s.employees[id]) continue;
-    group.remove(a.body.mesh);
+    if (s.employees[id] && here(s.employees[id])) continue;
     a.dispose();
     game.actors.delete(id);
   }
   const meetings = Object.values(s.meetings);
   for (const e of Object.values(s.employees)) {
     let a = game.actors.get(e.id);
+    if (!a && !here(e)) continue;
     if (!a) {
       a = new Actor(e);
+      a.walksIn = now - floorSince > 2.5;
       a.body.mesh.userData.employee = e.id;
       group.add(a.body.mesh);
       game.actors.set(e.id, a);
@@ -352,7 +418,9 @@ export function updateActors(group: THREE.Group, w: WorldPlan, dt: number, now: 
   }
 }
 
+let floorSince = 0;
 /** The office was rebuilt: every place is new. */
 export function forgetPlaces(): void {
   taken.clear();
+  floorSince = game.time;
 }

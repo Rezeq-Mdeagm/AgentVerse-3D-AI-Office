@@ -7,3 +7,4 @@ export * from './office.ts';
 export * from './pricing.ts';
 export * from './inputs.ts';
 export * from './text.ts';
+export * from './suggest.ts';

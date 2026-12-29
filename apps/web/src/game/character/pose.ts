@@ -18,14 +18,20 @@ export const P = {
   rx: 41, ry: 42, rz: 43, rw: 44,
   brow: 45, frown: 46, smile: 47, mouth: 48, eyes: 49,
   lift: 50, turn: 51,
+  /** How far the fingers are closed: 0 is a flat hand, 1 a fist. */
+  lc: 52, rc: 53,
 } as const;
-const N = 52;
+const N = 54;
 export type PoseArray = Float32Array;
 
 export type Action =
   | 'idle' | 'walk' | 'jump'
   | 'sit' | 'sleep' | 'type' | 'think' | 'watch' | 'relax' | 'raise' | 'frustrated' | 'cheer' | 'read'
-  | 'talk' | 'listen' | 'wave' | 'dance' | 'drink' | 'coffee' | 'slap' | 'slapped' | 'highfive' | 'throw' | 'facepalm' | 'shrug' | 'pingpong';
+  | 'talk' | 'listen' | 'wave' | 'dance' | 'drink' | 'coffee' | 'slap' | 'slapped' | 'highfive' | 'throw' | 'facepalm' | 'shrug' | 'pingpong'
+  | 'bump' | 'shake' | 'pat' | 'push' | 'give' | 'take' | 'clap' | 'spun';
+
+/** Seconds from the start of a gesture until two people touch. Sounds and effects wait for this. */
+export const CONTACT = { slap: 0.36, highfive: 0.52, bump: 0.5, shake: 0.42, pat: 0.42, push: 0.38, give: 0.62 } as const;
 
 export interface Motion {
   action: Action;
@@ -42,6 +48,10 @@ export interface Motion {
   speaking: boolean;
   /** 0..1, different per person. */
   seed: number;
+  /** Where this body and another one touch, seen from its own feet. */
+  aim?: THREE.Vector3 | null;
+  /** The way a blow pushes, seen from its own feet. */
+  push?: { x: number; z: number } | null;
 }
 
 const S = Math.sin, C = Math.cos;
@@ -95,6 +105,11 @@ function hand(p: PoseArray, side: 'l' | 'r', x: number, y: number, z: number, w 
   p[o + 2] = z;
   p[o + 3] = w;
 }
+const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+/** Hands that work on a desk are higher when the person stands. */
+const DESK_UP = 0.27, BODY_UP = 0.345;
+/** How far to lean towards something that is out of reach of a straight arm. */
+const lean = (m: Motion): number => (m.aim ? Math.min(0.55, Math.max(0, Math.hypot(m.aim.x + 0.17, m.aim.y - 1.32, m.aim.z) - 0.55) * 1.7) : 0);
 const freeHand = (p: PoseArray, side: 'l' | 'r'): void => void (p[side === 'l' ? P.lw : P.rw] = 0);
 
 function locomotion(p: PoseArray, m: Motion): void {
@@ -136,14 +151,17 @@ function typing(p: PoseArray, m: Motion, pace: number): void {
   p[P.spineX] = 0.12;
   p[P.chestX] = 0.06;
   p[P.neckX] = -0.05;
-  hand(p, 'l', 0.085 + S(t * 3.1) * 0.03 * burst, 0.795 + l, 0.4);
-  hand(p, 'r', mouse ? -0.33 + S(t * 1.1) * 0.02 : -0.085 + S(t * 2.7) * 0.03 * burst, (mouse ? 0.785 : 0.795) + (mouse ? 0 : r), mouse ? 0.41 + C(t * 1.4) * 0.015 : 0.4);
+  const up = m.seated ? 0 : DESK_UP;
+  hand(p, 'l', 0.085 + S(t * 3.1) * 0.03 * burst, 0.795 + up + l, 0.4);
+  hand(p, 'r', mouse ? -0.33 + S(t * 1.1) * 0.02 : -0.085 + S(t * 2.7) * 0.03 * burst, (mouse ? 0.785 : 0.795) + up + (mouse ? 0 : r), mouse ? 0.41 + C(t * 1.4) * 0.015 : 0.4);
   p[P.lhY] = -1.35;
   p[P.rhY] = 1.35;
   p[P.lhX] = -0.16 + l * 9;
   p[P.rhX] = -0.16 + r * 9;
-  p[P.headX] = 0.02 + S(m.clock * 0.7) * 0.02;
+  p[P.headX] = (m.seated ? 0.02 : 0.2) + S(m.clock * 0.7) * 0.02;
   p[P.headY] = S(m.clock * 0.33 + m.seed * 5) * 0.16;
+  p[P.lc] = 0.32;
+  p[P.rc] = 0.32;
 }
 
 function act(p: PoseArray, m: Motion): void {
@@ -174,10 +192,13 @@ function act(p: PoseArray, m: Motion): void {
       p[P.spineX] = 0.16;
       p[P.chestX] = 0.08;
       p[P.chestZ] = -0.03;
-      hand(p, 'r', -0.045, 0.985 + S(clock * 0.8) * 0.004, 0.235);
+      const up = seated ? 0 : BODY_UP;
+      hand(p, 'r', -0.045, 0.985 + up + S(clock * 0.8) * 0.004, 0.235);
       p[P.rhX] = -0.5;
       p[P.rhY] = 0.5;
-      hand(p, 'l', 0.12, 0.79, 0.38);
+      p[P.rc] = 0.7;
+      if (seated) hand(p, 'l', 0.12, 0.79, 0.38);
+      else hand(p, 'l', -0.1, 1.13, 0.2);
       p[P.lhY] = -1.35;
       p[P.headX] = -0.03 + wob(clock, 0.5) * 0.06;
       p[P.headY] = Math.round(S(clock * 0.42 + m.seed * 7) * 1.6) * 0.24;
@@ -191,8 +212,9 @@ function act(p: PoseArray, m: Motion): void {
       p[P.spineX] = 0.24;
       p[P.chestX] = 0.1;
       p[P.neckX] = -0.12;
-      hand(p, 'l', 0.17, 0.79, 0.36);
-      hand(p, 'r', -0.17, 0.79, 0.36);
+      const up = seated ? 0 : DESK_UP;
+      hand(p, 'l', 0.17, 0.79 + up, 0.36);
+      hand(p, 'r', -0.17, 0.79 + up, 0.36);
       p[P.lhY] = -1.3;
       p[P.rhY] = 1.3;
       p[P.headY] = S(clock * 0.5 + m.seed * 4) * 0.2;
@@ -201,7 +223,18 @@ function act(p: PoseArray, m: Motion): void {
       return;
     }
     case 'sleep':
-      // Head on folded arms. Nobody is connected.
+      if (!seated) {
+        // Dozing on their feet, the way people do it on a night train.
+        p[P.headX] = 0.42 + S(clock * 0.9) * 0.03;
+        p[P.headZ] = 0.16 + S(clock * 0.45) * 0.05;
+        p[P.spineX] = 0.07;
+        hand(p, 'l', -0.13, 1.09, 0.19);
+        hand(p, 'r', 0.13, 1.12, 0.2);
+        p[P.eyes] = 0;
+        p[P.smile] = 0.3;
+        return;
+      }
+      // Head on folded arms. Nothing is running.
       p[P.spineX] = 0.6 + S(clock * 1.1) * 0.012;
       p[P.chestX] = 0.44 + S(clock * 1.1) * 0.012;
       p[P.headX] = 0.1;
@@ -398,41 +431,163 @@ function act(p: PoseArray, m: Motion): void {
       return;
     }
     case 'slap': {
-      freeHand(p, 'r');
-      const wind = step(t, 0, 0.22) * (1 - step(t, 0.22, 0.34)), hit = step(t, 0.24, 0.36) * (1 - step(t, 0.55, 0.9));
-      p[P.raX] = -1.45 * Math.max(wind, hit);
-      p[P.raZ] = -0.13 - wind * 1.15 + hit * 0.5;
-      p[P.reX] = -0.24 - wind * 0.7;
-      p[P.chestY] = -wind * 0.5 + hit * 0.7;
-      p[P.hipY] = -wind * 0.2 + hit * 0.25;
+      // Back, round, and through. The hand goes where the other face really is.
+      const hit = CONTACT.slap, x = m.aim?.x ?? 0.02, y = m.aim?.y ?? 1.5, z = m.aim?.z ?? 0.55;
+      const wind = step(t, 0, 0.2), swing = step(t, 0.2, hit) ** 1.4, after = step(t, hit + 0.07, hit + 0.22), home = step(t, hit + 0.24, hit + 0.6);
+      const wx = -0.56, wy = 1.46, wz = -0.02;
+      let hx = lerp(wx, x - 0.035, swing), hy = lerp(wy, y, swing), hz = lerp(wz, z - 0.075, swing) + S(swing * Math.PI) * 0.14;
+      hx = lerp(hx, 0.3, after);
+      hy = lerp(hy, y - 0.07, after);
+      hz = lerp(hz, 0.33, after);
+      hand(p, 'r', hx, hy, hz, Math.max(wind, swing) * (1 - home));
+      p[P.chestY] = (-0.6 * wind * (1 - swing) + 0.5 * swing) * (1 - home);
+      p[P.hipY] = (-0.22 * wind * (1 - swing) + 0.2 * swing) * (1 - home);
+      p[P.spineX] = (0.18 + lean(m)) * swing * (1 - home);
+      p[P.rhY] = 0.15;
+      p[P.rhX] = -0.2 * swing;
+      p[P.laX] = 0.35 * swing * (1 - home);
+      p[P.rc] = 0.05;
       p[P.frown] = 0.5;
+      p[P.smile] = 0.4;
       return;
     }
     case 'slapped': {
-      const k = 1 - step(t, 0.15, 1.5), first = pulse(t, 0, 0.4);
-      p[P.headY] = 0.9 * first + 0.15 * k;
-      p[P.headZ] = 0.4 * first;
-      p[P.spineZ] = -0.16 * first;
-      p[P.chestY] = 0.3 * first;
-      hand(p, 'r', -0.12, seated ? 1.08 : 1.52, 0.17, step(t, 0.25, 0.5));
-      p[P.rhY] = -0.4;
+      // The head goes where the blow sends it, then a hand comes up to the cheek.
+      const px = m.push?.x ?? 1, pz = m.push?.z ?? 0, k = 1 - step(t, 0.15, 1.7), first = pulse(t, -0.12, 0.5), side = px >= 0 ? 'r' : 'l', out = px >= 0 ? -1 : 1;
+      p[P.headY] = (0.95 * first + 0.2 * k) * px;
+      p[P.headZ] = -0.55 * first * px;
+      p[P.headX] = 0.5 * first * pz;
+      p[P.spineZ] = -0.24 * first * px;
+      p[P.spineX] = 0.2 * first * pz;
+      p[P.chestY] = 0.35 * first * px;
+      const hold = step(t, 0.28, 0.52) * (1 - step(t, 1.75, 2.1));
+      hand(p, side, 0.115 * out, seated ? 1.13 : 1.5, 0.13, seated ? Math.max(0.001, hold) : hold);
+      if (seated && hold < 0.5) hand(p, side, 0.09 * out, 0.66, 0.24);
+      p[side === 'r' ? P.rhY : P.lhY] = 0.4 * out * hold;
       p[P.brow] = 1;
-      p[P.mouth] = 0.7 * k;
+      p[P.mouth] = 0.75 * k;
       p[P.smile] = -0.8;
-      p[P.eyes] = 1.15;
+      p[P.eyes] = 1.18;
       return;
     }
     case 'highfive': {
-      freeHand(p, 'r');
-      const k = step(t, 0, 0.28) * (1 - step(t, 0.75, 1.15));
-      p[P.raX] = -(seated ? 2.5 : 2.25) * k - pulse(t, 0.3, 0.55) * 0.25;
-      p[P.raZ] = -0.1;
-      p[P.reX] = -0.24 - 0.35 * k;
-      p[P.rhX] = 0.3 * k;
-      p[P.rhY] = 1.4 * k;
+      const hit = CONTACT.highfive, x = m.aim?.x ?? -0.03, y = m.aim?.y ?? (seated ? 1.3 : 1.56), z = m.aim?.z ?? 0.46;
+      const up = step(t, 0, 0.26), go = step(t, 0.33, hit), back = step(t, hit + 0.13, hit + 0.55);
+      hand(p, 'r', lerp(-0.27, x, go), lerp(y + 0.06, y, go) - 0.055, lerp(0.12, z - 0.03, go) - pulse(t, hit + 0.04, hit + 0.3) * 0.07, up * (1 - back));
+      p[P.rhX] = -0.75;
+      p[P.rhY] = 1.45;
+      p[P.rc] = 0;
+      p[P.chestY] = (-0.3 * up * (1 - go) + 0.22 * go) * (1 - back);
+      p[P.spineX] = -0.05 * up + (0.12 + (seated ? 0 : lean(m))) * go * (1 - back);
+      if (!seated) p[P.lift] = 0.05 * pulse(t, 0.3, hit + 0.16);
+      p[P.headX] = -0.1 * up * (1 - back);
       p[P.smile] = 1;
       p[P.brow] = 0.8;
-      p[P.mouth] = 0.4 * k;
+      p[P.mouth] = 0.45 * go * (1 - back);
+      return;
+    }
+    case 'bump': {
+      const hit = CONTACT.bump, x = m.aim?.x ?? -0.03, y = m.aim?.y ?? (seated ? 1.0 : 1.2), z = m.aim?.z ?? 0.46;
+      const up = step(t, 0, 0.24), go = step(t, 0.3, hit), boom = step(t, hit + 0.12, hit + 0.42), home = step(t, hit + 0.62, hit + 1);
+      // Afterwards the hand drifts away with open fingers, as if something had gone off.
+      hand(p, 'r', lerp(lerp(-0.2, x, go), -0.2, boom) + boom * S(t * 26) * 0.012, lerp(lerp(y - 0.04, y, go), y + 0.16, boom), lerp(lerp(0.2, z - 0.085, go), 0.32, boom), up * (1 - home));
+      p[P.rhX] = -0.35 * boom;
+      p[P.rhY] = lerp(1.2, 0.5, boom);
+      p[P.rc] = lerp(1, 0, boom);
+      p[P.chestY] = (-0.18 * up * (1 - go) + 0.24 * go) * (1 - boom);
+      p[P.spineX] = (0.08 + (seated ? 0.1 : lean(m))) * go * (1 - boom);
+      p[P.smile] = 1;
+      p[P.brow] = 0.5 + 0.5 * boom;
+      p[P.mouth] = 0.6 * boom * (1 - home);
+      return;
+    }
+    case 'shake': {
+      const hit = CONTACT.shake, x = m.aim?.x ?? 0, y = m.aim?.y ?? (seated ? 0.92 : 1.06), z = m.aim?.z ?? 0.46;
+      const go = step(t, 0.05, hit), home = step(t, 1.75, 2.1), shake = t > hit && t < 1.75 ? S((t - hit) * 15) * 0.034 * (1 - step(t, 1.4, 1.75)) : 0;
+      hand(p, 'r', lerp(-0.16, x, go), lerp(y - 0.1, y, go) + shake, lerp(0.18, z - 0.062, go), go * (1 - home));
+      p[P.rhY] = -0.08;
+      p[P.rhX] = shake * 3;
+      p[P.rc] = 0.42;
+      p[P.chestY] = 0.2 * go * (1 - home);
+      p[P.spineX] = (0.1 + (seated ? 0.08 : lean(m))) * go * (1 - home);
+      p[P.headX] = 0.06 + shake * 1.6;
+      p[P.smile] = 1;
+      p[P.brow] = 0.4;
+      return;
+    }
+    case 'pat': {
+      const hit = CONTACT.pat, x = m.aim?.x ?? 0, y = m.aim?.y ?? (seated ? 1.06 : 1.38), z = m.aim?.z ?? 0.5;
+      const go = step(t, 0, hit), home = step(t, 1.35, 1.7), tap = t > hit && t < 1.35 ? Math.abs(S((t - hit) * 9.6)) * 0.055 : 0;
+      hand(p, 'r', lerp(-0.2, x, go), lerp(y + 0.02, y + 0.035, go) + tap, lerp(0.2, z - 0.07, go), go * (1 - home));
+      p[P.rhY] = 1.5;
+      p[P.rhX] = 0.55 - tap * 5;
+      p[P.rc] = 0.12;
+      p[P.spineX] = (0.12 + lean(m)) * go * (1 - home);
+      p[P.chestY] = 0.2 * go * (1 - home);
+      p[P.headX] = 0.08;
+      p[P.smile] = 1;
+      return;
+    }
+    case 'push': {
+      const hit = CONTACT.push, x = m.aim?.x ?? 0, y = m.aim?.y ?? 0.98, z = m.aim?.z ?? 0.5;
+      const go = step(t, 0.12, hit), home = step(t, hit + 0.2, hit + 0.65), wind = step(t, 0, 0.14);
+      hand(p, 'r', x - 0.13, y, lerp(0.2, z - 0.05, go), wind * (1 - home));
+      hand(p, 'l', x + 0.13, y, lerp(0.2, z - 0.05, go), wind * (1 - home));
+      p[P.rhY] = 1.4;
+      p[P.lhY] = -1.4;
+      p[P.rhX] = -0.7;
+      p[P.lhX] = -0.7;
+      p[P.spineX] = (-0.06 * wind + 0.34 * go) * (1 - home);
+      p[P.smile] = 1;
+      p[P.brow] = 0.6;
+      return;
+    }
+    case 'give':
+    case 'take': {
+      const hit = CONTACT.give, x = m.aim?.x ?? -0.03, y = m.aim?.y ?? (seated ? 0.98 : 1.16), z = m.aim?.z ?? 0.46, giving = m.action === 'give';
+      const go = step(t, giving ? 0.05 : 0.16, hit), home = step(t, hit + 0.12, hit + 0.55);
+      hand(p, 'r', lerp(-0.15, x + (giving ? 0 : 0.03), go), lerp(y - 0.04, y, go), lerp(0.24, z - 0.05, go), giving ? 1 - home : go * (1 - home));
+      p[P.rhY] = 0.1;
+      p[P.rc] = giving ? lerp(0.6, 0.1, step(t, hit, hit + 0.12)) : lerp(0.1, 0.6, step(t, hit - 0.06, hit));
+      p[P.chestY] = 0.18 * go * (1 - home);
+      p[P.spineX] = (0.1 + (seated ? 0.08 : lean(m))) * go * (1 - home);
+      p[P.smile] = 1;
+      p[P.brow] = 0.6;
+      return;
+    }
+    case 'clap': {
+      const gap = Math.abs(S(clock * 13)) * 0.105, y = seated ? 1.0 : 1.24;
+      hand(p, 'l', 0.03 + gap, y, 0.3);
+      hand(p, 'r', -0.03 - gap, y + 0.012, 0.3);
+      p[P.lhX] = -0.35;
+      p[P.rhX] = -0.35;
+      p[P.lc] = 0.05;
+      p[P.rc] = 0.05;
+      p[P.headX] = S(clock * 6.5) * 0.04;
+      p[P.smile] = 1;
+      p[P.brow] = 0.6;
+      p[P.mouth] = 0.3;
+      return;
+    }
+    case 'spun': {
+      // Holding on to the chair, then waiting for the room to stop as well.
+      const k = 1 - step(t, 1.9, 2.7), dizzy = step(t, 2.2, 2.8) * (1 - step(t, 4, 4.8));
+      hand(p, 'l', 0.3, 0.68, 0.1);
+      hand(p, 'r', -0.3, 0.68, 0.1);
+      p[P.lc] = 1;
+      p[P.rc] = 1;
+      p[P.spineX] = -0.12 * k;
+      p[P.headX] = -0.22 * k + S(clock * 5) * 0.16 * dizzy;
+      p[P.headZ] = S(clock * 5 + 1.6) * 0.22 * dizzy + 0.2 * k;
+      // Feet tucked in, or they would sweep through whoever stands beside the chair.
+      p[P.llX] = -1.5 - 0.4 * k;
+      p[P.rlX] = -1.5 - 0.4 * k;
+      p[P.lkX] = 1.46 + 0.42 * k;
+      p[P.rkX] = 1.46 + 0.42 * k;
+      p[P.brow] = 1;
+      p[P.eyes] = 1.15 - 0.55 * dizzy;
+      p[P.mouth] = 0.9 * k;
+      p[P.smile] = lerp(0.9, -0.2, dizzy);
       return;
     }
     case 'throw': {
@@ -482,8 +637,10 @@ function act(p: PoseArray, m: Motion): void {
   }
 }
 
+/** While doing these, people do not look around. */
+const OWN_HEAD: ReadonlySet<Action> = new Set<Action>(['think', 'sleep', 'slapped', 'frustrated', 'facepalm', 'spun', 'slap', 'highfive', 'bump', 'shake', 'pat', 'push']);
 /** How fast the body follows its target. Quick actions need quick limbs. */
-const STIFF: Partial<Record<Action, number>> = { type: 22, walk: 24, slap: 34, slapped: 26, throw: 34, highfive: 22, dance: 17, cheer: 17, jump: 18, pingpong: 18 };
+const STIFF: Partial<Record<Action, number>> = { type: 22, walk: 24, slap: 46, slapped: 30, throw: 34, highfive: 40, bump: 40, shake: 34, pat: 34, push: 34, give: 26, take: 26, clap: 40, spun: 16, dance: 17, cheer: 17, jump: 18, pingpong: 18 };
 
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3();
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();
@@ -507,11 +664,14 @@ export class Poser {
     p.fill(0);
     p[P.eyes] = 1;
     p[P.smile] = 0.75;
+    // Nobody keeps the hands quite flat.
+    p[P.lc] = 0.22;
+    p[P.rc] = 0.22;
     if (m.seated) seat(p, m);
     else if (m.action === 'walk') locomotion(p, m);
     else stand(p, m);
     act(p, m);
-    if (m.action !== 'think' && m.action !== 'sleep' && m.action !== 'slapped' && m.action !== 'frustrated' && m.action !== 'facepalm') {
+    if (!OWN_HEAD.has(m.action)) {
       p[P.headY] = p[P.headY]! + m.lookYaw * 0.72;
       p[P.chestY] = p[P.chestY]! + m.lookYaw * 0.2;
       p[P.headX] = p[P.headX]! - m.lookPitch;
@@ -551,6 +711,8 @@ export class Poser {
     b.armL.rotation.set(n[P.laX]!, n[P.laY]!, n[P.laZ]!);
     b.foreL.rotation.set(n[P.leX]!, 0, 0);
     b.handL.rotation.set(n[P.lhX]!, n[P.lhY]!, n[P.lhZ]!);
+    b.curlL.rotation.z = -n[P.lc]! * 1.75;
+    b.curlR.rotation.z = n[P.rc]! * 1.75;
     b.armR.rotation.set(n[P.raX]!, n[P.raY]!, n[P.raZ]!);
     b.foreR.rotation.set(n[P.reX]!, 0, 0);
     b.handR.rotation.set(n[P.rhX]!, n[P.rhY]!, n[P.rhZ]!);

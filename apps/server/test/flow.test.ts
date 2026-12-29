@@ -7,7 +7,7 @@ describe('work in the office, with scripted employees', () => {
   let o: TestOffice;
   beforeEach(async () => {
     o = await testOffice();
-    await o.seed({ companyName: 'Test Co', withDemoTeam: false });
+    await o.seed({ companyName: 'Test Co' });
   });
   afterEach(() => o.close());
 
@@ -28,7 +28,6 @@ describe('work in the office, with scripted employees', () => {
     expect(art[0]!.version).toBe(2);
     expect((await o.now(alex.id)).status).toBe('completed');
     expect((await o.now(alex.id)).stats).toMatchObject({ tasksDone: 1, filesChanged: 3, costUsd: 0 });
-    expect(o.events.filter((e) => e.employeeId === alex.id).every((e) => e.demo)).toBe(true);
   });
 
   it('shows code while it is being written', async () => {
@@ -132,7 +131,7 @@ describe('work in the office, with scripted employees', () => {
     await o.until('meeting over', async () => (await o.store.meetings.get(m.id))?.status === 'ended');
     const saved = (await o.store.meetings.get(m.id))!;
     expect(saved.turns.map((t) => t.employeeId)).toEqual(people.map((p) => p.id));
-    expect(saved.summary).toMatch(/Demo reply/);
+    expect(saved.summary).toMatch(/Scripted reply/);
     expect(o.sessions.meetingOf(people[0]!.id)).toBeNull();
   });
 
@@ -142,7 +141,7 @@ describe('work in the office, with scripted employees', () => {
     await o.until('working', () => o.of('file.changed', alex.id).length);
     await expect(o.people.letGo(alex.id, false)).rejects.toThrow(/working right now/);
     const r = await o.people.letGo(alex.id, true);
-    expect(r.providerSessionId).toMatch(/^demo-/);
+    expect(r.providerSessionId).toMatch(/^scripted-/);
     expect(existsSync(path.join(r.workspace!, 'src/rate-limiter.mjs'))).toBe(true);
     expect(await o.store.sessions.where('')).toHaveLength(1);
     expect((await o.store.sessions.where(''))[0]!.state).toBe('disconnected');

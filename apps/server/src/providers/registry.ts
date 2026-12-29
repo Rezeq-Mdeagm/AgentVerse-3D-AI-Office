@@ -1,14 +1,14 @@
-import type { ExternalSession, ModelOption, ProviderInfo } from '@agentverse/shared';
+import type { ModelOption, ProviderInfo } from '@agentverse/shared';
 import type { SecretBox } from '../auth/secrets.ts';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/db.ts';
 import type { Live } from '../events/live.ts';
 import type { Log } from '../lib/log.ts';
 import { AppError, errorMessage } from '../lib/errors.ts';
-import type { AgentProvider, ProviderSettings } from './types.ts';
+import type { AgentProvider, CheckResult, ProviderSettings } from './types.ts';
 import { AnthropicProvider, CompatibleProvider, OpenAiProvider } from './api-providers.ts';
 import { ClaudeAgentProvider } from './claude-agent.ts';
-import { DemoProvider } from './demo.ts';
+import { CodexProvider } from './codex/codex.ts';
 
 type Field = ProviderInfo['fields'][number]['key'];
 const LABEL: Record<Field, { label: string; placeholder: string }> = {
@@ -21,12 +21,17 @@ const ENV: Record<string, Partial<Record<Field, string>>> = {
   openai: { apiKey: 'OPENAI_API_KEY', baseUrl: 'OPENAI_BASE_URL', defaultModel: 'OPENAI_MODEL_DEFAULT' },
   compatible: { apiKey: 'COMPATIBLE_API_KEY', baseUrl: 'COMPATIBLE_BASE_URL', defaultModel: 'COMPATIBLE_MODEL_DEFAULT' },
   'claude-agent': { defaultModel: 'CLAUDE_AGENT_MODEL_DEFAULT' },
+  codex: { defaultModel: 'CODEX_MODEL_DEFAULT' },
 };
 
 /** Every agent runtime the office knows. Add an adapter here to support a new one. */
 export class ProviderRegistry {
   private readonly providers = new Map<string, AgentProvider>();
-  private readonly status = new Map<string, Pick<ProviderInfo, 'state' | 'detail' | 'setup' | 'checkedAt'>>();
+  private readonly status = new Map<string, Pick<ProviderInfo, 'state' | 'detail' | 'setup' | 'checkedAt' | 'action' | 'limits'>>();
+  /** Installations and sign-ins that are under way. */
+  private readonly preparing = new Set<string>();
+  /** Called whenever a tool became ready, or stopped being it. */
+  onChecked: (info: ProviderInfo) => void = () => undefined;
   private readonly db: Db;
   private readonly secrets: SecretBox;
   private readonly live: Live;
@@ -41,16 +46,16 @@ export class ProviderRegistry {
     this.log = log;
     for (const p of [
       new ClaudeAgentProvider(config, this.settingsFor('claude-agent'), log),
+      new CodexProvider(config, this.settingsFor('codex'), log),
       new AnthropicProvider(this.settingsFor('anthropic'), config.env),
       new OpenAiProvider(this.settingsFor('openai'), config.env),
       new CompatibleProvider(this.settingsFor('compatible'), config.env),
-      new DemoProvider(config.env, config.demoSpeed),
     ]) this.register(p);
   }
 
   register(p: AgentProvider): void {
     this.providers.set(p.id, p);
-    this.status.set(p.id, { state: 'checking', detail: 'Not checked yet.', setup: [], checkedAt: null });
+    this.status.set(p.id, { state: 'checking', detail: 'Not checked yet.', setup: [], checkedAt: null, action: null, limits: [] });
   }
 
   settingsFor(id: string): ProviderSettings {
@@ -74,8 +79,15 @@ export class ProviderRegistry {
   ids(): string[] {
     return [...this.providers.keys()];
   }
+  all(): AgentProvider[] {
+    return [...this.providers.values()];
+  }
   isReady(id: string): boolean {
     return this.status.get(id)?.state === 'ready';
+  }
+  /** The tool that is used when nobody says which: the first one that works. */
+  usual(): string {
+    return this.ids().find((id) => this.isReady(id)) ?? 'claude-agent';
   }
 
   async info(id: string): Promise<ProviderInfo> {
@@ -91,27 +103,59 @@ export class ProviderRegistry {
         return { key, secret: key === 'apiKey', value, ...LABEL[key] };
       }),
     );
-    return { id, label: p.label, description: p.description, docsUrl: p.docsUrl, capabilities: p.capabilities, demo: p.demo, fields, defaultModel: p.fields.includes('defaultModel') ? await settings.get('defaultModel') : null, ...this.status.get(id)! };
+    return { id, label: p.label, description: p.description, docsUrl: p.docsUrl, capabilities: p.capabilities, lead: p.lead, fields, defaultModel: p.fields.includes('defaultModel') ? await settings.get('defaultModel') : null, ...this.status.get(id)! };
   }
-  all(): Promise<ProviderInfo[]> {
+  infos(): Promise<ProviderInfo[]> {
     return Promise.all(this.ids().map((id) => this.info(id)));
   }
 
   async check(id: string): Promise<ProviderInfo> {
     const p = this.get(id);
-    this.status.set(id, { ...this.status.get(id)!, state: 'checking' });
-    this.live.upsert('providers', await this.info(id));
-    let r: Pick<ProviderInfo, 'state' | 'detail' | 'setup'>;
+    if (this.preparing.has(id)) return this.info(id);
+    // Somebody who works with it should not see it flicker while it is looked at again.
+    if (this.status.get(id)!.state !== 'ready') {
+      this.status.set(id, { ...this.status.get(id)!, state: 'checking', action: null });
+      this.live.upsert('providers', await this.info(id));
+    }
+    let r: CheckResult;
     try {
       r = await p.check();
     } catch (e) {
       r = { state: 'error', detail: errorMessage(e), setup: [] };
     }
-    this.status.set(id, { ...r, checkedAt: new Date().toISOString() });
+    if (this.preparing.has(id)) return this.info(id);
+    this.status.set(id, { action: null, limits: [], ...r, checkedAt: new Date().toISOString() });
     this.log.info({ provider: id, state: r.state }, 'provider checked');
     const info = await this.info(id);
     this.live.upsert('providers', info);
+    this.onChecked(info);
     return info;
+  }
+
+  /** Installs a tool or signs in to it. The page to open comes back at once, the rest shows up as it happens. */
+  async prepare(id: string, kind: 'install' | 'signIn'): Promise<{ url: string | null; text: string }> {
+    const p = this.get(id);
+    if (!p.prepare || this.status.get(id)!.action?.kind !== kind) throw new AppError(409, `There is nothing to prepare for ${p.label} right now.`, { hint: 'Test the connection first.' });
+    const before = this.status.get(id)!;
+    const { url, text, done } = await p.prepare(kind);
+    const show = async (s: Partial<CheckResult>) => {
+      this.status.set(id, { ...before, ...s });
+      this.live.upsert('providers', await this.info(id));
+    };
+    if (kind === 'install') this.preparing.add(id);
+    await show(kind === 'install' ? { state: 'checking', detail: text, setup: [], action: null } : { detail: text });
+    void done.then(
+      () => {
+        this.preparing.delete(id);
+        return this.check(id);
+      },
+      async (e: unknown) => {
+        this.preparing.delete(id);
+        this.log.warn({ provider: id, err: errorMessage(e) }, 'preparing a provider failed');
+        await show({ detail: `${before.detail} ${errorMessage(e)}` });
+      },
+    ).catch((e: unknown) => this.log.warn({ provider: id, err: errorMessage(e) }, 'could not show a provider'));
+    return { url, text };
   }
   async checkAll(): Promise<void> {
     await Promise.all(this.ids().map((id) => this.check(id)));
@@ -135,12 +179,7 @@ export class ProviderRegistry {
     return this.get(id).models();
   }
 
-  async existingSessions(id: string, limit = 100): Promise<ExternalSession[]> {
-    const p = this.get(id);
-    if (!p.existingSessions) return [];
-    const list = await p.existingSessions(limit);
-    const held = await this.db.query<{ provider_session_id: string; id: string }>('SELECT s.provider_session_id, e.id FROM employees e JOIN agent_sessions s ON s.id = e.session_id WHERE e.archived_at IS NULL AND s.provider = $1', [id]);
-    const by = new Map(held.map((h) => [h.provider_session_id, h.id]));
-    return list.map((s) => ({ ...s, employeeId: by.get(s.id) ?? null }));
+  async close(): Promise<void> {
+    await Promise.all(this.all().map((p) => p.close?.()));
   }
 }

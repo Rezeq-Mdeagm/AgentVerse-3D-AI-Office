@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Artifact, ArtifactVersion } from '@agentverse/shared';
+import { formatBytes, type Artifact, type ArtifactVersion } from '@agentverse/shared';
 import { ApiFailure, api } from '../../net/api.ts';
 import { useCanManage, useOffice } from '../../state/office.ts';
 import { attempt, closeWindow, type Win } from '../../state/ui.ts';
@@ -10,7 +10,6 @@ import { Note, PersonLink } from '../parts.tsx';
 import { KIND_ICON, REVIEW_LABEL } from './Monitors.tsx';
 import { Frame } from './Windows.tsx';
 
-const size = (n: number): string => (n < 1024 ? `${n} bytes` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 /** A finished file: look at it, then approve it, reject it or ask for changes. */
 export function ArtifactWindow({ w, narrow }: { w: Win; narrow: boolean }) {
@@ -30,7 +29,7 @@ export function ArtifactWindow({ w, narrow }: { w: Win; narrow: boolean }) {
         <Icon name={KIND_ICON[a.kind]} className="shrink-0 text-ink2" />
         <div className="min-w-0">
           <h2 className="truncate text-[17px]">{a.title}</h2>
-          <p className="truncate text-[13.5px] text-ink2" title={a.path}>{a.path}, {size(a.size)}</p>
+          <p className="truncate text-[13.5px] text-ink2" title={a.path}>{a.path}, {formatBytes(a.size)}</p>
         </div>
       </div>
     }>

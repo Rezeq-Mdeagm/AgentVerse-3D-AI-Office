@@ -47,6 +47,11 @@ export class Hub {
     this.beat = setInterval(() => void this.heartbeat(), 25_000);
   }
 
+  /** How many browsers show the office from here. */
+  get size(): number {
+    return this.clients.size;
+  }
+
   private async upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     const refuse = (status: string) => {
       socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
@@ -76,7 +81,7 @@ export class Hub {
       if (m.t === 'ping') this.sendTo(c, { t: 'pong' });
       else if (m.t === 'watch' && Array.isArray(m.employeeIds)) c.watching = new Set(m.employeeIds.slice(0, 200).map(String));
     });
-    this.sendTo(c, { t: 'hello', user, version: '0.1.0', serverTime: new Date().toISOString() });
+    this.sendTo(c, { t: 'hello', user, version: '0.2.0', serverTime: new Date().toISOString() });
     this.load(c);
   }
 
