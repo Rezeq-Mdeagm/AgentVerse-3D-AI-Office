@@ -8,23 +8,16 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - shell: cmd
-        run: |
-          echo TEST no app
-          cmd /c ""Claude sign-in.cmd"" < nul
-          git clone -q https://github.com/Rezeq-Mdeagm/AgentVerse-3D-AI-Office.git "%USERPROFILE%\AgentVerse"
-          pushd "%USERPROFILE%\AgentVerse" && npm install --no-fund --no-audit --silent & popd
-          exit /b 0
       - shell: pwsh
         run: |
-          $p = Start-Process cmd -ArgumentList '/c','"Claude sign-in.cmd"' -RedirectStandardOutput out.txt -RedirectStandardError err.txt -PassThru
-          Start-Sleep 25
-          Write-Host "TEST signed out, still waiting: $(-not $p.HasExited)"
-          (Get-Content out.txt,err.txt) -replace 'https://(\S{0,60})\S*','https://$1...'
+          $p = Start-Process cmd -ArgumentList '/c','AgentVerse.cmd' -RedirectStandardOutput out.txt -RedirectStandardError err.txt -PassThru
+          $ok = $false
+          for ($i=0; $i -lt 250; $i++) { try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://localhost:4300; $ok = $true; break } catch { Start-Sleep 2 } }
+          Write-Host "TEST ANSWERED $ok"
+          $node = (Get-NetTCPConnection -LocalPort 4300 -State Listen).OwningProcess | Select-Object -First 1
+          Stop-Process -Id $node -Force
+          Start-Sleep 8
+          Get-Content out.txt
           taskkill /T /F /PID $p.Id
+          if (-not $ok) { exit 1 }
           exit 0
-      - shell: cmd
-        env: { ANTHROPIC_API_KEY: not-a-real-key }
-        run: |
-          echo TEST signed in, stand-in key
-          cmd /c ""Claude sign-in.cmd"" < nul
