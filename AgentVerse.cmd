@@ -2,24 +2,34 @@
 setlocal
 title AgentVerse
 rem Sets up AgentVerse the first time and starts it every time.
-rem Nothing is installed without your OK: Windows asks before Node.js or Git is added.
+rem If Git or Node.js is missing, it downloads them from their official sites into the TOOLS folder
+rem below and checks the files. They are used only by this file; nothing else on the PC changes.
 
 set "REPO=https://github.com/Rezeq-Mdeagm/AgentVerse-3D-AI-Office.git"
 set "APP=%USERPROFILE%\AgentVerse"
+set "TOOLS=%LOCALAPPDATA%\AgentVerse-tools"
 set "PATH=%PATH%;%ProgramFiles%\nodejs;%ProgramFiles%\Git\cmd;%LOCALAPPDATA%\Programs\Git\cmd"
+if exist "%TOOLS%\git\cmd\git.exe" set "PATH=%TOOLS%\git\cmd;%PATH%"
+if exist "%TOOLS%\node\node.exe" set "PATH=%TOOLS%\node;%PATH%"
+set "PS_START=$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; $t=$env:TOOLS; New-Item -ItemType Directory -Force $t | Out-Null;"
+set "PS_CHECK=if((Get-FileHash $z -Algorithm SHA256).Hash -ne $h){throw 'The downloaded file is damaged.'};"
 
 where git >nul 2>nul
 if not errorlevel 1 goto git_ok
-echo Installing Git. Windows may ask for your permission.
-winget install --id Git.Git -e --source winget --accept-package-agreements --accept-source-agreements
+echo Downloading Git, about 40 MB.
+powershell -NoProfile -Command "%PS_START% $r=Invoke-RestMethod https://api.github.com/repos/git-for-windows/git/releases/latest; $a=$r.assets | Where-Object {$_.name -match '^MinGit-[0-9.]+-64-bit\.zip$'} | Select-Object -First 1; if(-not $a.digest){throw 'No Git download found.'}; $h=$a.digest -replace '^sha256:',''; $z=Join-Path $t 'git.zip'; Invoke-WebRequest -UseBasicParsing $a.browser_download_url -OutFile $z; %PS_CHECK% Expand-Archive $z (Join-Path $t 'git') -Force; Remove-Item $z"
+if errorlevel 1 goto no_git
+set "PATH=%TOOLS%\git\cmd;%PATH%"
 where git >nul 2>nul
 if errorlevel 1 goto no_git
 :git_ok
 
 call :node_check
 if not errorlevel 1 goto node_ok
-echo Installing Node.js. Windows may ask for your permission.
-winget install --id OpenJS.NodeJS.LTS -e --source winget --accept-package-agreements --accept-source-agreements
+echo Downloading Node.js, about 35 MB. Unpacking takes a minute.
+powershell -NoProfile -Command "%PS_START% $u='https://nodejs.org/dist/latest-v24.x/'; $m=[regex]::Match((Invoke-WebRequest -UseBasicParsing ($u+'SHASUMS256.txt')).Content,'([0-9a-f]{64})\s+(node-v[0-9.]+-win-x64)\.zip'); if(-not $m.Success){throw 'No Node.js download found.'}; $h=$m.Groups[1].Value; $n=$m.Groups[2].Value; $z=Join-Path $t 'node.zip'; Invoke-WebRequest -UseBasicParsing ($u+$n+'.zip') -OutFile $z; %PS_CHECK% $x=Join-Path $t 'unpack'; Expand-Archive $z $x -Force; $d=Join-Path $t 'node'; if(Test-Path $d){Remove-Item -Recurse -Force $d}; Move-Item (Join-Path $x $n) $d; Remove-Item $z"
+if errorlevel 1 goto no_node
+set "PATH=%TOOLS%\node;%PATH%"
 call :node_check
 if errorlevel 1 goto no_node
 :node_ok
@@ -58,13 +68,13 @@ exit /b %errorlevel%
 
 :no_git
 echo.
-echo Git could not be installed. Get it from https://git-scm.com and open this file again.
+echo Git could not be downloaded, see the error above. You can also install it from https://git-scm.com and open this file again.
 pause
 exit /b 1
 
 :no_node
 echo.
-echo Node.js 22.12 or newer could not be installed. Get it from https://nodejs.org and open this file again.
+echo Node.js could not be downloaded, see the error above. You can also install it from https://nodejs.org and open this file again.
 pause
 exit /b 1
 

@@ -10,6 +10,12 @@ jobs:
       - uses: actions/checkout@v5
       - shell: pwsh
         run: |
+          Rename-Item 'C:\Program Files\Git' Git-off
+          Rename-Item 'C:\Program Files\nodejs' nodejs-off
+          $old = $env:PATH
+          $env:PATH = 'C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0'
+          Remove-Item Env:PSModulePath
+          cmd /c "where git & where node & where winget"
           foreach ($n in 1,2) {
             $p = Start-Process cmd -ArgumentList '/c','AgentVerse.cmd' -RedirectStandardOutput "out$n.txt" -RedirectStandardError "err$n.txt" -PassThru
             $ok = $false
@@ -20,3 +26,6 @@ jobs:
             Start-Sleep 4
             if (-not $ok) { exit 1 }
           }
+          Get-ChildItem $env:LOCALAPPDATA\AgentVerse-tools
+          $env:PATH = $old
+          Rename-Item 'C:\Program Files\Git-off' Git
