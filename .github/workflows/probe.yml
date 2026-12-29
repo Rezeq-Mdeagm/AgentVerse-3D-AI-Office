@@ -1,15 +1,22 @@
-name: Windows probe
+name: probe
 on:
   push:
     branches: [windows-check]
-permissions:
-  contents: read
 jobs:
   probe:
     runs-on: windows-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with: { node-version: 22 }
-      - run: node probe.mjs
+      - shell: pwsh
+        run: |
+          foreach ($n in 1,2) {
+            $p = Start-Process cmd -ArgumentList '/c','AgentVerse.cmd' -RedirectStandardOutput "out$n.txt" -RedirectStandardError "err$n.txt" -PassThru
+            $ok = $false
+            for ($i=0; $i -lt 150; $i++) { try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://localhost:4300; $ok = $true; break } catch { Start-Sleep 2 } }
+            Get-Content "out$n.txt","err$n.txt"
+            Write-Host "RUN $n ANSWERED $ok $($r.StatusCode)"
+            taskkill /T /F /PID $p.Id
+            Start-Sleep 4
+            if (-not $ok) { exit 1 }
+          }
