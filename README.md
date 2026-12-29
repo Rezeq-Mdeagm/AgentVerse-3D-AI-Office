@@ -10,7 +10,7 @@ The agents run on your own server, not in the browser. Close the tab and they go
 
 ## Start
 
-You need [Node.js](https://nodejs.org) 22.12 or newer and [Git](https://git-scm.com). Nothing else: the database is built in.
+You need [Node.js](https://nodejs.org) 22.12 or newer and [Git](https://git-scm.com). Nothing else: the database is built in. The installation takes about 1 GB of disk space, because it brings its own Claude Code.
 
 ```
 git clone https://github.com/Rezeq-Mdeagm/AgentVerse-3D-AI-Office.git
