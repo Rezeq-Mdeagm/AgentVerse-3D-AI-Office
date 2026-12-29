@@ -78,12 +78,14 @@ export function Floor() {
 
 function FilterRow({ f, set }: { f: Filters; set: (f: Filters) => void }) {
   const departments = useNamed('departments'), projects = useNamed('projects'), providers = useOffice((s) => s.providers);
+  const [open, setOpen] = useState(false), used = Object.entries(f).filter(([k, v]) => k !== 'text' && v).length;
   const Sel = ({ k, label, items }: { k: keyof Filters; label: string; items: { id: string; name: string }[] }) => (
-    <select aria-label={label} className={cx('field w-auto! max-w-44 py-1!', f[k] && 'border-pen!')} value={f[k]} onChange={(e) => set({ ...f, [k]: e.target.value })}><option value="">{label}</option>{items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select>
+    <select aria-label={label} className={cx('field w-auto! max-w-44 py-1!', f[k] && 'border-pen!', !open && 'max-sm:hidden')} value={f[k]} onChange={(e) => set({ ...f, [k]: e.target.value })}><option value="">{label}</option>{items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select>
   );
   return (
     <div className="flex flex-wrap items-center gap-2" role="search">
       <input type="search" aria-label="Search employees" placeholder="Name, job or task" className="field w-48! py-1!" value={f.text} onChange={(e) => set({ ...f, text: e.target.value })} />
+      <Button small className="sm:hidden" aria-expanded={open} onClick={() => setOpen(!open)}>{used ? `Filters (${used})` : 'Filters'}</Button>
       {Sel({ k: 'department', label: 'Department', items: departments })}
       {Sel({ k: 'project', label: 'Project', items: projects })}
       {Sel({ k: 'provider', label: 'Runs on', items: list(providers).map((p) => ({ id: p.id, name: p.label })) })}

@@ -69,7 +69,7 @@ export function Wheel({ id }: { id: string }) {
     return { left: `calc(50% + ${(Math.cos(a) * 178).toFixed(1)}px)`, top: `calc(50% + ${(Math.sin(a) * 178).toFixed(1)}px)` };
   };
   const Item = ({ o, i, n, up }: { o: Option; i: number; n: number; up: boolean }) => (
-    <button type="button" onClick={() => pick(o)} style={place(i, n, up)} className={cx('group absolute grid size-[76px] -translate-x-1/2 -translate-y-1/2 content-center justify-items-center gap-0.5 rounded-full text-center shadow-win focus-visible:outline-3', up ? 'bg-pen text-on-pen hover:bg-pen2' : 'bg-sheet text-ink hover:bg-hilite hover:text-[#1d2740]')}>
+    <button type="button" role="menuitem" onClick={() => pick(o)} style={place(i, n, up)} className={cx('group absolute grid size-[76px] -translate-x-1/2 -translate-y-1/2 content-center justify-items-center gap-0.5 rounded-full text-center shadow-win focus-visible:outline-3', up ? 'bg-pen text-on-pen hover:bg-pen2' : 'bg-sheet text-ink hover:bg-hilite hover:text-[#1d2740]')}>
       <Icon name={o.icon} size={24} />
       <span className="font-head text-[13px] font-medium leading-4">{o.label}</span>
       <span aria-hidden className="absolute -right-0.5 -top-0.5 hidden size-5 place-items-center rounded-full bg-[#0f1522] text-[12px] text-white [@media(pointer:fine)]:grid">{'1234567890-'[up ? i : work.length + i]}</span>

@@ -392,7 +392,7 @@ function bodyParts(a: Appearance, badge: boolean): THREE.BufferGeometry[] {
     }));
   } else {
     const V = (y: number, rx: number, rz: number): Ring => ({ y, rx: rx * b, rz: rz * b, c: legs, w: [['hips', 1]] });
-    parts.push(loft([V(0.92, 0.147, 0.103), V(0.86, 0.15, 0.0985), V(0.815, 0.138, 0.088), V(0.79, 0.1, 0.068), V(0.778, 0.03, 0.035)], { sides: 20, square: 2.3 }));
+    parts.push(loft([V(0.92, 0.147, 0.103), V(0.865, 0.149, 0.0955), V(0.83, 0.126, 0.074), V(0.808, 0.07, 0.05), V(0.798, 0.02, 0.022)], { sides: 20, square: 2.3 }));
   }
 
   const shoe = a.outfit === 'suit' || a.outfit === 'blazer' ? '#2a1c15' : a.outfit === 'dress' ? darker(top, 0.35) : mix(a.accentColor, '#f4f4f2', 0.45);
@@ -417,7 +417,7 @@ function bodyParts(a: Appearance, badge: boolean): THREE.BufferGeometry[] {
       parts.push(loft(s, { sides: 14 }));
       parts.push(loft([A(1.22, 0.043, [[arm, 1]], skin), A(1.12, 0.041, [[arm, 0.9], [fore, 0.1]], skin), A(1.075, 0.04, [[arm, 0.5], [fore, 0.5]], skin), A(1.03, 0.0405, [[arm, 0.1], [fore, 0.9]], skin), A(0.93, 0.034, [[fore, 1]], skin), A(0.845, 0.028, [[fore, 1]], skin)], { sides: 12 }));
     } else {
-      const cuff = jacket ? inner : darker(top, 0.14);
+      const cuff = a.outfit === 'suit' ? '#eef0f3' : jacket ? inner : darker(top, 0.14);
       s.push(A(1.12, 0.051, [[arm, 0.9], [fore, 0.1]], top), A(1.075, 0.05, [[arm, 0.5], [fore, 0.5]], top), A(1.03, 0.049, [[arm, 0.1], [fore, 0.9]], top), A(0.95, 0.044, [[fore, 1]], top), A(0.885, 0.039, [[fore, 1]], top), A(0.885, 0.0385, [[fore, 1]], cuff), A(0.858, 0.037, [[fore, 1]], cuff));
       parts.push(loft(s, { sides: 14 }));
       parts.push(loft([A(0.88, 0.028, [[fore, 1]], skin), A(0.83, 0.026, [[fore, 0.5], [hand, 0.5]], skin)], { sides: 10 }));
@@ -449,12 +449,12 @@ function bodyParts(a: Appearance, badge: boolean): THREE.BufferGeometry[] {
   }
   if (jacket) {
     // Shirt front, lapels, and a tie with the suit.
-    const v = new THREE.BoxGeometry(0.115 * b, 0.34, 0.016, 4, 6, 1);
+    const v = new THREE.BoxGeometry(0.115 * b, 0.34, 0.016, 6, 22, 1);
     const vp = v.attributes.position!;
     for (let i = 0; i < vp.count; i++) {
       // Narrower towards the button, and lying on the chest.
       const y = vp.getY(i) + 1.235, x = vp.getX(i) * lerp(0.22, 1, (y - 1.065) / 0.34);
-      vp.setXYZ(i, x, y, front(x, y) + (vp.getZ(i) > 0 ? 0.004 : -0.01));
+      vp.setXYZ(i, x, y, front(x, y) + (vp.getZ(i) > 0 ? 0.0055 : -0.01));
     }
     v.computeVertexNormals();
     chest(finish(v, { color: a.outfit === 'suit' ? '#eef0f3' : inner }));

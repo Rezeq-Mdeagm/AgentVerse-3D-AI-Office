@@ -178,7 +178,7 @@ export function ActivityPage() {
         <section key={d.day} className="grid gap-1">
           <h2 className="sticky -top-3 z-10 bg-paper py-1.5 text-[17px]">{dayName(d.day)}</h2>
           <ul className="overflow-hidden rounded-lg border border-rule bg-sheet">
-            {d.items.map((e) => <li key={e.seq} className="grid grid-cols-[4.2rem_minmax(5rem,8rem)_minmax(0,1fr)] gap-3 border-b border-rule px-4 py-1.5 last:border-0"><time dateTime={e.at} className="text-[14px] tabular-nums text-ink3">{new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time><span className="truncate">{e.employeeId ? <PersonLink id={e.employeeId} /> : 'Office'}</span><span className="break-words text-ink2">{oneLine(describeEvent(e), 400)}{e.demo && <span className="text-ink3"> (demo)</span>}</span></li>)}
+            {d.items.map((e) => <li key={e.seq} className="grid grid-cols-[4.2rem_minmax(0,1fr)] gap-x-3 border-b sm:grid-cols-[4.2rem_minmax(5rem,8rem)_minmax(0,1fr)] border-rule px-4 py-1.5 last:border-0"><time dateTime={e.at} className="text-[14px] tabular-nums text-ink3">{new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time><span className="truncate">{e.employeeId ? <PersonLink id={e.employeeId} /> : 'Office'}</span><span className="break-words text-ink2 max-sm:col-start-2">{oneLine(describeEvent(e), 400)}{e.demo && <span className="text-ink3"> (demo)</span>}</span></li>)}
           </ul>
         </section>
       ))}

@@ -31,7 +31,7 @@ export function LabelMover() {
       v.set(a.pos.x, a.headY + 0.36, a.pos.z);
       const d = v.distanceTo(camera.position);
       v.project(camera);
-      const far = mode === 'overview' ? 200 : 17;
+      const far = mode === 'overview' ? 400 : 17;
       const show = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.15 && d < far && mode !== 'focus' && !focus;
       el.style.visibility = show ? 'visible' : 'hidden';
       if (!show) continue;

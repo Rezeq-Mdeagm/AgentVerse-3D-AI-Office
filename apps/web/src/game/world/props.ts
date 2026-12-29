@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { DESK_DEPTH, DESK_WIDTH, seededRandom } from '@agentverse/shared';
-import { ball, box, capsule, cyl, darker, join, lathe, lighter, mix, move, pipe, ring, type Look, type Vec3 } from '../kit/geo.ts';
+import { ball, box, capsule, cyl, darker, join, lathe, lighter, mix, move, pipe, ring, withDetail, type Look, type Vec3 } from '../kit/geo.ts';
 
 /* Furniture. Each piece stands on y = 0 at the origin; its front faces +z. */
 
@@ -489,8 +489,11 @@ export const PROPS = {
 export type PropType = keyof typeof PROPS;
 
 const made = new Map<string, THREE.BufferGeometry>();
-export function propGeometry(t: PropType): THREE.BufferGeometry {
-  let g = made.get(t);
-  if (!g) made.set(t, (g = PROPS[t].build()));
+const light = new Map<PropType, THREE.BufferGeometry>();
+/** Built once and shared. `far` gives a version with about a quarter of the faces. */
+export function propGeometry(t: PropType, far = false): THREE.BufferGeometry {
+  const cache = far ? light : made;
+  let g = cache.get(t);
+  if (!g) cache.set(t, (g = far ? withDetail(0.45, () => PROPS[t].build()) : PROPS[t].build()));
   return g;
 }

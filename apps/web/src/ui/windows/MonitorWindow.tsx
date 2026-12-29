@@ -33,7 +33,7 @@ export function MonitorWindow({ w, narrow }: { w: Win; narrow: boolean }) {
         </div>
       </div>
     }>
-      <div className="min-h-0 flex-1 text-[15px]"><S e={e} /></div>
+      <div className="min-h-0 flex-1 text-[15px]" style={w.full && !narrow ? { zoom: Math.min(1.5, Math.max(1, innerWidth / 1200)) } : undefined}><S e={e} /></div>
     </Frame>
   );
 }

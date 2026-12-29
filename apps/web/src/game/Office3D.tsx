@@ -1,11 +1,12 @@
+import { PerformanceMonitor } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useShallow } from 'zustand/react/shallow';
 import { live } from '../net/live.ts';
 import { list, useOffice } from '../state/office.ts';
-import { usePrefs } from '../state/prefs.ts';
-import { MONITORS, openEmployee, openMonitor, useUi } from '../state/ui.ts';
+import { setPref, usePrefs, type Quality } from '../state/prefs.ts';
+import { MONITORS, openEmployee, openMonitor, toast, useUi } from '../state/ui.ts';
 import { forgetPlaces } from './engine/actors.ts';
 import { input } from './engine/input.ts';
 import { goToPerson, goToRoom, interact, leaveScreens, lookAtScreens, setWalkCamera, toggleOverview } from './engine/interact.ts';
@@ -37,6 +38,7 @@ function useFonts(): boolean {
 
 function Stage() {
   const { gl, camera } = useThree();
+  if (import.meta.env.DEV) Object.assign(window, { avGl: gl });
   const roomKey = useOffice((s) => JSON.stringify(list(s.rooms).sort((a, b) => a.id.localeCompare(b.id))));
   const plan = useMemo(() => {
     forgetPlaces();
@@ -124,7 +126,7 @@ function Stage() {
       <Outside plan={plan} amount={quality.outside} mood={mood} />
       <Building plan={plan} company={company} fonts={fonts} />
       <Furniture plan={plan} />
-      <Desks plan={plan} />
+      <Desks plan={plan} detail={quality.detail} />
       <DeskScreens plan={plan} quality={quality} />
       <WallScreens plan={plan} />
       <Life plan={plan} quality={quality} />
@@ -148,8 +150,29 @@ function Watching() {
   return null;
 }
 
+const LEVELS: Quality[] = ['low', 'medium', 'high', 'ultra'];
+/** Keeps the picture fluent: first with fewer pixels, then with a lower quality level. */
+function Steady({ sharp, setSharp }: { sharp: number; setSharp: (v: number) => void }) {
+  const adaptive = usePrefs((s) => s.adaptive);
+  useEffect(() => {
+    if (!adaptive) setSharp(1);
+  }, [adaptive, setSharp]);
+  if (!adaptive) return null;
+  return (
+    <PerformanceMonitor ms={300} iterations={12} bounds={(hz) => (hz > 100 ? [52, 95] : [38, 56])} onIncline={() => setSharp(Math.min(1, sharp + 0.1))} onDecline={() => {
+      if (sharp > 0.62) return setSharp(sharp - 0.15);
+      const now = usePrefs.getState().quality, lower = LEVELS[LEVELS.indexOf(now) - 1];
+      if (!lower) return;
+      setPref('quality', lower);
+      setSharp(1);
+      toast({ tone: 'plain', title: `Graphics are on ${lower} now, so the picture stays fluent`, body: 'You can change this in the settings.' }, 7000);
+    }} />
+  );
+}
+
 export default function Office3D() {
   const quality = usePrefs((s) => QUALITY[s.quality]);
+  const [sharp, setSharp] = useState(1);
   const hidden = useUi((s) => s.view !== 'office');
   const [lost, setLost] = useState(false);
   return (
@@ -157,7 +180,7 @@ export default function Office3D() {
       <Canvas
         key={String(quality.antialias)}
         shadows={quality.shadow ? 'percentage' : false}
-        dpr={Math.min(quality.dpr, typeof devicePixelRatio === 'number' ? Math.max(1, devicePixelRatio) * (quality.dpr < 1 ? quality.dpr : 1) : 1)}
+        dpr={Math.min(quality.dpr, Math.max(1, devicePixelRatio) * Math.min(1, quality.dpr)) * sharp}
         camera={{ fov: 52, near: 0.08, far: 600, position: [2, 3, 12] }}
         gl={{ antialias: quality.antialias && !quality.ao, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping }}
         frameloop={hidden ? 'never' : 'always'}
@@ -174,6 +197,7 @@ export default function Office3D() {
         <Suspense fallback={null}>
           <Stage />
         </Suspense>
+        <Steady sharp={sharp} setSharp={setSharp} />
       </Canvas>
       {!hidden && <Labels />}
       {lost && <p className="absolute inset-0 grid place-items-center bg-ink text-white">The graphics card took a break. The picture comes back in a moment.</p>}

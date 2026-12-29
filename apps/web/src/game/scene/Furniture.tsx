@@ -1,5 +1,5 @@
 import { useFrame } from '@react-three/fiber';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { DeskStyle, Employee } from '@agentverse/shared';
 import { useShallow } from 'zustand/react/shallow';
@@ -60,39 +60,74 @@ export function Furniture({ plan }: { plan: WorldPlan }) {
 const pad = box(0.98, 0.005, 0.4, { color: '#ffffff', tint: 1, rough: 0.95, r: 0.002, at: [0, 0.743, -0.24] });
 const local = (d: DeskPlace, x: number, z: number): { x: number; z: number } => ({ x: d.desk.x + Math.cos(d.desk.yaw) * x + Math.sin(d.desk.yaw) * z, z: d.desk.z - Math.sin(d.desk.yaw) * x + Math.cos(d.desk.yaw) * z });
 
-export function Desks({ plan }: { plan: WorldPlan }) {
+/** Closer than this, desks show every detail. */
+const NEAR = 11;
+
+export function Desks({ plan, detail }: { plan: WorldPlan; detail: number }) {
   const styles = useOffice(useShallow((st) => Object.fromEntries(Object.values(st.employees).filter((e: Employee) => e.roomId && e.desk !== null).map((e) => [`${e.roomId}:${e.desk}`, JSON.stringify([e.id, e.deskStyle])]))));
   const made = useMemo(() => {
     const at = plan.desks.map((d) => {
       const raw = styles[d.key];
       const [id, style] = raw ? (JSON.parse(raw) as [string, DeskStyle]) : [null, null];
-      return { d, id, style };
+      return { d, id, top: new THREE.Color(TOPS[style?.top ?? 'white']), mat: new THREE.Color(style?.mat ?? '#4a5264'), style, near: false };
     });
-    const desks = instances(propGeometry('desk'), at.map(({ d, style }): Placed => ({ type: 'desk', x: d.desk.x, y: 0, z: d.desk.z, yaw: d.desk.yaw, tint: TOPS[style?.top ?? 'white'] })), true);
+    // Two sets of meshes: detailed ones for the few desks near you, light ones for all the others.
+    const set = (g: THREE.BufferGeometry, shadow: boolean) => {
+      const m = instances(g, at.map(({ d }): Placed => ({ type: 'desk', x: d.desk.x, y: 0, z: d.desk.z, yaw: d.desk.yaw })), shadow);
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      return m;
+    };
+    const desks = [set(propGeometry('desk'), true), set(propGeometry('desk', true), true)] as const, chairs = [set(propGeometry('chair'), true), set(propGeometry('chair', true), true)] as const;
     const pads = instances(pad, at.map(({ d, style }): Placed => ({ type: 'desk', x: d.desk.x, y: 0, z: d.desk.z, yaw: d.desk.yaw, tint: style?.mat ?? '#5b6576' })), false);
-    const chairs = instances(propGeometry('chair'), at.map(({ d, style }): Placed => ({ type: 'chair', x: d.seat.x, y: 0, z: d.seat.z, yaw: d.seat.yaw, tint: style?.mat ?? '#4a5264' })), true);
-    chairs.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     const extras = (['plant', 'lamp', 'books', 'figurine'] as const).flatMap((k) => {
       const list = at.filter((x) => x.style?.extra === k).map(({ d }): Placed => ({ type: 'desk', ...local(d, -0.8, -0.16), y: 0.74, yaw: d.desk.yaw }));
       return list.length ? [instances(propGeometry(({ plant: 'plantSmall', lamp: 'deskLamp', books: 'deskBooks', figurine: 'figurine' } as const)[k]), list, true)] : [];
     });
-    return { at, desks, pads, chairs, extras };
+    return { at, desks, pads, chairs, extras, all: [...desks, ...chairs, pads, ...extras] };
   }, [plan, styles]);
-  useEffect(() => () => [made.desks, made.pads, made.chairs, ...made.extras].forEach((m) => m.dispose()), [made]);
+  useEffect(() => () => made.all.forEach((m) => m.dispose()), [made]);
 
-  // Chairs turn with the people in them.
+  const fresh = useRef(true), next = useRef(0);
+  useEffect(() => void (fresh.current = true), [made]);
   useFrame(() => {
-    let moved = false;
+    const cam = game.camera?.position;
+    if (!cam || !made.at.length) return;
     const { mode, focus } = useGame.getState();
-    made.at.forEach(({ id, d }, i) => {
-      // While you look at somebody's screens, their chair is not in the way.
-      const k = mode === 'focus' && focus === d.key ? 0.0001 : 1;
+    let sort = fresh.current;
+    if (game.time > next.current || sort) {
+      next.current = game.time + 0.3;
+      for (const x of made.at) {
+        const near = Math.hypot(x.d.desk.x - cam.x, cam.y - 1, x.d.desk.z - cam.z) < (x.near ? NEAR + 1 : NEAR) * detail;
+        if (near !== x.near) {
+          x.near = near;
+          sort = true;
+        }
+      }
+    }
+    const put = (set: readonly [THREE.InstancedMesh, THREE.InstancedMesh], color: 'top' | 'mat', matrix: (x: (typeof made.at)[number]) => THREE.Matrix4) => {
+      const n = [0, 0];
+      for (const x of made.at) {
+        const k = x.near ? 0 : 1, i = n[k]!++;
+        set[k].setMatrixAt(i, matrix(x));
+        if (sort) set[k].setColorAt(i, x[color]);
+      }
+      set.forEach((m, k) => {
+        m.count = n[k]!;
+        m.visible = n[k]! > 0;
+        m.instanceMatrix.needsUpdate = true;
+        if (sort && m.instanceColor) m.instanceColor.needsUpdate = true;
+      });
+    };
+    if (sort) put(made.desks, 'top', ({ d }) => m4.compose(v.set(d.desk.x, 0, d.desk.z), q.setFromAxisAngle(UP, d.desk.yaw), s.set(1, 1, 1)));
+    // Chairs turn with the people in them.
+    put(made.chairs, 'mat', ({ id, d }) => {
       const a = id ? game.actors.get(id) : undefined;
       const yaw = a?.chair && Math.hypot(a.chair.x - d.seat.x, a.chair.z - d.seat.z) < 0.1 ? a.chair.yaw : d.seat.yaw;
-      made.chairs.setMatrixAt(i, m4.compose(v.set(d.seat.x, 0, d.seat.z), q.setFromAxisAngle(UP, yaw), s.set(k, k, k)));
-      moved = true;
+      // While you look at somebody's screens, their chair is not in the way.
+      const k = mode === 'focus' && focus === d.key ? 0.0001 : 1;
+      return m4.compose(v.set(d.seat.x, 0, d.seat.z), q.setFromAxisAngle(UP, yaw), s.set(k, k, k));
     });
-    if (moved) made.chairs.instanceMatrix.needsUpdate = true;
+    fresh.current = false;
   });
-  return [made.desks, made.pads, made.chairs, ...made.extras].map((m, i) => <primitive key={`${m.uuid}${i}`} object={m} />);
+  return made.all.map((m) => <primitive key={m.uuid} object={m} />);
 }

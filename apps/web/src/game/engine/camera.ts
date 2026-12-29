@@ -34,9 +34,10 @@ export class CameraRig {
       this.fromLook.copy(this.look);
       this.blend = 0;
       if (mode === 'overview') {
+        // High enough to see the whole building, whatever its shape and the shape of the window.
         const f = w.foot;
-        this.pan.set(clamp(p.pos.x, f.x + f.w * 0.3, f.x + f.w * 0.7), 0, f.z + f.d / 2);
-        this.height = clamp(Math.max(f.w * 0.52, f.d * 0.95), 16, 70);
+        this.pan.set(f.x + f.w / 2, 0, f.z + f.d / 2 + 0.6);
+        this.height = clamp(Math.max((f.w + 7) / (0.957 * cam.aspect), (f.d + 6) / 1.02), 16, 120);
       }
     } else if (this.last === null) this.smooth.copy(p.pos);
     this.last = mode;
@@ -57,7 +58,7 @@ export class CameraRig {
       const f = w.foot;
       this.pan.x = clamp(this.pan.x, f.x - 4, f.x + f.w + 4);
       this.pan.z = clamp(this.pan.z, f.z - 4, f.z + f.d + 4);
-      this.height = clamp(this.height * (1 + zoom * 0.09), 9, 85);
+      this.height = clamp(this.height * (1 + zoom * 0.09), 9, 130);
       eye.set(this.pan.x, this.height, this.pan.z + this.height * 0.52);
       look.set(this.pan.x, 0, this.pan.z);
       fov = 46;

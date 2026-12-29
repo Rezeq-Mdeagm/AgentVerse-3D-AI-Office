@@ -158,7 +158,8 @@ const PREVIEW = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" f
 `;
 const PAGE_CHECK = `import { readFile, access } from 'node:fs/promises';
 
-const html = await readFile('ui/index.html', 'utf8');
+const here = (file) => new URL(file, import.meta.url);
+const html = await readFile(here('index.html'), 'utf8');
 const checks = [
   ['has a title', /<title>[^<]+<\\/title>/.test(html)],
   ['sets the language', /<html lang=/.test(html)],
@@ -166,7 +167,7 @@ const checks = [
   ['has one main heading', (html.match(/<h1/g) ?? []).length === 1],
 ];
 for (const [, href] of html.matchAll(/href="([^"]+)"/g)) {
-  checks.push([\`\${href} exists\`, await access(\`ui/\${href}\`).then(() => true, () => false)]);
+  checks.push([\`\${href} exists\`, await access(here(href)).then(() => true, () => false)]);
 }
 for (const [name, ok] of checks) console.log(ok ? 'pass' : 'FAIL', name);
 process.exit(checks.every(([, ok]) => ok) ? 0 : 1);
@@ -243,6 +244,8 @@ class DemoSession implements AgentSession {
   private readonly kind: Kind;
   private readonly ctx: SessionContext;
   private readonly speed: number;
+  /** A second run of the same job goes into its own folder, so there is something new to see. */
+  private round = '';
   constructor(ctx: SessionContext, env: NodeJS.ProcessEnv, speed: number) {
     this.ctx = ctx;
     this.speed = speed;
@@ -382,41 +385,49 @@ class DemoSession implements AgentSession {
     if (this.ctx.tools.some((t) => t.name === name)) await this.call(name, input);
   }
 
+  private async pickRound(): Promise<void> {
+    const main: Record<Kind, string> = { backend: 'src/rate-limiter.mjs', frontend: 'ui/index.html', qa: '', research: 'tools/inventory.mjs', automation: 'src/safe-name.mjs' };
+    this.round = '';
+    for (let n = 2; main[this.kind] && (await fs.stat(path.join(this.ctx.cwd, this.round + main[this.kind])).catch(() => null)); n++) this.round = `round-${n}/`;
+  }
+
   private async job(): Promise<string> {
+    await this.pickRound();
+    const at = (file: string) => this.round + file;
     await this.say(`Demo mode: I am scripted, so I cannot work on your request itself. I will ${JOB[this.kind]} instead. The files and commands are real.`);
     switch (this.kind) {
       case 'backend': {
         await this.plan(['Write the rate limiter', 'Write the tests', 'Run the tests', 'Fix what fails', 'Hand in the result']);
-        await this.write('src/rate-limiter.mjs', LIMITER_V1);
+        await this.write(at('src/rate-limiter.mjs'), LIMITER_V1);
         await this.stepDone();
-        await this.write('test/rate-limiter.test.mjs', LIMITER_TEST);
+        await this.write(at('test/rate-limiter.test.mjs'), LIMITER_TEST);
         await this.stepDone();
-        const first = await this.run('node --test test/rate-limiter.test.mjs');
+        const first = await this.run(`node --test ${at('test/rate-limiter.test.mjs')}`);
         await this.stepDone();
         if (!first.ok) {
           await this.say('One check is off by one: the limiter allows one call too many. I will change the comparison and run the tests again.');
-          const r = await this.call('edit_file', { path: 'src/rate-limiter.mjs', old_text: 'recent.length <= this.limit', new_text: 'recent.length < this.limit' });
+          const r = await this.call('edit_file', { path: at('src/rate-limiter.mjs'), old_text: 'recent.length <= this.limit', new_text: 'recent.length < this.limit' });
           if (!r.ok) throw new Halt(await this.say('I stopped, because the fix was not applied.'));
         }
-        const second = await this.run('node --test test/rate-limiter.test.mjs');
+        const second = await this.run(`node --test ${at('test/rate-limiter.test.mjs')}`);
         await this.stepDone();
-        await this.office('submit_deliverable', { path: 'src/rate-limiter.mjs', title: 'Rate limiter', summary: 'Sample module written by a demo employee.' });
+        await this.office('submit_deliverable', { path: at('src/rate-limiter.mjs'), title: 'Rate limiter', summary: 'Sample module written by a demo employee.' });
         await this.stepDone();
         return this.say(second.ok ? 'The rate limiter is done and its five tests pass.' : 'The rate limiter is written, but its tests still fail. See the terminal.');
       }
       case 'frontend': {
         await this.plan(['Write the page', 'Write the styles', 'Check the page', 'Draw a preview', 'Hand in the result']);
-        await this.write('ui/index.html', PAGE);
+        await this.write(at('ui/index.html'), PAGE);
         await this.stepDone();
-        await this.write('ui/styles.css', CSS);
+        await this.write(at('ui/styles.css'), CSS);
         await this.stepDone();
-        await this.write('ui/check-page.mjs', PAGE_CHECK);
-        const r = await this.run('node ui/check-page.mjs');
+        await this.write(at('ui/check-page.mjs'), PAGE_CHECK);
+        const r = await this.run(`node ${at('ui/check-page.mjs')}`);
         await this.stepDone();
-        await this.write('ui/preview.svg', PREVIEW);
+        await this.write(at('ui/preview.svg'), PREVIEW);
         await this.stepDone();
-        await this.office('submit_deliverable', { path: 'ui/preview.svg', title: 'Status page preview', summary: 'Drawing of the sample page.' });
-        await this.office('submit_deliverable', { path: 'ui/index.html', title: 'Status page', summary: 'Sample page written by a demo employee.' });
+        await this.office('submit_deliverable', { path: at('ui/preview.svg'), title: 'Status page preview', summary: 'Drawing of the sample page.' });
+        await this.office('submit_deliverable', { path: at('ui/index.html'), title: 'Status page', summary: 'Sample page written by a demo employee.' });
         await this.stepDone();
         return this.say(r.ok ? 'The status page is ready and passes its checks.' : 'The status page is written, but a check failed. See the terminal.');
       }
@@ -440,26 +451,26 @@ class DemoSession implements AgentSession {
       }
       case 'research': {
         await this.plan(['Write the counting script', 'Count the files', 'Write the report', 'Hand it in']);
-        await this.write('tools/inventory.mjs', INVENTORY);
+        await this.write(at('tools/inventory.mjs'), INVENTORY);
         await this.stepDone();
-        const r = await this.run('node tools/inventory.mjs');
+        const r = await this.run(`node ${at('tools/inventory.mjs')}`);
         await this.stepDone();
         const rows = r.ok ? (Object.entries(JSON.parse(r.output.trim().split('\n').at(-1)!)) as [string, { files: number; lines: number }][]) : [];
-        await this.write('reports/inventory.md', `# What is in this folder\n\n| Type | Files | Lines |\n|---|---|---|\n${rows.map(([t, v]) => `| ${t} | ${v.files} | ${v.lines} |`).join('\n')}\n`);
+        await this.write(at('reports/inventory.md'), `# What is in this folder\n\n| Type | Files | Lines |\n|---|---|---|\n${rows.map(([t, v]) => `| ${t} | ${v.files} | ${v.lines} |`).join('\n')}\n`);
         await this.stepDone();
-        await this.office('submit_deliverable', { path: 'reports/inventory.md', title: 'Folder inventory', summary: `${rows.reduce((n, [, v]) => n + v.files, 0)} files counted.` });
+        await this.office('submit_deliverable', { path: at('reports/inventory.md'), title: 'Folder inventory', summary: `${rows.reduce((n, [, v]) => n + v.files, 0)} files counted.` });
         await this.stepDone();
         return this.say(`The inventory is done: ${rows.reduce((n, [, v]) => n + v.files, 0)} files of ${rows.length} types.`);
       }
       case 'automation': {
         await this.plan(['Write the helper', 'Write the tests', 'Run the tests', 'Hand in the result']);
-        await this.write('src/safe-name.mjs', RENAMER);
+        await this.write(at('src/safe-name.mjs'), RENAMER);
         await this.stepDone();
-        await this.write('test/safe-name.test.mjs', RENAMER_TEST);
+        await this.write(at('test/safe-name.test.mjs'), RENAMER_TEST);
         await this.stepDone();
-        const r = await this.run('node --test test/safe-name.test.mjs');
+        const r = await this.run(`node --test ${at('test/safe-name.test.mjs')}`);
         await this.stepDone();
-        await this.office('submit_deliverable', { path: 'src/safe-name.mjs', title: 'File-name helper', summary: 'Sample helper written by a demo employee.' });
+        await this.office('submit_deliverable', { path: at('src/safe-name.mjs'), title: 'File-name helper', summary: 'Sample helper written by a demo employee.' });
         await this.stepDone();
         return this.say(r.ok ? 'The helper is done and its three tests pass.' : 'The helper is written, but its tests fail. See the terminal.');
       }

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useMemo, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { list, useOffice } from '../../state/office.ts';
 import { go, useUi, type DeskPage } from '../../state/ui.ts';
 import { Icon, type IconName } from '../icons.tsx';
@@ -34,10 +34,15 @@ export function useOpenDecisions(): number {
 /** The office on paper. Everything the 3D office can do also works here. */
 export function Desk() {
   const page = useUi((s) => s.page), open = useOpenDecisions();
-  const now = PAGES.find((p) => p.id === page) ?? PAGES[0]!;
+  const now = PAGES.find((p) => p.id === page) ?? PAGES[0]!, nav = useRef<HTMLElement>(null);
+  // On a phone the pages are one long row. The current one has to be visible in it.
+  useEffect(() => {
+    // Newer browsers return a promise here, which an effect must not pass on.
+    void nav.current?.querySelector('[aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }, [now.id]);
   return (
     <div className="fixed inset-0 z-10 flex flex-col bg-paper md:flex-row">
-      <nav aria-label="Pages" className="flex shrink-0 gap-1 overflow-x-auto border-b border-rule bg-sheet p-2 md:w-52 md:flex-col md:overflow-y-auto md:border-b-0 md:border-r md:p-3">
+      <nav ref={nav} aria-label="Pages" className="flex shrink-0 gap-1 overflow-x-auto border-b border-rule bg-sheet p-2 md:w-52 md:flex-col md:overflow-y-auto md:border-b-0 md:border-r md:p-3">
         <button type="button" onClick={() => go('desk', 'floor')} className="hidden px-2 pb-4 pt-1.5 text-left md:block"><Wordmark className="text-[21px]" /></button>
         {PAGES.map((p) => (
           <button key={p.id} type="button" aria-current={p.id === now.id ? 'page' : undefined} onClick={() => go('desk', p.id)} className={cx('flex min-h-10 shrink-0 items-center gap-2.5 rounded-md px-3 text-left font-head text-[16px] font-medium', p.id === now.id ? 'bg-pen text-on-pen' : 'text-ink2 hover:bg-well hover:text-ink')}>
@@ -49,7 +54,7 @@ export function Desk() {
       </nav>
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex flex-wrap items-center justify-between gap-3 px-4 pb-1 pt-3 md:px-7">
-          <h1 className="text-[25px]">{now.title}</h1>
+          <h1 className="text-[21px] md:text-[25px]">{now.title}</h1>
           <TopBar desk />
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 pt-3 md:px-7" id="page">

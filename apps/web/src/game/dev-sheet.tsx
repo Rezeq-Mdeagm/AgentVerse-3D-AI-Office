@@ -39,7 +39,14 @@ export function DevSheet() {
       scene.add(p.mesh);
       people.push({ m: p.mesh, poser: new Poser(p), action, seated, seed: people.length * 0.13, speed });
     };
-    if (q.get('view') === 'actions') {
+    if (q.get('view') === 'suit') {
+      add({ ...DEFAULT_APPEARANCE, outfit: 'suit', outfitColor: '#24324d', accentColor: '#c94f4a', trousers: '#24324d', hair: 'side-part' }, -0.45, 0, 'idle', false, 0.35);
+      add({ ...DEFAULT_APPEARANCE, outfit: 'blazer', outfitColor: '#8a6a4f', hair: 'curly', glasses: 'round' }, 0.45, 0, 'idle', false, -0.3);
+      cam.fov = 20;
+      cam.updateProjectionMatrix();
+      cam.position.set(0, 1.55, 3.6);
+      cam.lookAt(0, 1.3, 0);
+    } else if (q.get('view') === 'actions') {
       const list: [Action, boolean, number?][] = [['idle', false], ['walk', false, 1.4], ['walk', false, 4.5], ['type', true], ['think', true], ['watch', true], ['relax', true], ['raise', true], ['frustrated', true], ['cheer', false], ['talk', false], ['wave', false], ['dance', false], ['drink', false], ['slap', false], ['highfive', false], ['jump', false], ['facepalm', false]];
       list.forEach(([a, s, v], i) => add(randomAppearance(`p${i}`), (i % 6) * 1.35 - 3.4, Math.floor(i / 6) * -2.2, a, s, s ? 0.9 : i === 1 || i === 2 ? 1.2 : 0.25, v ?? 0));
       cam.position.set(0, 3.4, 9.6);

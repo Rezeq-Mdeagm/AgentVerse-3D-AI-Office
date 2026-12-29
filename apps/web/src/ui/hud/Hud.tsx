@@ -21,11 +21,11 @@ export default function Hud() {
   const coarse = useMemo(() => matchMedia('(pointer: coarse)').matches, []);
   return (
     <div className="pointer-events-none fixed inset-0 z-20">
+      {coarse && <Touch />}
       <Board />
       <Prompt />
       <Ears />
       <Intro />
-      {coarse && <Touch />}
       {wheel && <Wheel id={wheel} />}
     </div>
   );
@@ -42,7 +42,7 @@ function Board() {
   const n = useCounts();
   const people = useMemo(() => list(all).filter((e) => `${e.name} ${e.title}`.toLowerCase().includes(find.trim().toLowerCase())).sort(byNeed(tone)), [all, find]);
   return (
-    <section aria-label="Employees" className={cx('pointer-events-auto absolute left-3 top-3 flex max-h-[min(66vh,38rem)] flex-col overflow-hidden rounded-lg bg-sheet shadow-win', open ? 'w-[264px]' : '')}>
+    <section aria-label="Employees" className={cx('pointer-events-auto absolute left-3 top-3 flex max-h-[min(66vh,38rem)] max-sm:top-17 max-sm:max-h-[44vh] flex-col overflow-hidden rounded-lg bg-sheet shadow-win', open ? 'w-[264px]' : '')}>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-3 px-3 py-2 text-left hover:bg-well">
         <span className="min-w-0 flex-1"><b className="block truncate font-head text-[17px] font-semibold leading-5.5">{company}</b><span className={cx('block text-[13.5px] leading-4.5', n['needs-you'] ? 'font-medium' : 'text-ink2')}>{countText(n)}</span></span>
         <Icon name="chevron" className={cx('shrink-0 text-ink2 transition-transform', open && 'rotate-180')} />
@@ -77,11 +77,11 @@ function Prompt() {
   else if (target?.kind === 'usable') row.push({ key: keyName(target.usable.key === 'F' ? keys.screens : keys.interact), label: target.usable.label, run: () => input.press(target.usable.key === 'F' ? 'screens' : 'interact') });
   if (!row.length) return null;
   return (
-    <div className="absolute inset-x-0 bottom-6 grid justify-items-center gap-2">
+    <div className="absolute inset-x-0 bottom-6 grid justify-items-center gap-2 max-sm:pl-17 max-sm:pr-3">
       {mode === 'focus' && <p className="rounded-md bg-[#0f1522]/80 px-3 py-1 text-[14.5px] text-white">Click a screen to open it large</p>}
       {mode === 'overview' && <p className="rounded-md bg-[#0f1522]/80 px-3 py-1 text-[14.5px] text-white">Click a person or a room to go there</p>}
       <div className="pointer-events-auto flex flex-wrap justify-center gap-2">
-        {row.map((r) => <button key={r.label} type="button" onClick={r.run} className="flex min-h-10 items-center gap-2 rounded-lg bg-sheet py-1 pl-2 pr-3.5 font-head text-[16px] font-medium shadow-win hover:bg-well"><Key>{r.key}</Key>{r.label}</button>)}
+        {row.map((r) => <button key={r.label} type="button" onClick={r.run} className="flex min-h-10 items-center gap-2 rounded-lg bg-sheet py-1 pl-2 pr-3.5 font-head text-[16px] font-medium shadow-win hover:bg-well [@media(pointer:coarse)]:px-3.5"><span className="[@media(pointer:coarse)]:hidden"><Key>{r.key}</Key></span>{r.label}</button>)}
       </div>
     </div>
   );

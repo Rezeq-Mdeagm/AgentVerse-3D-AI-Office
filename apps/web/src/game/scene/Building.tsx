@@ -281,7 +281,7 @@ function Signs({ plan, company, fonts }: { plan: WorldPlan; company: string; fon
   const mat = useMemo(() => letters(company, { bg: '#24407a', fg: '#ffe08a', w: 1024, h: 460, size: 170, mat: true }), [company, fonts]);
   useEffect(() => () => signs.forEach((x) => x.map.dispose()), [signs]);
   useEffect(() => () => mat.dispose(), [mat]);
-  const group = useRef<THREE.Group>(null);
+  const group = useRef<THREE.Group>(null), above = useGame((s) => s.mode === 'overview');
   useFrame(() => {
     group.current?.children.forEach((m, i) => {
       const s = plan.signs[i];
@@ -298,6 +298,16 @@ function Signs({ plan, company, fonts }: { plan: WorldPlan; company: string; fon
           </mesh>
         ))}
       </group>
+      {/* From above the door signs cannot be read, so the names lie on the floor. */}
+      {above && signs.map(({ s, map }) => {
+        const r = plan.rooms.find((x) => x.id === s.roomId)!, w = Math.min(4.6, r.w - 0.8);
+        return (
+          <mesh key={`floor-${s.roomId}`} position={[r.x + r.w / 2, 0.05, r.doorSide === 'n' ? r.z + 1.5 : r.z + r.d - 1.5]} rotation-x={-Math.PI / 2} renderOrder={4}>
+            <planeGeometry args={[w, w / 5]} />
+            <meshBasicMaterial map={map} transparent opacity={0.94} depthTest={false} toneMapped={false} />
+          </mesh>
+        );
+      })}
       <mesh position={[plan.spawn.x + 0.9, 0.014, plan.spawn.z]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]} receiveShadow>
         <planeGeometry args={[2.9, 1.3]} />
         <meshStandardMaterial map={mat} transparent roughness={0.95} />
