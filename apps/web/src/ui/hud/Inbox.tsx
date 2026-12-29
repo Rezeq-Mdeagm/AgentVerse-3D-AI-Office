@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Vector3 } from 'three';
 import type { Notification, NotificationKind } from '@agentverse/shared';
-import { visit } from '../../state/stage.ts';
+import { game, sound } from '../../game/engine/state.ts';
 import { api } from '../../net/api.ts';
 import { list, useOffice } from '../../state/office.ts';
 import { usePrefs } from '../../state/prefs.ts';
-import { attempt, dismissToast, openEmployee, toast, useUi, type FileTab, type Toast } from '../../state/ui.ts';
+import { dismissToast, openPhone, toast, useUi, type FileTab, type Toast } from '../../state/ui.ts';
 import { Icon, type IconName } from '../icons.tsx';
-import { Ago, Button, Empty, IconButton, cx } from '../kit.tsx';
+import { Ago, Empty, cx } from '../kit.tsx';
 import { useEmployee } from '../parts.tsx';
 import { Portrait } from '../portrait.tsx';
 
@@ -21,40 +22,37 @@ const KIND: Record<NotificationKind, { icon: IconName; tone: Toast['tone']; tab:
   idle: { icon: 'cup', tone: 'plain', tab: 'work' },
   system: { icon: 'bell', tone: 'plain', tab: 'talk' },
 };
+const HERE = new Vector3();
 const BADGE: Record<Toast['tone'], string> = { done: 'bg-marker text-white dark:text-carbon', 'needs-you': 'bg-hilite text-[#1d2740]', trouble: 'bg-stamp text-white dark:text-carbon', plain: 'bg-ink3 text-white' };
 
-/** Goes to the person a message is about, in the way you are looking at the office right now. */
+/** Shows on the phone what a message is about. */
 function follow(employeeId: string | null, tab: FileTab): void {
-  if (!employeeId || !useOffice.getState().employees[employeeId]) return;
-  useUi.setState({ inbox: false });
-  if (useUi.getState().view === 'office') visit(employeeId, false);
-  openEmployee(employeeId, tab);
+  if (!employeeId || !useOffice.getState().employees[employeeId]) openPhone('notices');
+  else if (tab === 'review') openPhone('review');
+  else openPhone('chat', employeeId);
 }
 
-export function Inbox() {
-  const open = useUi((s) => s.inbox), all = useOffice((s) => s.notifications), people = useOffice((s) => s.employees);
-  const [only, setOnly] = useState<'all' | 'open'>('all'), box = useRef<HTMLDivElement>(null);
+/** Opens what a message on the phone is about. */
+export function showNote(t: Toast): void {
+  dismissToast(t.id);
+  if (t.noteId) void api.markRead([t.noteId]).catch(() => undefined);
+  follow(t.employeeId ?? null, t.tab ?? 'talk');
+}
+
+/** Everything that arrived, newest first. */
+export function Notices() {
+  const all = useOffice((s) => s.notifications), people = useOffice((s) => s.employees);
+  const [only, setOnly] = useState<'all' | 'open'>('all');
   const items = useMemo(() => list(all).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [all]);
-  useEffect(() => {
-    if (open) box.current?.focus();
-  }, [open]);
-  if (!open) return null;
   const shown = only === 'open' ? items.filter((n) => !n.readAt) : items, unread = items.filter((n) => !n.readAt).length;
   return (
-    <aside ref={box} tabIndex={-1} aria-label="Inbox" className="fixed bottom-3 right-3 top-17 z-35 flex w-[min(25rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-lg bg-sheet shadow-win outline-none">
-      <header className="flex items-center gap-2 border-b border-rule py-2 pl-4 pr-1.5">
-        <h2 className="flex-1 text-[19px]">Inbox</h2>
-        {unread > 0 && <Button small look="quiet" icon="check" onClick={() => attempt(() => api.markRead('all'))}>Mark all as read</Button>}
-        <IconButton icon="close" label="Close the inbox" onClick={() => useUi.setState({ inbox: false })} />
-      </header>
+    <>
       <div className="flex gap-1 border-b border-rule px-3 py-1.5" role="group" aria-label="Show">
         {(['all', 'open'] as const).map((k) => <button key={k} type="button" aria-pressed={only === k} onClick={() => setOnly(k)} className={cx('min-h-7 rounded-full px-3 font-head text-[14px]', only === k ? 'bg-pen text-on-pen' : 'text-ink2 hover:bg-well')}>{k === 'all' ? 'Everything' : `New (${unread})`}</button>)}
       </div>
-      <ul className="min-h-0 flex-1 overflow-y-auto">
-        {shown.map((n) => <Line key={n.id} n={n} here={!!n.employeeId && !!people[n.employeeId]} />)}
-        {!shown.length && <Empty title={only === 'open' ? 'Nothing new' : 'No messages yet'}>Finished tasks, questions, errors and requests for approval arrive here.</Empty>}
-      </ul>
-    </aside>
+      <ul>{shown.map((n) => <Line key={n.id} n={n} here={!!n.employeeId && !!people[n.employeeId]} />)}</ul>
+      {!shown.length && <Empty title={only === 'open' ? 'Nothing new' : 'No messages yet'}>Finished tasks, questions, errors and requests for approval arrive here.</Empty>}
+    </>
   );
 }
 
@@ -89,7 +87,9 @@ export function useNews(): void {
         if (n.readAt || Date.now() - Date.parse(n.createdAt) > 60_000) continue;
         const k = KIND[n.kind];
         // Whoever has the file open already sees it there.
-        if (n.employeeId && useUi.getState().windows.some((w) => w.kind === 'employee' && w.ref === n.employeeId) && !document.hidden) continue;
+        const { windows, phone } = useUi.getState();
+        if (n.employeeId && (windows.some((w) => w.kind === 'employee' && w.ref === n.employeeId) || (phone.open && phone.app === 'chat' && phone.ref === n.employeeId)) && !document.hidden) continue;
+        sound('buzz', game.player?.pos ?? HERE);
         toast({ tone: k.tone, title: n.title, ...(n.body ? { body: n.body } : {}), ...(n.employeeId ? { employeeId: n.employeeId } : {}), tab: k.tab, noteId: n.id }, k.tone === 'needs-you' || k.tone === 'trouble' ? 14_000 : 6000);
         if (document.hidden && usePrefs.getState().alerts && 'Notification' in window && Notification.permission === 'granted') {
           const m = new window.Notification(n.title, { body: n.body, icon: '/icon.svg', tag: n.id });
@@ -109,10 +109,10 @@ export function useNews(): void {
 }
 
 export function Toasts() {
-  const all = useUi((s) => s.toasts), missed = useUi((s) => s.missed), inbox = useUi((s) => s.inbox);
+  // Messages from people arrive on the phone. Only answers to what you just did stick to the screen.
+  const toasts = useUi((s) => s.toasts), phone = useUi((s) => s.phone.open), all = toasts.filter((t) => !t.noteId), peek = !phone && all.length < toasts.length;
   return (
-    <div className={cx('pointer-events-none fixed bottom-4 right-4 z-50 grid w-[min(21rem,calc(100vw-2rem))] justify-items-end gap-2', inbox && 'sm:right-[26.5rem]')} role="status" aria-live="polite">
-      {missed > 0 && !inbox && <button type="button" className="pointer-events-auto rounded-md bg-sheet px-3 py-1.5 font-head text-[14.5px] font-medium shadow-win hover:bg-well" onClick={() => useUi.setState({ inbox: true, toasts: [], missed: 0 })}>{missed} more in the inbox</button>}
+    <div className={cx('pointer-events-none fixed bottom-4 right-4 z-50 grid w-[min(21rem,calc(100vw-2rem))] justify-items-end gap-2', (phone || peek) && 'sm:right-[25.5rem]')} role="status" aria-live="polite">
       {all.map((t) => <Sticky key={t.id} t={t} />)}
     </div>
   );
@@ -129,9 +129,8 @@ function Sticky({ t }: { t: Toast }) {
         {t.body && <p className="mt-0.5 line-clamp-3 break-words text-[14px] leading-4.5">{t.body}</p>}
         {e && <button type="button" className="mt-1 font-head text-[14.5px] font-medium underline" onClick={() => {
           dismissToast(t.id);
-          if (t.noteId) void api.markRead([t.noteId]).catch(() => undefined);
           follow(e.id, t.tab ?? 'talk');
-        }}>Go to {e.name}</button>}
+        }}>Write to {e.name}</button>}
       </div>
       <button type="button" aria-label="Remove this note" className="-mr-1.5 -mt-1 grid size-7 place-items-center rounded hover:bg-black/10" onClick={() => dismissToast(t.id)}><Icon name="close" size={16} /></button>
     </div>

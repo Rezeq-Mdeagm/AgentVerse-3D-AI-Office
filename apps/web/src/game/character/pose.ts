@@ -52,6 +52,12 @@ export interface Motion {
   aim?: THREE.Vector3 | null;
   /** The way a blow pushes, seen from its own feet. */
   push?: { x: number; z: number } | null;
+  /** Reading from a phone in the hand, or holding it to the ear. */
+  phone?: 'look' | 'call' | null;
+  /** 0..1, how far the other hand is on the screen. */
+  tap?: number;
+  /** Has one of the large heads. */
+  wide?: boolean;
 }
 
 const S = Math.sin, C = Math.cos;
@@ -637,6 +643,29 @@ function act(p: PoseArray, m: Motion): void {
   }
 }
 
+/** Whatever else the body does, one arm belongs to the phone. */
+function holdPhone(p: PoseArray, m: Motion): void {
+  const low = m.seated ? BODY_UP : 0;
+  if (m.phone === 'call') {
+    // The large heads need more room between hand and ear.
+    hand(p, 'r', m.wide ? -0.215 : -0.125, 1.53 - low, m.wide ? 0.0 : 0.055);
+    p[P.rhY] = 0.5;
+    p[P.rhX] = -0.5;
+    p[P.headZ] = p[P.headZ]! - 0.12;
+  } else {
+    hand(p, 'r', -0.05, 1.25 - low, 0.3);
+    p[P.rhX] = -0.85;
+    p[P.rhY] = 0.25;
+    p[P.headX] = p[P.headX]! + 0.34;
+    if (m.tap) {
+      hand(p, 'l', 0.02 + m.tap * -0.03, 1.27 - low + (1 - m.tap) * 0.03, 0.31, 0.9);
+      p[P.lhX] = -0.9;
+      p[P.lc] = 0.7;
+    }
+  }
+  p[P.rc] = 0.62;
+}
+
 /** While doing these, people do not look around. */
 const OWN_HEAD: ReadonlySet<Action> = new Set<Action>(['think', 'sleep', 'slapped', 'frustrated', 'facepalm', 'spun', 'slap', 'highfive', 'bump', 'shake', 'pat', 'push']);
 /** How fast the body follows its target. Quick actions need quick limbs. */
@@ -671,6 +700,7 @@ export class Poser {
     else if (m.action === 'walk') locomotion(p, m);
     else stand(p, m);
     act(p, m);
+    if (m.phone) holdPhone(p, m);
     if (!OWN_HEAD.has(m.action)) {
       p[P.headY] = p[P.headY]! + m.lookYaw * 0.72;
       p[P.chestY] = p[P.chestY]! + m.lookYaw * 0.2;

@@ -5,13 +5,14 @@ import { useGame } from '../game/engine/state.ts';
 import { canManage, useOffice } from '../state/office.ts';
 import { usePrefs } from '../state/prefs.ts';
 import { withStage } from '../state/stage.ts';
-import { closeWindow, isBusyUi, useUi } from '../state/ui.ts';
+import { closePhone, closeWindow, isBusyUi, togglePhone, useUi } from '../state/ui.ts';
 
 /** Closes the topmost thing, one at a time. When nothing is open, it opens the menu. */
 export function escape(): void {
   const ui = useUi.getState(), mode = useGame.getState().mode;
   if (ui.menu || ui.elevator) return useUi.setState({ menu: false, elevator: false });
-  if (ui.inbox) return useUi.setState({ inbox: false });
+  // The phone lies on top of the windows.
+  if (ui.phone.open) return closePhone();
   const top = [...ui.windows].sort((a, b) => b.z - a.z)[0];
   if (top) return closeWindow(top.id);
   if (ui.view === 'office' && mode === 'focus') return withStage((s) => s.leaveScreens());
@@ -31,6 +32,11 @@ export function useGlobalKeys(): void {
         // Otherwise the same key press would close the menu it has just opened.
         e.preventDefault();
         return escape();
+      }
+      if (e.code === keys.phone && !typing() && !isBusyUi()) {
+        e.preventDefault();
+        input.release();
+        return togglePhone();
       }
       if (typing() || isBusyUi() || !canManage(useOffice.getState().user)) return;
       if (e.code === keys.command) {

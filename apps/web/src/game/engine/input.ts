@@ -130,7 +130,7 @@ class Input {
     canvas.addEventListener('wheel', wheel, { passive: false });
     document.addEventListener('pointerlockchange', lock);
     // Whatever opens on top of the office needs the mouse, whichever key opened it.
-    const off = useUi.subscribe(() => isBusyUi() && this.release());
+    const off = useUi.subscribe((s, old) => (isBusyUi() || (s.phone.open && !old.phone.open)) && this.release());
     return () => {
       off();
       this.canvas = null;

@@ -3,18 +3,19 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { Appearance } from '@agentverse/shared';
 import { usePrefs } from '../../state/prefs.ts';
-import { isBusyUi } from '../../state/ui.ts';
+import { isBusyUi, useUi } from '../../state/ui.ts';
 import { onLiveEvents, useOffice } from '../../state/office.ts';
 import { buildPerson } from '../character/build.ts';
 import { CONTACT, Poser, type Action, type Motion } from '../character/pose.ts';
-import { cyl, join, ring } from '../kit/geo.ts';
+import { ball, box, cyl, join, ring } from '../kit/geo.ts';
 import { surfaceMaterial } from '../kit/materials.ts';
 import { toLocal, updateActors } from '../engine/actors.ts';
 import { rig } from '../engine/camera.ts';
-import { balls, bursts, confetti, flecks, moveBalls, movePlanes, planes, sendPlane } from '../engine/fun.ts';
+import { balls, bursts, confetti, flecks, moveBalls, movePlanes, planes } from '../engine/fun.ts';
 import { input } from '../engine/input.ts';
 import { findTarget, sameTarget } from '../engine/interact.ts';
 import { Player } from '../engine/player.ts';
+import { clearGuests, play, signals, updateTeamwork } from '../engine/teamwork.ts';
 import { game, runDue, sound, useGame } from '../engine/state.ts';
 import type { WorldPlan } from '../world/plan.ts';
 import type { QualitySettings } from './quality.ts';
@@ -27,6 +28,24 @@ function makeCup(): THREE.Mesh {
   return m;
 }
 
+const phoneShape = join([box(0.074, 0.15, 0.009, { color: '#10141d', rough: 0.3, r: 0.004 }), box(0.066, 0.138, 0.002, { color: '#9cc4ff', glow: 1, at: [0, 0, 0.0052] })]);
+function makePhone(): THREE.Mesh {
+  const m = new THREE.Mesh(phoneShape, surfaceMaterial);
+  m.position.set(0.012, -0.095, 0.045);
+  m.rotation.set(0.75, 0, 0);
+  m.visible = false;
+  return m;
+}
+/** Puts a phone into somebody's hand, or away. Bodies are sometimes built anew, so the hand is looked up every time. */
+function hold(all: Map<string, THREE.Mesh>, id: string, body: { bones: { handR: THREE.Bone } }, size: number): void {
+  let m = all.get(id);
+  if (!size) return void (m && (m.visible = false));
+  if (!m) all.set(id, (m = makePhone()));
+  if (m.parent !== body.bones.handR) body.bones.handR.add(m);
+  m.visible = true;
+  m.scale.setScalar(size);
+}
+
 /** Everything that moves, updated in one place and in a fixed order. */
 export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySettings }) {
   const people = useRef<THREE.Group>(null), me = useRef<THREE.Group>(null);
@@ -35,11 +54,12 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
     const b = buildPerson(look, false);
     const cup = makeCup();
     cup.visible = false;
-    b.bones.handR.add(cup);
-    return { b, poser: new Poser(b), cup };
+    const phone = makePhone();
+    b.bones.handR.add(cup, phone);
+    return { b, poser: new Poser(b), cup, phone };
   }, [look]);
   useEffect(() => () => body.b.dispose(), [body]);
-  const cups = useMemo(() => new Map<string, THREE.Mesh>(), []);
+  const cups = useMemo(() => new Map<string, THREE.Mesh>(), []), phones = useMemo(() => new Map<string, THREE.Mesh>(), []);
   const motion = useRef<Motion>({ action: 'idle', seated: false, t: 0, clock: 0, speed: 0, stride: 0, lookYaw: 0, lookPitch: 0, speaking: false, seed: 0.4 });
   const actionAt = useRef(0), nextTarget = useRef(0), frames = useRef({ n: 0, at: 0 }), aim = useMemo(() => new THREE.Vector3(), []);
 
@@ -57,10 +77,12 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
     return () => {
       for (const a of game.actors.values()) a.dispose();
       game.actors.clear();
+      clearGuests();
     };
   }, [plan]);
 
   useEffect(() => onLiveEvents((items) => {
+    play(items);
     for (const e of items) if (e.type === 'task.finished' && e.status === 'done' && e.employeeId) {
       const a = game.actors.get(e.employeeId);
       if (a) {
@@ -68,11 +90,6 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
         confetti(at);
         sound('cheer', at, e.employeeId);
       }
-    } else if (e.employeeId && e.type === 'handoff') sendPlane(e.employeeId, e.toEmployeeId, 'work');
-    else if (e.employeeId && e.type === 'artifact.shared') sendPlane(e.employeeId, e.toEmployeeId, 'file');
-    else if (e.employeeId && e.type === 'colleague.asked') {
-      if (e.answer === null) sendPlane(e.employeeId, e.toEmployeeId, 'question');
-      else sendPlane(e.toEmployeeId, e.employeeId, 'answer');
     }
   }), []);
 
@@ -95,6 +112,7 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
     p.update(dt, still ? { x: 0, y: 0, run: false } : input.axis(), rig.yaw, plan);
     rig.update(camera as THREE.PerspectiveCamera, dt);
     updateActors(people.current, plan, dt, game.time, camera.position, quality.detail);
+    updateTeamwork(people.current, plan, dt);
     moveBalls(dt);
     movePlanes();
 
@@ -124,6 +142,10 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
       m.lookYaw = Math.abs(d) < 1.5 ? d * 0.7 : 0;
       m.lookPitch = -Math.max(-0.4, Math.min(0.5, rig.pitch - 0.25)) * 0.6;
     } else m.lookYaw = m.lookPitch = 0;
+    // Your phone is in your hand as long as you use it.
+    m.phone = useUi.getState().phone.open && !p.gesture && mode !== 'focus' ? 'look' : null;
+    m.tap = Math.max(0, 1 - Math.abs(game.time - game.tapped - 0.22) / 0.3);
+    body.phone.visible = !!m.phone;
     body.poser.update(m, dt);
     body.cup.visible = action === 'drink' || (action === 'coffee' && m.t > 1.2) || (action === 'give' && m.t < CONTACT.give);
     me.current.position.copy(p.pos);
@@ -145,7 +167,10 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
         a.body.bones.handR.add(cup);
       }
       if (cup) cup.visible = a.cup;
+      hold(phones, a.id, a.body, a.phone || a.reaction?.phone ? 1 : 0);
     }
+    // Subagents carry a tablet instead.
+    for (const g of game.guests.values()) hold(phones, g.id, g.body, g.stage === 'here' ? 1.55 : 0);
     if (game.time > nextTarget.current) {
       nextTarget.current = game.time + 0.1;
       const now = mode === 'third' || mode === 'first' ? findTarget() : null;
@@ -160,9 +185,36 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
         <primitive object={body.b.mesh} />
       </group>
       <Loose />
+      <Signals />
       <Touches />
     </>
   );
+}
+
+const drop = ball(0.05, { color: '#ffffff', glow: 1, tint: 1, detail: 10 }), SIGNALS = 12, TAIL = 7;
+/** Messages on their way between phones: a light with a short tail. */
+function Signals() {
+  const ref = useRef<THREE.InstancedMesh>(null), tails = useRef(new Map<object, THREE.Vector3[]>());
+  useFrame(() => {
+    const o = ref.current;
+    if (!o) return;
+    let n = 0;
+    for (const s of signals.slice(0, SIGNALS)) {
+      const tail = tails.current.get(s) ?? [];
+      tail.unshift(s.pos.clone());
+      tail.length = Math.min(tail.length, TAIL);
+      tails.current.set(s, tail);
+      tail.forEach((at, i) => {
+        o.setMatrixAt(n, m4.compose(at, q.identity(), v.setScalar((1 - i / TAIL) * (i ? 0.7 : 1.5))));
+        o.setColorAt(n++, s.color);
+      });
+    }
+    for (const s of tails.current.keys()) if (!signals.includes(s as (typeof signals)[number])) tails.current.delete(s);
+    o.count = n;
+    o.instanceMatrix.needsUpdate = true;
+    if (o.instanceColor) o.instanceColor.needsUpdate = true;
+  });
+  return <instancedMesh ref={ref} args={[drop, surfaceMaterial, SIGNALS * TAIL]} frustumCulled={false} />;
 }
 
 const ballShape = (() => {

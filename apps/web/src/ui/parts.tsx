@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { PRIORITY_LABEL, formatDuration, statusLabel, type Employee, type Priority, type Task, type TaskStatus } from '@agentverse/shared';
 import { api } from '../net/api.ts';
 import { list, mergeHistory, useCanManage, useOffice } from '../state/office.ts';
-import { attempt, openEmployee, useUi } from '../state/ui.ts';
+import { attempt, useUi } from '../state/ui.ts';
 import { Icon, type IconName } from './icons.tsx';
-import { visit } from '../state/stage.ts';
+import { reach, visit } from '../state/stage.ts';
 import { Button, IconButton, StatusIcon, cx, useNow } from './kit.tsx';
 import { Portrait, ToolIcon } from './portrait.tsx';
 
@@ -60,7 +60,7 @@ export function PersonLine({ e, onClick, right, detail = true, className, title 
 export function PersonLink({ id, fallback = 'Someone who left' }: { id: string | null; fallback?: string }) {
   const e = useEmployee(id);
   if (!e) return <span className="text-ink2">{id ? fallback : 'Nobody yet'}</span>;
-  return <button type="button" className="font-head font-medium underline decoration-rule decoration-2 underline-offset-3 hover:decoration-pen" onClick={() => openEmployee(e.id)}>{e.name}</button>;
+  return <button type="button" className="font-head font-medium underline decoration-rule decoration-2 underline-offset-3 hover:decoration-pen" onClick={() => reach(e.id)}>{e.name}</button>;
 }
 
 /** A select over anything with a name. */

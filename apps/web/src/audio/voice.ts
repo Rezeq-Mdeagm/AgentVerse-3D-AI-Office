@@ -3,7 +3,8 @@ import { SPEECH_SAMPLE_RATE, forSpeech, hashString, isQuestion, looksOf, sentenc
 import { ApiFailure, api } from '../net/api.ts';
 import { onLiveEvents, useOffice } from '../state/office.ts';
 import { usePrefs } from '../state/prefs.ts';
-import { openEmployee, problem, toast, useUi } from '../state/ui.ts';
+import { reach } from '../state/stage.ts';
+import { problem, toast, useUi } from '../state/ui.ts';
 import { game, useGame } from '../game/engine/state.ts';
 import { audio } from './engine.ts';
 
@@ -264,7 +265,7 @@ export function addressee(text: string): { id: string | null; text: string } {
   const win = [...ui.windows].filter((w) => w.kind === 'employee').sort((a, b) => b.z - a.z)[0];
   const t = useGame.getState().target;
   const near = ui.view === 'office' && t?.kind === 'employee' ? t.id : null;
-  return { id: near ?? win?.ref ?? null, text };
+  return { id: (ui.phone.open && ui.phone.app === 'chat' ? ui.phone.ref : null) ?? near ?? win?.ref ?? null, text };
 }
 
 async function spoken(text: string): Promise<void> {
@@ -280,7 +281,7 @@ async function spoken(text: string): Promise<void> {
     useUi.setState({ command: { open: true, text: clean } });
     return;
   }
-  openEmployee(to.id);
+  reach(to.id);
   try {
     await tell(to.id, to.text, { spoken: true });
   } catch (e) {

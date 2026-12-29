@@ -47,8 +47,20 @@ export interface Toast {
   employeeId?: string;
   /** Where in the employee's file this is about. */
   tab?: FileTab;
-  /** The inbox message behind it. */
+  /** The message on your phone behind it. */
   noteId?: string;
+}
+
+/** What your phone shows. `ref` is the person or the file that an app is about. */
+export type PhoneApp = 'home' | 'chats' | 'chat' | 'requests' | 'review' | 'file' | 'notices' | 'places';
+interface Screen {
+  app: PhoneApp;
+  ref: string | null;
+}
+interface Phone extends Screen {
+  open: boolean;
+  /** Where "back" leads. */
+  back: Screen[];
 }
 
 interface UiState {
@@ -57,12 +69,12 @@ interface UiState {
   windows: Win[];
   dialog: Dialog | null;
   toasts: Toast[];
-  /** Notes that had to make room. They are in the inbox. */
+  /** Notes that had to make room. They are on your phone. */
   missed: number;
   menu: boolean;
   /** The panel with the floors, next to the elevator. */
   elevator: boolean;
-  inbox: boolean;
+  phone: Phone;
   command: { open: boolean; text: string };
   /** The employee whose action wheel is open. */
   wheel: string | null;
@@ -83,7 +95,7 @@ export const useUi = create<UiState>(() => ({
   missed: 0,
   menu: false,
   elevator: false,
-  inbox: false,
+  phone: { open: false, app: 'home', ref: null, back: [] },
   command: { open: false, text: '' },
   wheel: null,
   settingsTab: 'agents',
@@ -98,7 +110,7 @@ const get = useUi.getState;
 
 export function go(view: UiState['view'], page?: DeskPage): void {
   const p = page ?? get().page;
-  set({ view, page: p, menu: false, elevator: false, inbox: false, wheel: null });
+  set({ view, page: p, menu: false, elevator: false, wheel: null });
   const path = view === 'office' ? '/' : `/desk/${p}`;
   if (location.pathname !== path) history.pushState(null, '', path);
 }
@@ -127,7 +139,7 @@ export function openWindow(kind: WindowKind, ref: string, o: { tab?: FileTab; mo
     const w = Math.min(w0, innerWidth - 24), h = Math.min(h0, innerHeight - 96);
     const n = s.windows.length;
     // New windows start on the right, so the person you talk to stays visible.
-    const x = Math.max(12, innerWidth - w - 24 - (n % 5) * 42), y = Math.max(12, Math.min(innerHeight - h - 24, 64 + (n % 5) * 30));
+    const x = Math.max(12, innerWidth - w - 24 - (s.phone.open && innerWidth > 1100 ? 400 : 0) - (n % 5) * 42), y = Math.max(12, Math.min(innerHeight - h - 24, 64 + (n % 5) * 30));
     return { windows: [...s.windows, { id: `w${seq++}`, kind, ref, x, y, w, h, z: ++top, full: o.full ?? false, ...(o.full ? { direct: true } : {}), ...(kind === 'employee' ? { tab: o.tab ?? 'talk' } : {}), ...(o.monitor ? { monitor: o.monitor } : {}) }] };
   });
 }
@@ -142,7 +154,24 @@ export function handFiles(id: string, files: File[]): void {
   useUi.setState({ handed: { id, files } });
 }
 export const openMonitor = (id: string, monitor: MonitorId, full = false): void => openWindow('monitor', id, { monitor, full });
-export const openArtifact = (id: string): void => openWindow('artifact', id);
+/** While you hold the phone, files open on it. */
+export const openArtifact = (id: string): void => (get().phone.open ? openPhone('file', id) : openWindow('artifact', id));
+
+/* ---------- the phone ---------- */
+
+/** Takes the phone out, at the place where something is waiting. */
+export function openPhone(app: PhoneApp = 'home', ref: string | null = null): void {
+  set((s) => {
+    const p = s.phone, now = p.app === app && p.ref === ref;
+    return { phone: { open: true, app, ref, back: now ? p.back : p.open && app !== 'home' ? [...p.back, { app: p.app, ref: p.ref }].slice(-12) : app === 'home' ? [] : [{ app: 'home', ref: null }] } };
+  });
+}
+export const closePhone = (): void => set((s) => ({ phone: { ...s.phone, open: false } }));
+export const togglePhone = (): void => (get().phone.open ? closePhone() : set((s) => ({ phone: { ...s.phone, open: true } })));
+export const phoneBack = (): void => set((s) => {
+  const to = s.phone.back.at(-1) ?? { app: 'home' as const, ref: null };
+  return { phone: { open: true, ...to, back: s.phone.back.slice(0, -1) } };
+});
 
 /* ---------- messages to the person ---------- */
 
@@ -180,5 +209,5 @@ export const ask = (c: NonNullable<UiState['confirm']>): void => set({ confirm: 
 /** True while typing or choosing in an overlay, so the game must not react to keys. */
 export const isBusyUi = (): boolean => {
   const s = get();
-  return s.menu || s.elevator || s.command.open || !!s.dialog || !!s.confirm || !!s.wheel || s.inbox;
+  return s.menu || s.elevator || s.command.open || !!s.dialog || !!s.confirm || !!s.wheel;
 };

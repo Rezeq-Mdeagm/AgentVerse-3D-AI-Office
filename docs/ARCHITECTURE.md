@@ -82,7 +82,8 @@ The floor plan is data (`floors` and `rooms` in the database). `game/world/plan.
 
 What keeps it fast:
 
-- Furniture, walls, desks and subagents are drawn as instances: one draw call per kind.
+- What agents do with each other and with tools is played out by `engine/teamwork.ts`, always from events that really happened.
+- Furniture, walls, desks, tools and sticky notes are drawn as instances: one draw call per kind.
 - Distant desks and people use simpler shapes and update less often.
 - A fixed number of canvases serves all monitors. Only nearby ones are live, and at most one is painted per frame.
 - The 3D part is a separate download. The dashboard never loads it.

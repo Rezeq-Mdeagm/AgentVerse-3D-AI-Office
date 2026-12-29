@@ -260,7 +260,7 @@ function Controls() {
       <Section title="Mouse and camera">
         <Slider label="Speed" min={0.3} max={2.5} step={0.1} value={p.sensitivity} onChange={(x) => setPref('sensitivity', x)} show={(x) => `${x.toFixed(1)}x`} />
         <Switch label="Up is down" checked={p.invertY} onChange={(x) => setPref('invertY', x)} />
-        <Choice label="Camera" value={p.camera} options={[{ id: 'third', label: 'Behind you' }, { id: 'first', label: 'Through your eyes' }]} onChange={(x) => setPref('camera', x)} />
+        <Choice label="View while walking" value={p.camera} options={[{ id: 'third', label: 'Third person' }, { id: 'first', label: 'First person' }]} onChange={(x) => setPref('camera', x)} />
         <Button small className="justify-self-start" onClick={() => (setPref('introSeen', 0), toast({ tone: 'done', title: 'The tips show up in the office again' }, 3000))}>Show the tips again</Button>
       </Section>
     </>

@@ -33,8 +33,11 @@ Open <http://localhost:4300>, create your account and walk in. If you have used 
 | Somebody at a desk in it | One session in that folder, with everything said so far |
 | Somebody at the front desk | A tool you connected, such as Claude Code or Codex. Chat about anything. They see your sessions, start new ones, hire people and hand work to them |
 | An employee with a job title | An agent with instructions of its own, whom you hired |
-| A sticky note on legs | A subagent that works for somebody right now |
-| A paper plane | Work, a file or a question on its way from one agent to another |
+| Somebody with a tablet next to a desk | A subagent that works for that person right now. When there are many, the others are sticky notes on the screens |
+| Two people talking, or on the phone | One agent asks another or hands over work, in the words that were really written. Next door they walk over, on other floors they call |
+| A small gadget with eyes at the shoulder | The tool in use: a pencil writes files, a terminal runs commands, a book reads, a magnifying glass searches, a globe is the web, a flask runs tests |
+| A light between two phones | Your message or decision on its way, or a request for you |
+| A paper plane | A file, or work for somebody on another floor |
 | Another floor | Room for more rooms. New ones are built when the lower floors are full, or when you add one |
 
 Nobody is made up. If there is nobody in a room, nothing has happened in that folder.
@@ -81,7 +84,7 @@ Chats on claude.ai and chatgpt.com, and sessions that run in the cloud, are not 
 
 **Permission.** For each person you choose what happens without asking: nothing, file changes, or everything. Requests show the exact command or change before you approve it.
 
-![Somebody waits for permission, with two subagents on the screens](docs/images/work.webp)
+![Somebody waits for permission, with two subagents next to the desk](docs/images/work.webp)
 
 **One sentence for many steps.** "Create a new project called E-commerce Website. Assign Alex to the backend, Sarah to the frontend, and Daniel to testing." You see the plan first and can change it. Nothing happens before you agree.
 
@@ -90,6 +93,14 @@ Chats on claude.ai and chatgpt.com, and sessions that run in the cloud, are not 
 **Nonsense.** Slap, high five, fist bump, handshake, a pat on the back, a spin on the chair, coffee, paper balls, dancing. You see your hand land, and they answer in their own way. All of it stays in the game. The agent never hears of it.
 
 ![A slap, then a high five](docs/images/gestures.webp)
+
+**The phone.** Everything that is not next to you happens on your phone: messages from people, requests, reviews and conversations. It looks up from the edge of the screen when something arrives, and `P` takes it out. Choose "Go to" to stand next to somebody instead.
+
+![A request on the phone](docs/images/phone.webp)
+
+**Changing your mind.** Write something else while a request is open, and the request is dropped. The agent hears your message instead.
+
+**First person.** Press `V`, or use the eye in the bar at the top.
 
 **No 3D needed.** The dashboard at `/desk` can do everything the office can, on a phone too.
 
@@ -105,7 +116,8 @@ Chats on claude.ai and chatgpt.com, and sessions that run in the cloud, are not 
 | `T` | Hold it and speak to whoever is in front of you |
 | `/` | Give a command, typed or spoken, or type a name to go there |
 | `M` | See the office from above |
-| `V` | Look through your own eyes, or from behind |
+| `V` | First person on or off |
+| `P` | Take out your phone |
 | `Esc` | Close something, or open the menu |
 
 All keys can be changed. On a phone there is a stick for walking.

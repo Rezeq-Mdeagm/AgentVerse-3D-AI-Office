@@ -6,7 +6,8 @@ import { useNoStrayFiles } from './ui/attach.tsx';
 import { Desk } from './ui/desk/Desk.tsx';
 import { Gate } from './ui/gate.tsx';
 import { Command } from './ui/hud/Command.tsx';
-import { Inbox, Toasts, useNews } from './ui/hud/Inbox.tsx';
+import { Toasts, useNews } from './ui/hud/Inbox.tsx';
+import { Phone } from './ui/hud/Phone.tsx';
 import { Elevator } from './ui/hud/Elevator.tsx';
 import { Menu } from './ui/hud/Menu.tsx';
 import { TopBar } from './ui/hud/TopBar.tsx';
@@ -58,7 +59,7 @@ function Inside() {
       )}
       {view === 'office' ? <><Suspense fallback={null}><Hud /></Suspense><div className="pointer-events-none fixed right-3 top-3 z-20"><TopBar /></div></> : <Desk />}
       <Windows />
-      <Inbox />
+      <Phone />
       <Command />
       <Menu />
       <Elevator />

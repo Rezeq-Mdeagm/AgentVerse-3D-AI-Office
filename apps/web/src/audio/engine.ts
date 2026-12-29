@@ -256,6 +256,14 @@ class Sound {
         this.noise(out, { t: t + 0.07, peak: 0.12, attack: 0.001, decay: 0.008, freq: 4500, q: 2 });
         return;
       }
+      case 'buzz': {
+        const out = this.at(pos, 'effects');
+        for (const d of [0, 0.22]) this.tone(out, { t: t + d, freq: 168, peak: 0.12, decay: 0.15, type: 'square' });
+        return;
+      }
+      case 'sent':
+        this.tone(this.at(pos, 'effects'), { freq: 520, to: 1240, peak: 0.12, decay: 0.12 });
+        return;
       case 'pop':
         this.tone(this.at(pos, 'effects'), { freq: 420, to: 880, peak: 0.14, decay: 0.07 });
         return;

@@ -206,6 +206,9 @@
     border-radius: 14px;
     font-style: italic;
   }
+  .tag-name.tag-guest {
+    padding-left: 10px;
+  }
   .tag[data-near='no'] .tag-says[data-game='no'] {
     display: none;
   }
@@ -357,6 +360,27 @@
 }
 .arrive-name {
   animation: arrive-name 2.4s ease-out both;
+}
+/* A message came in: the phone looks up from the edge of the screen and buzzes. */
+@keyframes phone-buzz {
+  0%,
+  60%,
+  100% {
+    translate: 0;
+  }
+  8%,
+  24%,
+  40% {
+    translate: -3px;
+  }
+  16%,
+  32%,
+  48% {
+    translate: 3px;
+  }
+}
+.phone-buzz {
+  animation: phone-buzz 0.5s linear 0.3s 2;
 }
 @media (prefers-reduced-motion: reduce) {
   *,

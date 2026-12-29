@@ -7,19 +7,20 @@ import type { Room } from '@agentverse/shared';
 import { live } from '../net/live.ts';
 import { list, useCanManage, useOffice, type OfficeState } from '../state/office.ts';
 import { setPref, usePrefs, type Quality } from '../state/prefs.ts';
-import { MONITORS, go, handFiles, openEmployee, openMonitor, toast, useUi } from '../state/ui.ts';
+import { MONITORS, go, handFiles, openMonitor, toast, useUi } from '../state/ui.ts';
 import { forgetPlaces } from './engine/actors.ts';
 import { rig } from './engine/camera.ts';
 import { prank } from './engine/fun.ts';
 import { input } from './engine/input.ts';
-import { gestureAgain, goToPerson, goToRoom, interact, leaveScreens, lookAtScreens, rideTo, setWalkCamera, toggleOverview } from './engine/interact.ts';
+import { gestureAgain, goToPerson, goToRoom, interact, leaveScreens, lookAtScreens, isNear, rideTo, setWalkCamera, switchView, toggleOverview } from './engine/interact.ts';
 import { lookThrough, personAt } from './engine/pick.ts';
-import { setStage, visit, visitRoom } from '../state/stage.ts';
+import { reach, setStage, visit, visitRoom } from '../state/stage.ts';
 import { groundFloor } from '../state/where.ts';
 import { game, useGame } from './engine/state.ts';
 import { Building } from './scene/Building.tsx';
 import { Effects } from './scene/Effects.tsx';
 import { Desks, Furniture } from './scene/Furniture.tsx';
+import { Gadgets } from './scene/Gadgets.tsx';
 import { Helpers } from './scene/Helpers.tsx';
 import { LabelMover, Labels } from './scene/Labels.tsx';
 import { Lights, MOODS, moodFor } from './scene/Lights.tsx';
@@ -108,16 +109,16 @@ function Stage() {
       input.on('camera', () => {
         const m = useGame.getState().mode;
         if (m === 'focus' || m === 'overview') return;
-        const next = m === 'first' ? 'third' : 'first';
-        setWalkCamera(next);
-        usePrefs.setState({ camera: next });
+        setPref('camera', m === 'first' ? 'third' : 'first');
       }),
       input.on('overview', toggleOverview),
       input.on('gesture', gestureAgain),
     ];
     setWalkCamera(usePrefs.getState().camera);
+    // Wherever it is switched, the view follows at once.
+    off.push(usePrefs.subscribe((s, old) => s.camera !== old.camera && switchView(s.camera)));
     input.onEscape = escape;
-    setStage({ goToPerson, goToRoom, rideTo, leaveScreens, toggleOverview });
+    setStage({ goToPerson, goToRoom, rideTo, leaveScreens, toggleOverview, isNear });
     const ownerOf = (key: string) => list(useOffice.getState().employees).find((e) => `${e.roomId}:${e.desk}` === key);
     input.onMove = (x, y) => {
       const { mode, focus } = useGame.getState();
@@ -151,7 +152,7 @@ function Stage() {
         return;
       }
       const who = personAt(x, y);
-      if (who) return openEmployee(who.id);
+      if (who) return reach(who.id);
       if (mode === 'overview') {
         const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
         const r = hit && game.world!.rooms.find((k) => hit.x > k.x && hit.x < k.x + k.w && hit.z > k.z && hit.z < k.z + k.d);
@@ -177,6 +178,7 @@ function Stage() {
       <Desks plan={plan} detail={quality.detail} />
       <DeskScreens plan={plan} quality={quality} />
       <Helpers plan={plan} />
+      <Gadgets />
       <WallScreens plan={plan} />
       <Life plan={plan} quality={quality} />
       <LabelMover />

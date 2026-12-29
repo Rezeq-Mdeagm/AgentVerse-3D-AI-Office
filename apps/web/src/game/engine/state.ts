@@ -6,10 +6,20 @@ import type { Usable, WorldPlan } from '../world/plan.ts';
 import type { Actor } from './actors.ts';
 import type { Prank } from './fun.ts';
 import type { Player } from './player.ts';
+import type { Guest } from './teamwork.ts';
+import type { ToolCategory } from '@agentverse/shared';
 
 export type CameraMode = 'third' | 'first' | 'overview' | 'focus';
 
 export type Target = { kind: 'employee'; id: string } | { kind: 'usable'; usable: Usable };
+
+export interface Gadget {
+  cat: ToolCategory;
+  call: string;
+  text: string;
+  at: number;
+  until: number;
+}
 
 interface GameUi {
   mode: CameraMode;
@@ -41,6 +51,12 @@ export const game = {
   world: null as WorldPlan | null,
   player: null as Player | null,
   actors: new Map<string, Actor>(),
+  /** Subagents who stand with whoever called them, by `person:subagent`. */
+  guests: new Map<string, Guest>(),
+  /** The tool that somebody uses at this moment. */
+  tools: new Map<string, Gadget>(),
+  /** When you last pressed something on your phone. */
+  tapped: -9,
   camera: null as THREE.PerspectiveCamera | null,
   /** You are about to step out of the elevator of another floor. */
   outOfElevator: false,
@@ -71,7 +87,7 @@ export function runDue(): void {
   }
 }
 
-export type GameSound = 'step' | 'jump' | 'land' | 'door-open' | 'door-close' | 'coffee' | 'water' | 'slap' | 'highfive' | 'bump' | 'spin' | 'elevator' | 'arrive' | 'throw' | 'paper' | 'arcade' | 'pingpong' | 'cheer' | 'sit' | 'fridge' | 'pop' | 'key' | 'click';
+export type GameSound = 'step' | 'jump' | 'land' | 'door-open' | 'door-close' | 'coffee' | 'water' | 'slap' | 'highfive' | 'bump' | 'spin' | 'elevator' | 'arrive' | 'throw' | 'paper' | 'arcade' | 'pingpong' | 'cheer' | 'sit' | 'fridge' | 'pop' | 'key' | 'click' | 'buzz' | 'sent';
 export function sound(name: GameSound, at: THREE.Vector3, who?: string): void {
   for (const fn of game.listeners) fn(name, at, who);
 }

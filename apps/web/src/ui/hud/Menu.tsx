@@ -3,7 +3,7 @@ import { input } from '../../game/engine/input.ts';
 import { api } from '../../net/api.ts';
 import { useCanManage, useOffice } from '../../state/office.ts';
 import { KEY_LABEL, keyName, setPref, usePrefs, type ActionKey } from '../../state/prefs.ts';
-import { attempt, go, openSettings, useUi } from '../../state/ui.ts';
+import { attempt, go, openPhone, openSettings, useUi } from '../../state/ui.ts';
 import { FoundList, openSessions, useFinder } from '../finder.tsx';
 import { Icon, type IconName } from '../icons.tsx';
 import { Key, Slider } from '../kit.tsx';
@@ -16,12 +16,15 @@ export function Menu() {
 }
 
 function Open() {
+  const first = usePrefs((s) => s.camera === 'first');
   const view = useUi((s) => s.view), keys = usePrefs((s) => s.keys), volume = usePrefs((s) => s.volume), user = useOffice((s) => s.user), may = useCanManage();
   const [find, setFind] = useState(''), found = useFinder(find, find.trim() ? 40 : 400);
   const close = () => useUi.setState({ menu: false });
   const items: { icon: IconName; label: string; run: () => void }[] = [
     view === 'office' ? { icon: 'play', label: 'Back to the office', run: () => (close(), input.capture()) } : { icon: 'close', label: 'Close the menu', run: close },
     view === 'office' ? { icon: 'board', label: 'Dashboard', run: () => go('desk') } : { icon: 'building', label: 'Walk through the office', run: () => go('office') },
+    ...(view === 'office' ? [{ icon: 'eye' as const, label: first ? 'Leave first person' : 'First person', run: () => (setPref('camera', first ? 'third' : 'first'), close(), input.capture()) }] : []),
+    { icon: 'phone', label: 'Phone', run: () => (close(), openPhone()) },
     { icon: 'terminal', label: 'All sessions', run: () => openSessions() },
     ...(may ? [{ icon: 'person' as const, label: 'Hire someone', run: () => (close(), useUi.setState({ dialog: { kind: 'hire' } })) }] : []),
     { icon: 'map', label: 'Rooms and floors', run: () => go('desk', 'office') },

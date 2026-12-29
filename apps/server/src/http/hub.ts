@@ -81,7 +81,7 @@ export class Hub {
       if (m.t === 'ping') this.sendTo(c, { t: 'pong' });
       else if (m.t === 'watch' && Array.isArray(m.employeeIds)) c.watching = new Set(m.employeeIds.slice(0, 200).map(String));
     });
-    this.sendTo(c, { t: 'hello', user, version: '0.2.0', serverTime: new Date().toISOString() });
+    this.sendTo(c, { t: 'hello', user, version: '0.3.0', serverTime: new Date().toISOString() });
     this.load(c);
   }
 

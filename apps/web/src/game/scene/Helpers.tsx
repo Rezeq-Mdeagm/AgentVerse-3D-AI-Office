@@ -8,8 +8,8 @@ import { ball, box, cyl, finish, join, pipe, ring, type Vec3 } from '../kit/geo.
 import { surfaceMaterial } from '../kit/materials.ts';
 import type { WorldPlan } from '../world/plan.ts';
 
-/* Subagents are sticky notes on legs. Whoever calls one finds it sitting on the edge of the upper
- * screens, scribbling away. When its job is done, it hops off again. */
+/* A few subagents come in person, see teamwork.ts. When there is no room for more of them, the others
+ * are sticky notes on legs that sit on the edge of the upper screens and scribble away. */
 
 const INK = '#1d2740';
 /** Origin: where it sits. It looks towards +z. */
@@ -76,7 +76,8 @@ export function Helpers({ plan }: { plan: WorldPlan }) {
       for (const h of p.helpers) {
         const key = `${p.id}:${h.id}`;
         here.add(key);
-        if (notes.current.has(key)) continue;
+        // The first ones stand next to the desk in person. Notes are for the crowd behind them.
+        if (notes.current.has(key) || game.guests.has(key)) continue;
         const taken = new Set([...notes.current.values()].flatMap((n) => (n.owner === p.id && n.gone === null ? [n.slot] : [])));
         const slot = slots.findIndex((_, i) => !taken.has(i));
         if (slot < 0) continue;

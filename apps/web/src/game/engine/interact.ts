@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { useOffice } from '../../state/office.ts';
+import { usePrefs } from '../../state/prefs.ts';
 import { floorIdOf, placeText } from '../../state/where.ts';
 import { go, openSettings, toast, useUi } from '../../state/ui.ts';
 import type { Usable } from '../world/plan.ts';
@@ -143,6 +144,17 @@ export function setWalkCamera(m: 'third' | 'first'): void {
   lastWalk = m;
   useGame.setState({ mode: m, focus: null });
 }
+/** First person on or off. While you look at screens or from above, it counts from when you walk again. */
+export function switchView(m: 'third' | 'first'): void {
+  const now = useGame.getState().mode;
+  if (now === 'third' || now === 'first') setWalkCamera(m);
+  else lastWalk = m;
+}
+/** Close enough to talk. Everybody else gets a message on the phone. */
+export function isNear(id: string): boolean {
+  const a = game.actors.get(id), p = game.player;
+  return !!a && !!p && Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) < 4.5;
+}
 export function toggleOverview(): void {
   const g = useGame.getState();
   useGame.setState(g.mode === 'overview' ? { mode: lastWalk } : { mode: 'overview', focus: null, target: null });
@@ -209,7 +221,7 @@ export function goToPerson(id: string): boolean {
   const a = game.actors.get(id);
   if (!a) return false;
   a.settle();
-  if (useGame.getState().mode !== 'first') setWalkCamera('third');
+  setWalkCamera(usePrefs.getState().camera);
   // In front of a counter; at a desk a step behind and to the side, so both the person and the screens are in view.
   const sin = Math.sin(a.yaw), cos = Math.cos(a.yaw);
   const spots: [number, number][] = e.role === 'lead' ? [[-1.5, 0.25], [-1.7, -0.3], [-1.35, 0]] : [[1.15, 0.75], [1.15, -0.75], [1.5, 0], [1.2, 1.3], [1.2, -1.3], [0.4, 1.2], [0.4, -1.2], [-1.2, 0]];
@@ -235,7 +247,7 @@ export function goToRoom(id: string): boolean {
   }
   const d = w.doors.find((x) => x.roomId === id), r = w.rooms.find((x) => x.id === id);
   if (!r) return false;
-  if (useGame.getState().mode !== 'first') setWalkCamera('third');
+  setWalkCamera(usePrefs.getState().camera);
   // The front desk has no door: you step out of the elevator into it.
   p.placeAt(d ? { x: d.x - d.nx * 1.1, z: d.z - d.nz * 1.1, yaw: 0 } : { ...w.spawn });
   if (d) rig.face(r.x + r.w / 2, r.z + r.d / 2);

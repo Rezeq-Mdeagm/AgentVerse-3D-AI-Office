@@ -29,6 +29,7 @@ export default function Hud() {
       <Arrival />
       <Board />
       <Floors />
+      <Aim />
       <Prompt />
       <Ears />
       <Intro />
@@ -131,7 +132,9 @@ function Floors() {
   const floors = useOffice((s) => s.floors), all = useOffice((s) => s.employees), rooms = useOffice((s) => s.rooms), meetings = useOffice((s) => s.meetings), chosen = useGame((s) => s.floorId), focus = useGame((s) => s.mode === 'focus');
   const list2 = floorsOf({ floors }), here = chosen && floors[chosen] ? chosen : list2[0]?.id;
   const waiting = useMemo(() => new Set(list(all).filter((e) => tone(e) === 'needs-you').map((e) => floorIdOf(e, { rooms, floors, meetings }))), [all, rooms, floors, meetings]);
-  if (list2.length < 2 || focus) return null;
+  // The phone needs this corner while it is out.
+  const phone = useUi((s) => s.phone.open || s.toasts.some((t) => t.noteId));
+  if (list2.length < 2 || focus || phone) return null;
   return (
     <nav aria-label="Floors" className="pointer-events-auto absolute bottom-6 right-3 grid max-h-[60vh] gap-1 max-sm:bottom-auto max-sm:top-18 overflow-y-auto rounded-lg bg-sheet p-1 shadow-win">
       {[...list2].reverse().map((f) => (
@@ -193,6 +196,12 @@ function Prompt() {
   );
 }
 
+/** Where you look, in first person. */
+function Aim() {
+  const on = useGame((s) => s.mode === 'first' && s.locked);
+  return on ? <span aria-hidden className="absolute left-1/2 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_0_1.5px_rgb(15_21_34/0.55)]" /> : null;
+}
+
 /* ---------- the microphone ---------- */
 
 function Ears() {
@@ -234,7 +243,8 @@ function Intro() {
           <li>Click into the office to look around with the mouse. {k(keys.menu)} gives the mouse back.</li>
           <li>Next to someone, {k(keys.interact)} shows what you can do and {k(keys.screens)} shows their screens.</li>
           <li>Click any name in a list, and you stand next to that person. {k(keys.gesture)} is for a high five.</li>
-          <li>{k(keys.overview)} shows the office from above, {k(keys.camera)} changes the camera.</li>
+          <li>{k(keys.phone)} takes out your phone: write, approve and review from anywhere.</li>
+          <li>{k(keys.camera)} turns first person on or off, {k(keys.overview)} shows the office from above.</li>
         </ul>
       )}
       <Button look="primary" className="justify-self-start" onClick={() => {

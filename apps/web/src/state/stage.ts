@@ -1,4 +1,4 @@
-import { go, openEmployee } from './ui.ts';
+import { go, openEmployee, openPhone, useUi } from './ui.ts';
 
 /* The line between the 3D office and everything else. The dashboard works without
  * the game: it only asks for things here, and the office answers once it is loaded. */
@@ -10,6 +10,8 @@ export interface Stage {
   rideTo(floorId: string): void;
   leaveScreens(): void;
   toggleOverview(): void;
+  /** Whether you stand close enough to talk without a phone. */
+  isNear(id: string): boolean;
 }
 let stage: Stage | null = null;
 export const setStage = (s: Stage | null): void => void (stage = s);
@@ -30,6 +32,11 @@ export function visit(id: string, open = true): void {
   go('office');
   whenReady((s) => s.goToPerson(id));
   if (open) openEmployee(id);
+}
+/** Opens a conversation the way it would happen: face to face, or on the phone with somebody who is not here. */
+export function reach(id: string): void {
+  if (useUi.getState().view === 'office' && stage && !stage.isNear(id)) openPhone('chat', id);
+  else openEmployee(id);
 }
 /** Takes the elevator to a floor. */
 export function ride(floorId: string): void {

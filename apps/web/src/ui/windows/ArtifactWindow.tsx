@@ -14,15 +14,10 @@ import { Frame } from './Windows.tsx';
 /** A finished file: look at it, then approve it, reject it or ask for changes. */
 export function ArtifactWindow({ w, narrow }: { w: Win; narrow: boolean }) {
   const a = useOffice((s) => s.artifacts[w.ref]);
-  const [version, setVersion] = useState<number | null>(null), [versions, setVersions] = useState<ArtifactVersion[]>([]);
   useEffect(() => {
     if (!a) closeWindow(w.id);
   }, [a, w.id]);
-  useEffect(() => {
-    if (a) void api.versions(a.id).then(setVersions, () => undefined);
-  }, [a?.id, a?.version]);
   if (!a) return null;
-  const v = version ?? a.version;
   return (
     <Frame w={w} narrow={narrow} title={a.title} barClass="border-b border-rule bg-well py-1.5" bar={
       <div className="flex min-w-0 items-center gap-2.5 pl-3">
@@ -33,6 +28,20 @@ export function ArtifactWindow({ w, narrow }: { w: Win; narrow: boolean }) {
         </div>
       </div>
     }>
+      <ArtifactView a={a} />
+    </Frame>
+  );
+}
+
+/** Its versions, the file itself, and your decision. In a window or on the phone. */
+export function ArtifactView({ a }: { a: Artifact }) {
+  const [version, setVersion] = useState<number | null>(null), [versions, setVersions] = useState<ArtifactVersion[]>([]);
+  useEffect(() => {
+    void api.versions(a.id).then(setVersions, () => undefined);
+  }, [a.id, a.version]);
+  const v = version ?? a.version;
+  return (
+    <>
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-rule px-3 py-2 text-[14.5px]">
         <span>By <PersonLink id={a.employeeId} /></span>
         {versions.length > 1 && (
@@ -46,7 +55,7 @@ export function ArtifactWindow({ w, narrow }: { w: Win; narrow: boolean }) {
       </div>
       <div className="min-h-0 flex-1 overflow-auto"><Preview key={`${a.id}:${v}`} a={a} v={v} /></div>
       <ReviewBar a={a} />
-    </Frame>
+    </>
   );
 }
 

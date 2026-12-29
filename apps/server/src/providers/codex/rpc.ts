@@ -50,7 +50,7 @@ export class CodexServer {
   static async start(p: Program, env: NodeJS.ProcessEnv, cwd: string, log: Log): Promise<CodexServer> {
     const s = new CodexServer(p, env, cwd, log);
     try {
-      await s.call('initialize', { clientInfo: { name: 'agentverse', title: 'AgentVerse', version: '0.2.0' }, capabilities: { experimentalApi: true, requestAttestation: false } }, 30_000);
+      await s.call('initialize', { clientInfo: { name: 'agentverse', title: 'AgentVerse', version: '0.3.0' }, capabilities: { experimentalApi: true, requestAttestation: false } }, 30_000);
       s.write({ method: 'initialized' });
       return s;
     } catch (e) {

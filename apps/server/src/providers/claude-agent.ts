@@ -719,7 +719,7 @@ export class ClaudeAgentProvider implements AgentProvider {
   }
 
   private async base(): Promise<() => Options> {
-    const env: NodeJS.ProcessEnv = { ...this.config.shellEnv, CLAUDE_AGENT_SDK_CLIENT_APP: 'agentverse/0.2.0' };
+    const env: NodeJS.ProcessEnv = { ...this.config.shellEnv, CLAUDE_AGENT_SDK_CLIENT_APP: 'agentverse/0.3.0' };
     for (const k of PARENT_MARKS) delete env[k];
     // Sessions are listed by this process and written by the child, so both must look in the same folder.
     if (this.config.env.CLAUDE_CONFIG_DIR) env.CLAUDE_CONFIG_DIR = this.config.env.CLAUDE_CONFIG_DIR;

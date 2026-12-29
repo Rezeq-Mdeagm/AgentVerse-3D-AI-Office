@@ -18,7 +18,7 @@ interface Place {
   seated: boolean;
   lift: number;
   action: Action;
-  kind: 'desk' | 'counter' | 'meeting' | 'break' | 'stand';
+  kind: 'desk' | 'counter' | 'meeting' | 'break' | 'stand' | 'visit';
 }
 
 const CHEER_S = 5;
@@ -71,7 +71,12 @@ export class Actor {
   private stride: number;
   private speed = 0;
   /** A short reaction to something the CEO did. It never touches the agent. */
-  reaction: { action: Action; at: number; until: number; touch: THREE.Vector3 | null; push: { x: number; z: number } | null; spin: number; yaw: number } | null = null;
+  reaction: { action: Action; at: number; until: number; touch: THREE.Vector3 | null; push: { x: number; z: number } | null; spin: number; yaw: number; face: string | null; phone: boolean } | null = null;
+  /** The colleague they walk over to, and the place next to them. */
+  visiting: { id: string; at: Point } | null = null;
+  /** On the phone with a colleague who is too far away. */
+  phone: 'call' | null = null;
+  private talkUntil = 0;
   private readonly aim = new THREE.Vector3();
   private nextPlan = 0;
   private breakUntil = 0;
@@ -79,7 +84,7 @@ export class Actor {
   private actionAt = 0;
   chair: { x: number; z: number; yaw: number } | null = null;
   /** Shown above the head for a moment, for example after a high five. */
-  quip: { text: string; until: number } | null = null;
+  quip: { text: string; until: number; real?: boolean } | null = null;
   cup = false;
   lod = 0;
   private lookYaw = 0;
@@ -176,10 +181,19 @@ export class Actor {
     return s ? { key: s.id, at: s.at, from: s.from, seated: s.seated, lift: s.lift, action: s.action, kind: 'break' } : null;
   }
 
+  private visitPlace(): Place | null {
+    const v = this.visiting, b = v && game.actors.get(v.id);
+    if (!v || !b) return null;
+    return { key: `visit:${this.id}`, at: { ...v.at, yaw: Math.atan2(b.pos.x - v.at.x, b.pos.z - v.at.z) }, from: v.at, seated: false, lift: 0, action: 'listen', kind: 'visit' };
+  }
+  arrivedAt(id: string): boolean {
+    return this.phase === 'there' && this.place?.kind === 'visit' && this.visiting?.id === id;
+  }
+
   private plan(e: Employee, w: WorldPlan, meetings: Meeting[], now: number, age: number): void {
     const desk = this.deskPlace(e, w);
     const idle = e.role !== 'lead' && ((e.status === 'idle' && age > 12) || (e.status === 'completed' && age > 25));
-    let want = this.meetingPlace(e, w, meetings) ?? (idle && !this.talkingToCeo() ? this.breakPlace(w, now) : null) ?? desk;
+    let want = this.visitPlace() ?? this.meetingPlace(e, w, meetings) ?? (idle && !this.talkingToCeo() ? this.breakPlace(w, now) : null) ?? desk;
     if (!idle) this.breakUntil = 0;
     if (!want) {
       // No desk yet: waits near the entrance.
@@ -268,7 +282,7 @@ export class Actor {
         action = 'idle';
       } else {
         const dx = next.x - this.pos.x, dz = next.z - this.pos.z, d = Math.hypot(dx, dz);
-        this.speed = hurry ? 2.5 : 1.25;
+        this.speed = this.visiting ? 3.1 : hurry ? 2.5 : 1.25;
         const step = Math.min(d, this.speed * dt);
         if (d > 0.001) {
           this.pos.x += (dx / d) * step;
@@ -295,7 +309,8 @@ export class Actor {
       seated = place.seated && !up;
       action = place.kind === 'desk' || place.kind === 'counter' ? actionFor(e, age) : place.action;
       let yaw = place.at.yaw;
-      const talking = this.talkingToCeo() && game.player;
+      if (now < this.talkUntil) action = 'talk';
+      const talking = this.talkingToCeo() && game.player && place.kind !== 'visit';
       const calm = !hurry && e.status !== 'offline';
       if (talking && calm) {
         const to = Math.atan2(game.player!.pos.x - this.pos.x, game.player!.pos.z - this.pos.z);
@@ -309,14 +324,16 @@ export class Actor {
         this.yaw = k < 1 ? r.yaw + (1 - (1 - k) ** 2.2) * r.spin * Math.PI * 2 : turn(this.yaw, yaw, 3 * dt);
       } else {
         // Whoever gets a high five turns around for it, even in the middle of work.
-        if (r && r.action !== 'slapped' && r.action !== 'listen' && game.player && place.kind !== 'meeting') yaw = Math.atan2(game.player.pos.x - this.pos.x, game.player.pos.z - this.pos.z);
+        const other = r?.face ? (game.actors.get(r.face) ?? game.guests.get(r.face)) : undefined;
+        if (other) yaw = Math.atan2(other.pos.x - this.pos.x, other.pos.z - this.pos.z);
+        else if (r && !r.phone && r.action !== 'slapped' && r.action !== 'listen' && game.player && place.kind !== 'meeting') yaw = Math.atan2(game.player.pos.x - this.pos.x, game.player.pos.z - this.pos.z);
         this.yaw = turn(this.yaw, yaw, (r ? 11 : 6) * dt);
       }
       if (place.kind === 'desk') this.chair = { x: place.at.x, z: place.at.z, yaw: this.yaw };
     }
     if (this.reaction) {
       if (now > this.reaction.until) this.reaction = null;
-      else action = this.reaction.action;
+      else if (!this.reaction.phone) action = this.reaction.action;
     }
 
     const m = this.motion;
@@ -335,7 +352,10 @@ export class Actor {
       m.stride = this.stride;
       m.lookYaw = this.lookYaw;
       m.lookPitch = this.lookPitch;
-      m.speaking = (game.speaking.get(this.id) ?? 0) > 0.02;
+      m.speaking = (game.speaking.get(this.id) ?? 0) > 0.02 || now < this.talkUntil;
+      m.phone = this.phone ?? (this.reaction?.phone ? 'look' : null);
+      m.tap = 0;
+      m.wide = this.thing;
       m.aim = this.reaction?.touch ? toLocal(this.reaction.touch, this.pos, this.yaw, this.body.mesh.scale.y, this.aim) : null;
       m.push = this.reaction?.push ? { x: this.reaction.push.x * Math.cos(this.yaw) - this.reaction.push.z * Math.sin(this.yaw), z: this.reaction.push.x * Math.sin(this.yaw) + this.reaction.push.z * Math.cos(this.yaw) } : null;
       this.poser.update(m, this.lod === 0 ? dt : this.lod === 1 ? 1 / 24 : 1 / 9);
@@ -360,6 +380,9 @@ export class Actor {
         }
       }
     }
+    // A glance at a tool that has just come along.
+    const tool = game.tools.get(this.id);
+    if (tool && game.time - tool.at < 1.3) yaw = -0.85;
     const k = 1 - Math.exp(-5 * dt);
     this.lookYaw += (yaw - this.lookYaw) * k;
     this.lookPitch += (pitch - this.lookPitch) * k;
@@ -377,8 +400,14 @@ export class Actor {
     this.met = game.time;
   }
 
-  react(action: Action, seconds: number, quip?: string, o: { touch?: THREE.Vector3; push?: { x: number; z: number }; spin?: number } = {}): void {
-    this.reaction = { action, at: game.time, until: game.time + seconds, touch: o.touch ?? null, push: o.push ?? null, spin: o.spin ?? 0, yaw: this.yaw };
+  /** Words that were really written, said to somebody here or into a phone. */
+  say(text: string, seconds: number, to?: string): void {
+    this.talkUntil = game.time + seconds;
+    this.quip = { text, until: game.time + seconds, real: true };
+    if (to) this.reaction = { action: 'talk', at: game.time, until: game.time + seconds, touch: null, push: null, spin: 0, yaw: this.yaw, face: to, phone: false };
+  }
+  react(action: Action, seconds: number, quip?: string, o: { face?: string; phone?: boolean; touch?: THREE.Vector3; push?: { x: number; z: number }; spin?: number } = {}): void {
+    this.reaction = { action, at: game.time, until: game.time + seconds, touch: o.touch ?? null, push: o.push ?? null, spin: o.spin ?? 0, yaw: this.yaw, face: o.face ?? null, phone: !!o.phone };
     if (quip) this.quip = { text: quip, until: game.time + Math.max(2.6, seconds) };
   }
 }

@@ -4,7 +4,7 @@ import { useGame } from '../../game/engine/state.ts';
 import { list, useCanManage, useOffice } from '../../state/office.ts';
 import { keyName, setPref, usePrefs } from '../../state/prefs.ts';
 import { withStage } from '../../state/stage.ts';
-import { go, useUi } from '../../state/ui.ts';
+import { go, togglePhone, useUi } from '../../state/ui.ts';
 import { Icon } from '../icons.tsx';
 import { IconButton, Key, cx } from '../kit.tsx';
 
@@ -27,7 +27,7 @@ export function countText(n: ReturnType<typeof useCounts>): string {
 /** The bar with everything that is always at hand, in the office and in the dashboard. */
 export function TopBar({ desk }: { desk?: boolean }) {
   const unread = useOffice((s) => list(s.notifications).filter((n) => !n.readAt).length);
-  const inbox = useUi((s) => s.inbox), muted = usePrefs((s) => s.muted), keys = usePrefs((s) => s.keys), link = useOffice((s) => s.link);
+  const phone = useUi((s) => s.phone.open), first = usePrefs((s) => s.camera === 'first'), muted = usePrefs((s) => s.muted), keys = usePrefs((s) => s.keys), link = useOffice((s) => s.link);
   const may = useCanManage();
   const mode = useGame((s) => s.mode);
   return (
@@ -37,11 +37,12 @@ export function TopBar({ desk }: { desk?: boolean }) {
       <span className="h-6 w-px bg-rule" />
       {desk ? <IconButton icon="building" label="Walk through the office" onClick={() => go('office')} /> : (
         <>
+          <IconButton icon="eye" label={`${first ? 'Leave first person' : 'First person'} (${keyName(keys.camera)})`} active={first} onClick={() => setPref('camera', first ? 'third' : 'first')} />
           <IconButton icon="map" label={`Look from above (${keyName(keys.overview)})`} active={mode === 'overview'} onClick={() => withStage((s) => s.toggleOverview())} />
           <IconButton icon="board" label="Open the dashboard" onClick={() => go('desk')} />
         </>
       )}
-      <IconButton icon="bell" label={unread ? `Inbox, ${unread} new` : 'Inbox'} badge={unread} active={inbox} onClick={() => useUi.setState({ inbox: !inbox })} />
+      <IconButton icon="phone" label={unread ? `Phone, ${unread} new (${keyName(keys.phone)})` : `Phone (${keyName(keys.phone)})`} badge={unread} active={phone} onClick={togglePhone} />
       <IconButton icon={muted ? 'mute' : 'sound'} label={muted ? 'Turn the sound on' : 'Turn all sound off'} onClick={() => setPref('muted', !muted)} />
       <IconButton icon="menu" label={`Menu (${keyName(keys.menu)})`} onClick={() => useUi.setState({ menu: true })} />
     </div>

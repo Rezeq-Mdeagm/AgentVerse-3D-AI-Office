@@ -93,7 +93,9 @@ test('walking, jumping, looking around and the menu', async () => {
   await page.keyboard.press('Space');
   await expect(page.getByRole('button', { name: 'Stand up' })).toBeHidden();
   await page.keyboard.press('KeyV');
+  await expect(page.getByRole('button', { name: /^Leave first person/ })).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('KeyV');
+  await expect(page.getByRole('button', { name: /^First person/ })).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('KeyM');
   await expect(page.getByText('Click a person or a room to go there')).toBeVisible();
   await page.keyboard.press('KeyM');
@@ -189,6 +191,7 @@ test('something else said while a request is open drops the request', async () =
   await expect(file(e.name).getByRole('log')).toContainText('Got it. Tell me when you want me to start.', { timeout: 30_000 });
   await expect.poll(async () => (await state()).employees.find((x) => x.id === e.id)?.status).toBe('completed');
   expect((await state()).approvals.filter((a) => a.employeeId === e.id && a.status === 'pending')).toEqual([]);
+  await closeFile(e.name);
 });
 
 test('the lead at the front desk chats, looks into the folders and calls somebody', async () => {
@@ -201,21 +204,54 @@ test('the lead at the front desk chats, looks into the folders and calls somebod
   await say('Claude', `Ask ${e.name} to write the release notes.`);
   // You said whom to call, so nobody asks you again.
   await expect(file('Claude').getByRole('log')).toContainText(`${e.name} has it now`);
+  // In the office, one of them tells the other one: next to the desk, or on the phone.
+  await expect(page.locator('.tag-says[data-game=talk]')).toHaveText('Write the release notes', { timeout: 60_000 });
   await expect.poll(async () => (await task('Write the release notes'))?.status, { timeout: 60_000 }).toBe('done');
   expect(await task('Write the release notes')).toMatchObject({ employeeId: e.id, createdByEmployeeId: lead.id });
   await closeFile('Claude');
 });
 
-test('subagents sit with whoever called them, and leave when they are done', async () => {
+test('subagents stand with whoever called them, and leave when they are done', async () => {
   const e = await who(/rounding/);
   await goTo(e.name);
   await say(e.name, 'Go through the whole project and tell me what is missing');
   const notes = file(e.name).getByRole('list', { name: 'Subagents at work' });
   await expect(notes.getByRole('listitem')).toHaveCount(3);
   await expect(notes).toContainText('Find missing tests');
+  await expect(page.locator('.tag-guest')).toHaveCount(3);
   await expect(notes).toBeHidden({ timeout: 60_000 });
   await expect(file(e.name).getByRole('log')).toContainText('All three are back');
   await closeFile(e.name);
+});
+
+test('whatever is far away happens on the phone', async () => {
+  const e = await who(/login endpoint/), phone = page.getByRole('dialog', { name: 'Phone' });
+  await context.request.post(`/api/employees/${e.id}/messages`, { data: { text: 'Add a rate limiter' } });
+  // The phone looks up from the edge of the screen. A click opens what it is about.
+  await page.getByRole('status', { name: 'Phone' }).getByRole('button', { name: `${e.name} needs your approval` }).click({ timeout: 60_000 });
+  await expect(phone).toContainText(e.name);
+  await phone.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(phone.getByRole('log')).toContainText(/Approved: Create .*rate-limiter\.mjs/);
+  await phone.getByLabel(`Message to ${e.name}`, { exact: true }).fill('What is the weather like?');
+  await page.keyboard.press('Enter');
+  await expect(phone.getByRole('log')).toContainText('Got it. Tell me when you want me to start.', { timeout: 60_000 });
+  await phone.getByRole('button', { name: 'Home', exact: true }).click();
+  await phone.getByRole('button', { name: /^Requests/ }).click();
+  await expect(phone).toContainText('Nobody waits for you');
+  await phone.getByRole('button', { name: 'Back' }).click();
+  await phone.getByRole('button', { name: 'First person' }).click();
+  await expect(phone.getByRole('button', { name: 'First person' })).toHaveAttribute('aria-pressed', 'true');
+  await phone.getByRole('button', { name: 'First person' }).click();
+  await phone.getByRole('button', { name: 'Messages' }).click();
+  await phone.getByRole('button', { name: new RegExp(`^${e.name}`) }).click();
+  await phone.getByRole('button', { name: `Go to ${e.name}` }).click();
+  await expect(phone).toBeHidden();
+  await expect(file(e.name)).toBeVisible();
+  await closeFile(e.name);
+  await page.keyboard.press('KeyP');
+  await expect(phone).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(phone).toBeHidden();
 });
 
 test('hiring needs nothing but a description', async () => {
