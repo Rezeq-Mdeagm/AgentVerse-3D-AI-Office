@@ -81,3 +81,8 @@ export function forSpeech(s: string, max = 900): string {
   const cut = t.slice(0, max), end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
   return `${end > max * 0.4 ? cut.slice(0, end + 1) : cut} The rest is on my screen.`;
 }
+
+/** Cuts text into sentences for reading aloud. Numbers such as 2.5 stay whole. */
+export function sentences(s: string): string[] {
+  return s.split(/(?<=[.!?؟]["'”’»)]*)\s+|(?<=[。！？])/u).filter((x) => /[\p{L}\p{N}]/u.test(x));
+}

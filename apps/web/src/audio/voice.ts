@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { SPEECH_SAMPLE_RATE, forSpeech, hashString, isQuestion, type AgentEvent, type Employee, type VoiceOptions } from '@agentverse/shared';
+import { SPEECH_SAMPLE_RATE, forSpeech, hashString, isQuestion, sentences, type AgentEvent, type Employee, type VoiceOptions } from '@agentverse/shared';
 import { ApiFailure, api } from '../net/api.ts';
 import { onLiveEvents, useOffice } from '../state/office.ts';
 import { usePrefs } from '../state/prefs.ts';
@@ -108,7 +108,7 @@ const loudness = (id: string): number => {
 function browserSpeech(e: Employee, text: string): Promise<void> {
   if (!('speechSynthesis' in window)) throw new Error('This browser has no voices. Choose server voices in the settings, or read the answer.');
   // Long texts are cut off by some browsers, so they are read sentence by sentence.
-  const parts = text.match(/[^.!?]+[.!?]*\s*/g) ?? [text];
+  const parts = sentences(text);
   const p = usePrefs.getState();
   let stopped = false;
   return new Promise((resolve) => {

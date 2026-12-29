@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeUse, isQuestion,
+import { describeUse, isQuestion, sentences,
   STARTER_ROOMS, checkPlan, clip, deriveStatus, deskCapacity, deskSlots, doorOf, estimateCost, footprint, isTestCommand, overlaps, priceFor, seatOf, slugify, spawnPoint, suggestSpot, toolCategory,
   type Room, type StatusInputs,
 } from '../src/index.ts';
@@ -104,6 +104,10 @@ describe('small helpers', () => {
   it('knows a question when it hears one', () => {
     for (const q of ['Alex, how is the login going?', 'what is left', 'ما هي حالة المشروع؟', 'Is it done']) expect(isQuestion(q), q).toBe(true);
     for (const q of ['Please fix this issue and run the tests again.', 'Stop', 'Alex, write a report']) expect(isQuestion(q), q).toBe(false);
+  });
+  it('cuts text into sentences for reading aloud', () => {
+    expect(sentences('Version 2.5 is out. "Is it good?" Yes! .')).toEqual(['Version 2.5 is out.', '"Is it good?"', 'Yes!']);
+    expect(sentences('أنا أعمل الآن. هل تريد شيئا؟ نعم')).toEqual(['أنا أعمل الآن.', 'هل تريد شيئا؟', 'نعم']);
   });
   it('clips text without breaking emoji', () => {
     expect(clip('ab😀cd', 4)).toBe('ab…');
