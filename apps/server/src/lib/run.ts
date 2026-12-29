@@ -1,4 +1,5 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessByStdio } from 'node:child_process';
+import type { Readable } from 'node:stream';
 import { abortError } from './async.ts';
 
 export interface RunResult {
@@ -38,15 +39,22 @@ function killTree(pid: number): void {
   }
 }
 
+function startShell(command: string, cwd: string, env: NodeJS.ProcessEnv): ChildProcessByStdio<null, Readable, Readable> {
+  const stdio: ['ignore', 'pipe', 'pipe'] = ['ignore', 'pipe', 'pipe'];
+  if (process.platform !== 'win32') return spawn(command, { cwd, env, shell: true, detached: true, stdio });
+  // cmd.exe answers in the character set it was started with, which is an old one. So a first cmd.exe
+  // switches to UTF-8 and starts a second one. The command travels through the environment, where
+  // its quotes and special signs stay as they are.
+  return spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/v:on', '/s', '/c', '"chcp 65001 >nul & cmd /d /v:off /s /c !AGENTVERSE_LINE!"'], { cwd, env: { ...env, AGENTVERSE_LINE: `"${command}"` }, windowsVerbatimArguments: true, windowsHide: true, stdio });
+}
+
 const HEAD = 60_000, TAIL = 60_000;
 
 /** Runs a shell command in a folder, streams its output and stops the whole process tree on abort. */
 export function runCommand(command: string, opts: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs: number; signal?: AbortSignal; onOutput?: (text: string) => void }): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     if (opts.signal?.aborted) return reject(abortError());
-    // Windows commands answer in an old character set unless they are told otherwise.
-    const line = process.platform === 'win32' ? `chcp 65001 >nul & ${command}` : command;
-    const child = spawn(line, { cwd: opts.cwd, env: commandEnv(opts.env), shell: true, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = startShell(command, opts.cwd, commandEnv(opts.env));
     let head = '', tail = '', dropped = 0, timedOut = false, aborted = false;
     const add = (s: string) => {
       opts.onOutput?.(s);

@@ -50,7 +50,7 @@ describe.each(KINDS)('$provider adapter over HTTP', ({ provider, make, env, mode
     expect(live.filter((d) => d.kind === 'command').map((d) => 'text' in d && d.text).join('')).toBe('node hello.mjs');
     // The second request has to carry the result of the first tool.
     expect(JSON.stringify(fake!.calls.filter((c) => c.body)[1]!.body)).toContain('Created hello.mjs');
-    expect(o!.of('turn.ended').at(-1)).toMatchObject({ outcome: 'success', modelCalls: 3 });
+    expect(await o!.until('the turn is written down', () => o!.of('turn.ended').at(-1))).toMatchObject({ outcome: 'success', modelCalls: 3 });
     if (model) expect(task.costUsd).toBeGreaterThan(0);
     else expect((await o!.now(alex.id)).stats.costIncomplete).toBe(true);
   });

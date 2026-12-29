@@ -10,6 +10,11 @@ describe('commands that agents run', () => {
     expect((await run(`node -e "console.log('шалом שלום')"`)).output.trim()).toBe('шалом שלום');
   });
 
+  it('passes on quotes and special signs untouched', async () => {
+    expect((await run(`node -e "console.log('a & b | c > d % ! ^')" && echo "x & y"`)).output.trim().split(/\r?\n/)).toEqual(['a & b | c > d % ! ^', expect.stringContaining('x & y')]);
+    expect((await run(`"${process.execPath}" -e "console.log('ok')"`)).output.trim()).toBe('ok');
+  });
+
   it('reports the exit code and both outputs', async () => {
     const r = await run(`node -e "console.log('out'); console.error('err'); process.exit(3)"`);
     expect(r).toMatchObject({ exitCode: 3, timedOut: false });

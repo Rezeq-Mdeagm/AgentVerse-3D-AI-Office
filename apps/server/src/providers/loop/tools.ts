@@ -54,7 +54,7 @@ const defs = {
     writes: true,
   },
   run_command: {
-    description: `Run a shell command in the project folder and return its output. The shell is ${process.platform === 'win32' ? 'cmd.exe on Windows' : '/bin/sh'}. It has no terminal, so avoid interactive commands.`,
+    description: `Run a shell command in the project folder and return its output. The shell is ${process.platform === 'win32' ? 'cmd.exe on Windows, so give one line and join commands with &&' : '/bin/sh'}. It has no terminal, so avoid interactive commands.`,
     schema: z.object({ command: z.string(), timeout_seconds: z.number().int().min(1).max(900).default(120) }),
     writes: true,
   },
