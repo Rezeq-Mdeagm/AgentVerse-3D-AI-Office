@@ -23,11 +23,13 @@ This is Claude Code itself. AgentVerse starts one Claude Code program per employ
 npm run claude
 ```
 
-Type `/login` and follow the steps. If you already use Claude Code on this computer, you are signed in already. Work of your employees then counts towards the limits of your Claude plan, like any other use of Claude Code. Anthropic explains how that works in its [help centre](https://support.claude.com/en/articles/15036540).
+Type `/login` and follow the steps. You need a paid Claude plan or a Console account: the free plan [does not include Claude Code](https://code.claude.com/docs/en/setup#authenticate). If you already use Claude Code on this computer, you are signed in already. Work of your employees then counts towards the limits of your Claude plan, like any other use of Claude Code. Anthropic explains how that works in its [help centre](https://support.claude.com/en/articles/15036540).
 
 **Or use an API key.** Enter an [Anthropic API key](https://platform.claude.com/settings/keys) under **Settings, Agents and keys, Claude Agent**. This is the way to go when other people use your office: Anthropic does not allow products to offer claude.ai login to others [unless that was approved](https://code.claude.com/docs/en/agent-sdk/overview).
 
 `ANTHROPIC_API_KEY` in the `.env` file is on purpose not passed on to Claude Agent. Claude Code would prefer the key over your sign-in, and you would pay for API use without noticing. A key that is set in the terminal where you start AgentVerse is passed on, just as it is when you start Claude Code there.
+
+**On Windows,** install [Git for Windows](https://git-scm.com/downloads/win) so that Claude Code can use Bash. Without it, commands run in PowerShell.
 
 **What your project already has applies here too:** `CLAUDE.md`, skills, hooks, permission rules and MCP servers, from the project and from your own Claude Code settings.
 
