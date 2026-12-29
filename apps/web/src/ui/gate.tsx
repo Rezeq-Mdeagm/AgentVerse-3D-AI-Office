@@ -53,11 +53,11 @@ function Porch({ children }: { children: ReactNode }) {
     <div className="h-full overflow-y-auto bg-paper">
       <div className="mx-auto grid min-h-full max-w-[440px] content-center gap-6 px-5 py-10">
         <Wordmark className="text-[30px]" />
-        <div className="relative">
-          <div className="pointer-events-none absolute inset-x-6 bottom-full flex translate-y-[9px] justify-between" aria-hidden>
-            {CREW.map((a, i) => <Portrait key={i} look={a} size={i % 2 ? 40 : 46} className="translate-y-0 self-end rounded-b-none" />)}
+        <div className="relative mt-10">
+          <div className="pointer-events-none absolute inset-x-6 bottom-full flex items-end justify-between" aria-hidden>
+            {CREW.map((a, i) => <Portrait key={i} look={a} size={i % 2 ? 40 : 46} className="rounded-b-none" />)}
           </div>
-          <main className="relative mt-11 grid gap-5 rounded-lg bg-sheet p-6 shadow-win">{children}</main>
+          <main className="relative grid gap-5 rounded-lg bg-sheet p-6 shadow-win">{children}</main>
         </div>
       </div>
     </div>

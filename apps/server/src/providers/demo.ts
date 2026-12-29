@@ -309,10 +309,12 @@ class DemoSession implements AgentSession {
     this.ctx.emit({ type: 'turn-start' });
     let text = '';
     try {
-      const working = ['task', 'handoff'].includes(input.mode) || /\b(build|start|make|create|write|implement|fix|run|test)\b/i.test(input.text);
+      // Notes from the office stand in brackets in front of what was said.
+      const said = input.text.replace(/^(\s*\[[^\]]*\]\s*)+/, '');
+      const working = ['task', 'handoff'].includes(input.mode) || /\b(build|start|make|create|write|implement|fix|run|test)\b/i.test(said);
       if (input.mode === 'meeting') text = await this.say(`Demo reply for the meeting. ${this.status()}`);
       else if (working) text = await this.job();
-      else text = await this.say(`Demo mode: I am scripted, so I cannot act on "${oneLine(input.text, 90)}". ${this.status()}`);
+      else text = await this.say(`Demo mode: I am scripted, so I cannot act on "${oneLine(said, 90)}". ${this.status()}`);
       this.ctx.emit({ type: 'turn-end', outcome: 'success', text });
     } catch (e) {
       if (isAbort(e) || abort.signal.aborted) this.ctx.emit({ type: 'turn-end', outcome: 'interrupted', text });

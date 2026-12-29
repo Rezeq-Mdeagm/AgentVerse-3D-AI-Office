@@ -122,11 +122,11 @@ function Intro() {
     <section aria-label="How to move" className="pointer-events-auto absolute bottom-24 left-1/2 grid w-[min(30rem,calc(100vw-1.5rem))] -translate-x-1/2 gap-3 rounded-lg bg-sheet p-4 shadow-win">
       <h2 className="text-[20px]">Welcome to your office</h2>
       {coarse ? <p>Walk with the stick on the left and drag anywhere else to look around. Tap a person to talk.</p> : (
-        <ul className="grid gap-1.5">
-          <li className="flex flex-wrap items-center gap-1">{k(keys.forward)}{k(keys.left)}{k(keys.back)}{k(keys.right)} to walk, {k(keys.run)} to run, {k(keys.jump)} to jump</li>
+        <ul className="grid gap-1.5 leading-7">
+          <li>{k(keys.forward)} {k(keys.left)} {k(keys.back)} {k(keys.right)} walk, {k(keys.run)} runs, {k(keys.jump)} jumps</li>
           <li>Click into the office to look around with the mouse. {k(keys.menu)} gives the mouse back.</li>
-          <li className="flex flex-wrap items-center gap-1">Walk up to someone and press {k(keys.interact)}, or look at their screens with {k(keys.screens)}</li>
-          <li className="flex flex-wrap items-center gap-1">{k(keys.overview)} shows the office from above, {k(keys.camera)} changes the camera</li>
+          <li>Next to someone, {k(keys.interact)} shows what you can do and {k(keys.screens)} shows their screens.</li>
+          <li>{k(keys.overview)} shows the office from above, {k(keys.camera)} changes the camera.</li>
         </ul>
       )}
       <Button look="primary" className="justify-self-start" onClick={() => {

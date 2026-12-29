@@ -178,5 +178,5 @@ export function Markdown({ text, className }: { text: string; className?: string
   return <div className={cx('prose-agent', className)} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-export const Key = ({ children }: { children: ReactNode }) => <kbd className="inline-grid min-w-6 place-items-center rounded border border-b-2 border-rule bg-sheet px-1.5 font-head text-[13px] font-medium leading-5 text-ink">{children}</kbd>;
+export const Key = ({ children }: { children: ReactNode }) => <kbd className="inline-grid min-w-6 place-items-center align-middle rounded border border-b-2 border-rule bg-sheet px-1.5 font-head text-[13px] font-medium leading-5 text-ink">{children}</kbd>;
 export const DemoBadge = () => <span title="Scripted. Nothing this employee says or does comes from an AI model." className="rounded bg-ink3/20 px-1.5 text-[12.5px] leading-5 text-ink2">demo</span>;

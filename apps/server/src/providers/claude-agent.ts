@@ -604,7 +604,7 @@ class ObservedSession implements AgentSession {
 }
 
 function hintFor(text: string): string | undefined {
-  if (/not logged in|please run \/login|invalid api key|authentication|oauth|401/i.test(text)) return 'Sign in by running "claude" in a terminal, or add an API key under Settings, Providers.';
+  if (/not logged in|please run \/login|invalid api key|authentication|oauth|401/i.test(text)) return 'Sign in by running "claude" in a terminal, or add an API key in the settings, under Agents and keys.';
   if (/ENOENT|not found|native binary/i.test(text)) return 'Claude Code could not be started. Run "npm install" again, or set CLAUDE_CODE_PATH.';
   if (/no conversation found/i.test(text)) return 'The stored conversation is gone. Start a new session.';
   return undefined;

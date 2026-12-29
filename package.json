@@ -14,7 +14,7 @@
   "scripts": {
     "dev": "concurrently -k -n server,web -c blue,green \"npm run dev -w @agentverse/server\" \"npm run dev -w @agentverse/web\"",
     "build": "npm run build -w @agentverse/web && npm run build -w @agentverse/server",
-    "start": "node apps/server/dist/index.js",
+    "start": "node scripts/start.mjs",
     "typecheck": "npm run typecheck -w @agentverse/shared && npm run typecheck -w @agentverse/server && npm run typecheck -w @agentverse/web",
     "test": "vitest run",
     "test:watch": "vitest",

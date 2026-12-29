@@ -40,7 +40,7 @@ export class AnthropicProvider implements AgentProvider {
 
   private async sdk(): Promise<Anthropic> {
     const apiKey = await this.settings.get('apiKey');
-    if (!apiKey) throw new AppError(409, 'No Anthropic API key is set.', { hint: 'Add one under Settings, Providers.' });
+    if (!apiKey) throw new AppError(409, 'No Anthropic API key is set.', { hint: 'Add one in the settings, under Agents and keys.' });
     return new Anthropic({ apiKey, authToken: null, baseURL: (await this.settings.get('baseUrl')) ?? undefined, maxRetries: 3 });
   }
 
@@ -109,7 +109,7 @@ export class OpenAiProvider implements AgentProvider {
 
   async sdk(): Promise<OpenAI> {
     const apiKey = await this.settings.get('apiKey');
-    if (!apiKey) throw new AppError(409, 'No OpenAI API key is set.', { hint: 'Add one under Settings, Providers.' });
+    if (!apiKey) throw new AppError(409, 'No OpenAI API key is set.', { hint: 'Add one in the settings, under Agents and keys.' });
     return new OpenAI({ apiKey, baseURL: (await this.settings.get('baseUrl')) ?? undefined, maxRetries: 3 });
   }
 
@@ -167,7 +167,7 @@ export class CompatibleProvider implements AgentProvider {
 
   private async sdk(): Promise<OpenAI> {
     const baseURL = await this.settings.get('baseUrl');
-    if (!baseURL) throw new AppError(409, 'No server address is set.', { hint: 'Add one under Settings, Providers.' });
+    if (!baseURL) throw new AppError(409, 'No server address is set.', { hint: 'Add one in the settings, under Agents and keys.' });
     return new OpenAI({ baseURL, apiKey: (await this.settings.get('apiKey')) ?? 'not-needed', maxRetries: 2 });
   }
 
