@@ -1,8 +1,8 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { STATUS_LABEL, STATUS_TONE, baseName, describeEvent, formatDuration, formatTokens, isBusy, isBuildCommand, isTestCommand, oneLine, type AgentEvent, type Artifact, type Employee, type EventOf } from '@agentverse/shared';
 import { api } from '../../net/api.ts';
-import { list, useLive, useOffice } from '../../state/office.ts';
-import { MONITORS, openArtifact, openMonitor, type MonitorId } from '../../state/ui.ts';
+import { list, proposalOf, useLive, useOffice } from '../../state/office.ts';
+import { MONITORS, openArtifact, openEmployee, openMonitor, type MonitorId } from '../../state/ui.ts';
 import { Code, Diff, Terminal } from '../code.tsx';
 import { Icon, type IconName } from '../icons.tsx';
 import { Button, Markdown, agoText, cx, useNow } from '../kit.tsx';
@@ -90,15 +90,17 @@ export function CodeScreen({ e, small }: { e: Employee; small?: boolean }) {
   const runs = useMemo(() => runsOf(events), [events]);
   const file = changes.find((c) => c.seq === pick) ?? changes.findLast((c) => c.diff) ?? changes[changes.length - 1];
   const live = pick === null ? s?.code : null;
+  // What waits for your permission is on the screen too, but never looks as if it had happened.
+  const asks = useOffice((x) => proposalOf(x.approvals, e.id)), wants = !live && pick === null && asks?.detail.diff ? asks.detail : null, order = !s?.command && shown === null ? asks?.detail.command : undefined;
   const run = runs.find((r) => r.id === shown) ?? runs[runs.length - 1];
   const failed = run?.end && !run.end.ok;
   const lastTest = runs.findLast((r) => r.test && r.end), lastBuild = runs.findLast((r) => r.build && r.end), lastGit = runs.findLast((r) => r.git && r.end);
   if (small) return (
     <div className="grid h-full grid-rows-[1fr_auto]">
       <div className="overflow-hidden py-2">
-        {live ? <div className="flex h-full flex-col justify-end overflow-hidden px-2"><Code text={live.text.split('\n').slice(-12).join('\n')} path={live.path ?? ''} /></div> : file?.diff ? <Diff diff={file.diff.split('\n').slice(0, 14).join('\n')} /> : <Quiet>No files changed yet</Quiet>}
+        {live ? <div className="flex h-full flex-col justify-end overflow-hidden px-2"><Code text={live.text.split('\n').slice(-12).join('\n')} path={live.path ?? ''} /></div> : wants ? <><p className="truncate px-3 pb-1 text-[13px] text-[#ffd23f]">{wants.path ? baseName(wants.path) : 'This change'} waits for your approval</p><Diff diff={wants.diff!.split('\n').slice(0, 12).join('\n')} /></> : file?.diff ? <Diff diff={file.diff.split('\n').slice(0, 14).join('\n')} /> : <Quiet>No files changed yet</Quiet>}
       </div>
-      <p className="truncate border-t border-[#26314a] bg-[#0a0f19] px-3 py-1.5 font-mono text-[12.5px]"><span className="text-[#5fd6a0]">$</span> {s?.command?.text ?? run?.command ?? 'no commands yet'}</p>
+      <p className="truncate border-t border-[#26314a] bg-[#0a0f19] px-3 py-1.5 font-mono text-[12.5px]"><span className={order ? 'text-[#ffd23f]' : 'text-[#5fd6a0]'}>$</span> {s?.command?.text ?? order ?? run?.command ?? 'no commands yet'}</p>
     </div>
   );
   return (
@@ -106,10 +108,11 @@ export function CodeScreen({ e, small }: { e: Employee; small?: boolean }) {
       <div className="grid min-h-0 grid-cols-[minmax(9rem,14rem)_1fr]">
         <nav aria-label="Changed files" className="overflow-y-auto border-r border-[#26314a] py-2 text-[14px]">
           {live && <p className="is-busy truncate px-3 py-1 text-[#6fb3ff]">{live.path ? baseName(live.path) : 'A new file'}, writing now</p>}
+          {wants && <p className="truncate px-3 py-1 text-[#ffd23f]" title={wants.path}>{wants.path ? baseName(wants.path) : 'A change'}, waits for you</p>}
           {pick !== null && <button type="button" className="px-3 py-1 text-[#7cc4ff] underline" onClick={() => setPick(null)}>Follow along</button>}
-          {!changes.length && !live && <p className="px-3 py-1 text-[#8492ab]">No files changed yet</p>}
+          {!changes.length && !live && !wants && <p className="px-3 py-1 text-[#8492ab]">No files changed yet</p>}
           {[...changes].reverse().map((c) => (
-            <button key={c.seq} type="button" title={c.path} aria-current={c === file && !live} onClick={() => setPick(c.seq)} className={cx('block w-full truncate px-3 py-1 text-left hover:bg-[#1a2338]', c === file && !live ? 'bg-[#1a2338] text-white' : 'text-[#c3cde0]')}>
+            <button key={c.seq} type="button" title={c.path} aria-current={c === file && !live && !wants} onClick={() => setPick(c.seq)} className={cx('block w-full truncate px-3 py-1 text-left hover:bg-[#1a2338]', c === file && !live && !wants ? 'bg-[#1a2338] text-white' : 'text-[#c3cde0]')}>
               {baseName(c.path)} <span className="text-[12.5px]"><span className="text-[#5fd6a0]">+{c.added}</span> <span className="text-[#ff8b83]">−{c.removed}</span></span>
             </button>
           ))}
@@ -119,6 +122,11 @@ export function CodeScreen({ e, small }: { e: Employee; small?: boolean }) {
             <>
               <p className="sticky left-0 top-0 z-10 bg-[#141c2e] px-3 py-1.5 font-mono text-[12.5px] text-[#a9b6cd]">{live.path ?? 'new file'}</p>
               <div className="flex flex-col-reverse px-2 py-2"><Code text={live.text} path={live.path ?? ''} /></div>
+            </>
+          ) : wants ? (
+            <>
+              <p className="sticky left-0 top-0 z-10 flex flex-wrap items-center gap-x-3 bg-[#141c2e] px-3 py-1.5 font-mono text-[12.5px] text-[#a9b6cd]">{wants.path ?? 'A change'} <button type="button" className="font-sans text-[13.5px] text-[#ffd23f] underline" onClick={() => openEmployee(e.id, 'review')}>Not done yet. It waits for your approval</button></p>
+              <div className="py-2"><Diff diff={wants.diff!} /></div>
             </>
           ) : file ? (
             <>
@@ -138,7 +146,12 @@ export function CodeScreen({ e, small }: { e: Employee; small?: boolean }) {
           ))}
         </nav>
         <div className="min-w-0 overflow-auto p-3">
-          {s?.command?.text ? <p className="code whitespace-pre-wrap"><span className="text-[#5fd6a0]">$</span> {s.command.text}<span className="is-busy">▍</span></p> : run ? (
+          {s?.command?.text ? <p className="code whitespace-pre-wrap"><span className="text-[#5fd6a0]">$</span> {s.command.text}<span className="is-busy">▍</span></p> : order ? (
+            <>
+              <p className="code mb-2 whitespace-pre-wrap break-words"><span className="text-[#ffd23f]">$</span> {order}</p>
+              <button type="button" className="text-[13.5px] text-[#ffd23f] underline" onClick={() => openEmployee(e.id, 'review')}>Not started yet. It waits for your approval</button>
+            </>
+          ) : run ? (
             <>
               <p className="code mb-2 whitespace-pre-wrap break-words"><span className="text-[#5fd6a0]">$</span> {run.command}</p>
               {run.end ? <Terminal text={run.end.output} ok={run.end.ok} /> : <Terminal text={s?.output?.text ?? ''} />}

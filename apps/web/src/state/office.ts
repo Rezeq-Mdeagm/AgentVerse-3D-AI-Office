@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { DEFAULT_SETTINGS, type AgentEvent, type CompanySettings, type EntityMap, type EntityName, type LiveDelta, type ServerMessage, type User } from '@agentverse/shared';
+import { DEFAULT_SETTINGS, type AgentEvent, type Approval, type CompanySettings, type EntityMap, type EntityName, type LiveDelta, type ServerMessage, type User } from '@agentverse/shared';
 
 const ENTITIES = ['departments', 'rooms', 'projects', 'employees', 'sessions', 'tasks', 'approvals', 'artifacts', 'notifications', 'meetings', 'providers'] as const satisfies readonly EntityName[];
 const KEEP_EVENTS = 600;
@@ -104,6 +104,11 @@ export interface Stream {
 }
 const NONE: Stream = { text: null, reasoning: null, code: null, command: null, output: null };
 export const useLive = create<{ streams: Record<string, Stream> }>(() => ({ streams: {} }));
+/** A change or command that waits for your permission. It belongs on their screen, marked as not done yet. */
+export function proposalOf(approvals: Record<string, Approval>, employeeId: string): Approval | null {
+  return Object.values(approvals).filter((a) => a.employeeId === employeeId && a.status === 'pending' && (a.detail.diff || a.detail.command)).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0] ?? null;
+}
+
 export const streamOf = (id: string): Stream => useLive.getState().streams[id] ?? NONE;
 
 const MAX_STREAM = 60_000;

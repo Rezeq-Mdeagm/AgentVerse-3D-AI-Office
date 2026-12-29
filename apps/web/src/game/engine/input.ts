@@ -1,5 +1,5 @@
 import { usePrefs, type ActionKey } from '../../state/prefs.ts';
-import { isBusyUi } from '../../state/ui.ts';
+import { isBusyUi, useUi } from '../../state/ui.ts';
 import { useGame } from './state.ts';
 
 /** Keyboard, mouse and touch, turned into what the player wants to do. */
@@ -129,7 +129,10 @@ class Input {
     window.addEventListener('pointercancel', pointerUp);
     canvas.addEventListener('wheel', wheel, { passive: false });
     document.addEventListener('pointerlockchange', lock);
+    // Whatever opens on top of the office needs the mouse, whichever key opened it.
+    const off = useUi.subscribe(() => isBusyUi() && this.release());
     return () => {
+      off();
       this.canvas = null;
       this.down.clear();
       window.removeEventListener('keydown', keyDown);

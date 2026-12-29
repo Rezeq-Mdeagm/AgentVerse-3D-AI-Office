@@ -265,6 +265,8 @@
   /* Code on dark screens */
   .code {
     font: 13px/1.55 var(--font-mono);
+    /* You approve what is written here, so => stays => and <= stays <=. */
+    font-variant-ligatures: none;
     color: #dbe4f3;
     tab-size: 2;
   }

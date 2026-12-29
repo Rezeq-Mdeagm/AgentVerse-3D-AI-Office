@@ -1,9 +1,9 @@
 import {
   STATUS_LABEL, STATUS_TONE, baseName, describeEvent, isStory, formatDuration, formatTokens, formatUsd, languageOf, oneLine,
-  type AgentEvent, type Artifact, type Employee, type StatusTone, type Task,
+  type AgentEvent, type Approval, type Artifact, type Employee, type StatusTone, type Task,
 } from '@agentverse/shared';
 import { api } from '../../net/api.ts';
-import { streamOf, useOffice, type Stream } from '../../state/office.ts';
+import { proposalOf, streamOf, useOffice, type Stream } from '../../state/office.ts';
 import type { WallScreen } from '../world/plan.ts';
 
 /* Paints the monitors. Everything on them comes from stored events, the live
@@ -82,6 +82,8 @@ export interface DeskData {
   task: Task | null;
   artifacts: Artifact[];
   image: HTMLImageElement | null;
+  /** A change or command that waits for permission. */
+  asks: Approval['detail'] | null;
 }
 
 const images = new Map<string, HTMLImageElement>();
@@ -105,7 +107,7 @@ export function deskData(id: string, redraw: () => void): DeskData | null {
   if (!e) return null;
   const artifacts = Object.values(s.artifacts).filter((a) => a.employeeId === id).sort((a, b) => Number(b.submitted) - Number(a.submitted) || b.updatedAt.localeCompare(a.updatedAt));
   const pic = artifacts.find((a) => a.kind === 'image');
-  return { e, events: s.eventsOf[id] ?? [], stream: streamOf(id), task: e.currentTaskId ? (s.tasks[e.currentTaskId] ?? null) : null, artifacts, image: pic ? imageFor(pic, redraw) : null };
+  return { e, events: s.eventsOf[id] ?? [], stream: streamOf(id), task: e.currentTaskId ? (s.tasks[e.currentTaskId] ?? null) : null, artifacts, image: pic ? imageFor(pic, redraw) : null, asks: proposalOf(s.approvals, id)?.detail ?? null };
 }
 
 /* ---------- the five monitors ---------- */
@@ -164,8 +166,9 @@ function code(c: Ctx, box: Box, d: DeskData): void {
   const files = d.events.filter((e): e is Extract<AgentEvent, { type: 'file.changed' }> => e.type === 'file.changed');
   // Writing the same text again changes nothing, so the last real change stays on screen.
   const lastFile = files.findLast((f) => f.diff) ?? files[files.length - 1];
-  const path = live?.path ?? lastFile?.path ?? null;
-  const b = frame(c, box, path ? baseName(path) : 'Code and terminal', live ? TONE.busy : LINE, live ? 'writing now' : lastFile ? `+${lastFile.added} −${lastFile.removed}` : undefined);
+  const asks = !live && d.asks?.diff ? d.asks : null, diff = asks?.diff ?? lastFile?.diff;
+  const path = live?.path ?? asks?.path ?? lastFile?.path ?? null;
+  const b = frame(c, box, path ? baseName(path) : 'Code and terminal', live ? TONE.busy : asks ? TONE['needs-you'] : LINE, live ? 'writing now' : asks ? 'waits for your approval' : lastFile ? `+${lastFile.added} −${lastFile.removed}` : undefined);
   const split = 150, lang = languageOf(path ?? '');
   c.save();
   c.beginPath();
@@ -186,8 +189,8 @@ function code(c: Ctx, box: Box, d: DeskData): void {
       c.fillStyle = TEXT;
       c.fillRect(Math.min(b.x + b.w - 8, b.x + 31 + c.measureText(l).width), b.y - 1 + (Math.min(lines.length, room) - 1) * size, 7, 15);
     }
-  } else if (lastFile?.diff) {
-    lastFile.diff.split('\n').filter((l) => !l.startsWith('@@')).slice(0, room).forEach((l, i) => {
+  } else if (diff) {
+    diff.split('\n').filter((l) => !l.startsWith('@@')).slice(0, room).forEach((l, i) => {
       const y = b.y + 10 + i * size;
       if (l.startsWith('+') || l.startsWith('-')) {
         c.fillStyle = l.startsWith('+') ? 'rgba(95,214,160,.14)' : 'rgba(255,122,112,.14)';
@@ -212,7 +215,11 @@ function code(c: Ctx, box: Box, d: DeskData): void {
   const cmd = d.stream.command?.text ?? [...runs].reverse().map((e) => (e.type === 'tool.started' ? String(e.input.command ?? '') : null)).find((x) => x !== null) ?? null;
   const ended = [...runs].reverse().find((e) => e.type === 'tool.ended'), started = [...runs].reverse().find((e) => e.type === 'tool.started');
   const running = !!started && (!ended || ended.seq < started.seq);
-  if (cmd === null) text(c, 'No commands yet', b.x, ty + 14, { size: 13, color: FAINT, font: MONO });
+  if (d.asks?.command && !d.stream.command) {
+    text(c, '$', b.x - 2, ty + 12, { size: 13, color: TONE['needs-you'], font: MONO });
+    text(c, oneLine(d.asks.command, 200), b.x + 14, ty + 12, { size: 13, font: MONO, max: b.w - 14 });
+    text(c, 'Waits for your approval', b.x - 2, ty + 32, { size: 13, color: TONE['needs-you'] });
+  } else if (cmd === null) text(c, 'No commands yet', b.x, ty + 14, { size: 13, color: FAINT, font: MONO });
   else {
     text(c, '$', b.x - 2, ty + 12, { size: 13, color: TONE.done, font: MONO });
     text(c, oneLine(cmd, 200), b.x + 14, ty + 12, { size: 13, font: MONO, max: b.w - 14 });
