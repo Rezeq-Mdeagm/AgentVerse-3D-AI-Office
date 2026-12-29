@@ -9,19 +9,21 @@ import { needsReview } from '../windows/ReviewTab.tsx';
 import { Floor } from './Floor.tsx';
 import { ActivityPage, MeetingsPage, ProjectsPage, ReviewPage, TasksPage } from './Pages.tsx';
 
+const SessionsPage = lazy(() => import('./Sessions.tsx'));
 const UsagePage = lazy(() => import('./Usage.tsx'));
 const PlanPage = lazy(() => import('./Plan.tsx'));
 const SettingsPage = lazy(() => import('./Settings.tsx'));
 
 const PAGES: { id: DeskPage; label: string; icon: IconName; title: string }[] = [
   { id: 'floor', label: 'Overview', icon: 'people', title: 'Who is doing what' },
+  { id: 'sessions', label: 'Sessions', icon: 'terminal', title: 'All sessions, by folder' },
   { id: 'tasks', label: 'Tasks', icon: 'board', title: 'Tasks' },
   { id: 'projects', label: 'Projects', icon: 'folder', title: 'Projects' },
   { id: 'review', label: 'Review', icon: 'check', title: 'Waiting for your decision' },
   { id: 'activity', label: 'Activity', icon: 'clock', title: 'Everything that happened' },
   { id: 'meetings', label: 'Meetings', icon: 'chat', title: 'Meetings' },
   { id: 'usage', label: 'Usage', icon: 'chart', title: 'Tokens, cost and time' },
-  { id: 'office', label: 'Rooms', icon: 'map', title: 'Your office plan' },
+  { id: 'office', label: 'Rooms', icon: 'map', title: 'Rooms and floors' },
   { id: 'settings', label: 'Settings', icon: 'gear', title: 'Settings' },
 ];
 
@@ -68,6 +70,8 @@ function Page({ id }: { id: DeskPage }): ReactNode {
   switch (id) {
     case 'floor':
       return <Floor />;
+    case 'sessions':
+      return <SessionsPage />;
     case 'tasks':
       return <TasksPage />;
     case 'projects':

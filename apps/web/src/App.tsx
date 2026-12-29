@@ -2,10 +2,12 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 import { audio } from './audio/engine.ts';
 import { usePrefs } from './state/prefs.ts';
 import { useUi } from './state/ui.ts';
+import { useNoStrayFiles } from './ui/attach.tsx';
 import { Desk } from './ui/desk/Desk.tsx';
 import { Gate } from './ui/gate.tsx';
 import { Command } from './ui/hud/Command.tsx';
 import { Inbox, Toasts, useNews } from './ui/hud/Inbox.tsx';
+import { Elevator } from './ui/hud/Elevator.tsx';
 import { Menu } from './ui/hud/Menu.tsx';
 import { TopBar } from './ui/hud/TopBar.tsx';
 import { useGlobalKeys } from './ui/keys.ts';
@@ -45,6 +47,7 @@ function Inside() {
     return () => clearTimeout(t);
   }, []);
   useGlobalKeys();
+  useNoStrayFiles();
   useNews();
   return (
     <>
@@ -58,6 +61,7 @@ function Inside() {
       <Inbox />
       <Command />
       <Menu />
+      <Elevator />
       <Toasts />
       {dialog && <Suspense fallback={null}><Dialogs /></Suspense>}
     </>

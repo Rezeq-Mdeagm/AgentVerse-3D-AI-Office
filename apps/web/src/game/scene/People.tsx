@@ -6,16 +6,16 @@ import { usePrefs } from '../../state/prefs.ts';
 import { isBusyUi } from '../../state/ui.ts';
 import { onLiveEvents, useOffice } from '../../state/office.ts';
 import { buildPerson } from '../character/build.ts';
-import { Poser, type Action, type Motion } from '../character/pose.ts';
+import { CONTACT, Poser, type Action, type Motion } from '../character/pose.ts';
 import { cyl, join, ring } from '../kit/geo.ts';
 import { surfaceMaterial } from '../kit/materials.ts';
-import { updateActors } from '../engine/actors.ts';
+import { toLocal, updateActors } from '../engine/actors.ts';
 import { rig } from '../engine/camera.ts';
-import { balls, confetti, flecks, moveBalls, movePlanes, planes, sendPlane } from '../engine/fun.ts';
+import { balls, bursts, confetti, flecks, moveBalls, movePlanes, planes, sendPlane } from '../engine/fun.ts';
 import { input } from '../engine/input.ts';
 import { findTarget, sameTarget } from '../engine/interact.ts';
 import { Player } from '../engine/player.ts';
-import { game, sound, useGame } from '../engine/state.ts';
+import { game, runDue, sound, useGame } from '../engine/state.ts';
 import type { WorldPlan } from '../world/plan.ts';
 import type { QualitySettings } from './quality.ts';
 
@@ -41,11 +41,12 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
   useEffect(() => () => body.b.dispose(), [body]);
   const cups = useMemo(() => new Map<string, THREE.Mesh>(), []);
   const motion = useRef<Motion>({ action: 'idle', seated: false, t: 0, clock: 0, speed: 0, stride: 0, lookYaw: 0, lookPitch: 0, speaking: false, seed: 0.4 });
-  const actionAt = useRef(0), nextTarget = useRef(0), frames = useRef({ n: 0, at: 0 });
+  const actionAt = useRef(0), nextTarget = useRef(0), frames = useRef({ n: 0, at: 0 }), aim = useMemo(() => new THREE.Vector3(), []);
 
   useEffect(() => {
     game.player ??= new Player();
-    if (game.player.pos.lengthSq() === 0) {
+    if (game.player.pos.lengthSq() === 0 || game.outOfElevator) {
+      game.outOfElevator = false;
       game.player.placeAt({ ...plan.spawn });
       rig.yaw = plan.spawn.yaw;
     } else {
@@ -76,9 +77,10 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
   }), []);
 
   useFrame(({ camera }, raw) => {
-    const dt = Math.min(raw, 0.08), p = game.player;
+    const dt = Math.min(raw, 0.08) * game.pace, p = game.player;
     if (!p || !people.current || !me.current) return;
     game.time += dt;
+    runDue();
     game.camera = camera as THREE.PerspectiveCamera;
     const { mode, focus } = useGame.getState();
     const f = frames.current;
@@ -101,11 +103,8 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
     let action: Action = !p.grounded && p.pos.y > 0.05 ? 'jump' : p.speed > 0.25 ? 'walk' : p.seat ? p.seat.action : 'idle';
     let t0 = actionAt.current;
     if (p.gesture) {
-      if (game.time > p.gesture.until || p.speed > 0.6) p.gesture = null;
-      else {
-        action = p.gesture.action;
-        t0 = p.gesture.at;
-      }
+      action = p.gesture.action;
+      t0 = p.gesture.at;
     }
     if (m.action !== action) {
       m.action = action;
@@ -117,6 +116,7 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
     m.speed = p.speed;
     m.stride = p.stride;
     m.speaking = game.speaking.has('me');
+    m.aim = p.gesture?.touch ? toLocal(p.gesture.touch, p.pos, p.yaw, body.b.mesh.scale.y, aim) : null;
     if (p.speed < 0.3 && !p.gesture) {
       let d = (rig.yaw - p.yaw) % (Math.PI * 2);
       if (d > Math.PI) d -= Math.PI * 2;
@@ -125,11 +125,14 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
       m.lookPitch = -Math.max(-0.4, Math.min(0.5, rig.pitch - 0.25)) * 0.6;
     } else m.lookYaw = m.lookPitch = 0;
     body.poser.update(m, dt);
-    body.cup.visible = action === 'drink' || (action === 'coffee' && m.t > 1.2);
+    body.cup.visible = action === 'drink' || (action === 'coffee' && m.t > 1.2) || (action === 'give' && m.t < CONTACT.give);
     me.current.position.copy(p.pos);
     me.current.rotation.y = p.yaw;
     const eye = camera.position;
-    me.current.visible = mode !== 'first' && !(mode === 'focus' && p.seat) && !(mode === 'third' && Math.hypot(eye.x - p.pos.x, eye.z - p.pos.z) < 0.55 && eye.y < p.pos.y + 2.1);
+    // Through your own eyes you see your arms when they do something, but never the inside of your head.
+    const own = mode === 'first';
+    if (own) body.b.bones.head.scale.setScalar(0.001);
+    me.current.visible = !(own && !p.gesture) && !(mode === 'focus' && p.seat) && !(mode === 'third' && Math.hypot(eye.x - p.pos.x, eye.z - p.pos.z) < 0.55 && eye.y < p.pos.y + 2.1);
     const { employees } = useOffice.getState();
     for (const a of game.actors.values()) {
       // Never look through the inside of somebody's head, and never past it at their screens.
@@ -157,6 +160,7 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
         <primitive object={body.b.mesh} />
       </group>
       <Loose />
+      <Touches />
     </>
   );
 }
@@ -230,6 +234,60 @@ function Loose() {
         <planeGeometry args={[0.05, 0.03]} />
         <meshBasicMaterial side={THREE.DoubleSide} />
       </instancedMesh>
+    </>
+  );
+}
+
+const RAYS = 11, RAY_S = 0.32;
+const ray = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), axis = new THREE.Vector3(0, 0, 1), spin = new THREE.Quaternion(), size = new THREE.Vector3(), tint = new THREE.Color();
+
+/** Flashes where two hands meet, and a ring on the floor where you have just appeared. */
+function Touches() {
+  const rays = useRef<THREE.InstancedMesh>(null), ring = useRef<THREE.Mesh>(null);
+  useFrame(({ camera }) => {
+    const r = rays.current, o = ring.current;
+    if (!r || !o) return;
+    let n = 0;
+    for (const b of bursts) {
+      const t = (game.time - b.born) / RAY_S;
+      if (t < 0 || t > 1) continue;
+      const far = 0.045 + 0.2 * (1 - (1 - t) ** 3), long = 0.13 * (1 - t) + 0.004;
+      for (let i = 0; i < RAYS; i++) {
+        const a = ((i + b.turn) / RAYS) * Math.PI * 2, k = i % 2 ? 0.72 : 1;
+        // The flash always faces you.
+        q.copy(camera.quaternion).multiply(spin.setFromAxisAngle(axis, a));
+        v.set(0, far * k, 0).applyQuaternion(q).add(b.at);
+        r.setMatrixAt(n, m4.compose(v, q, size.set(0.013 * (1 - t * 0.6), long * k, 0.004)));
+        r.setColorAt(n++, tint.copy(b.color));
+      }
+    }
+    r.count = n;
+    r.instanceMatrix.needsUpdate = true;
+    if (r.instanceColor) r.instanceColor.needsUpdate = true;
+    const l = game.landing, t = l ? (game.time - l.born) / 0.75 : 2, g = game.gift ? game.actors.get(game.gift) : undefined;
+    o.visible = !!g || t < 1;
+    if (g) {
+      o.position.set(g.pos.x, 0.035, g.pos.z);
+      o.scale.setScalar(0.66 + Math.sin(performance.now() * 0.007) * 0.05);
+      (o.material as THREE.MeshBasicMaterial).opacity = 0.95;
+      return;
+    }
+    if (l && t < 1) {
+      const k = 1 - (1 - t) ** 3;
+      o.position.set(l.at.x, l.at.y + 0.03, l.at.z);
+      o.scale.setScalar(0.35 + k * 1.15);
+      (o.material as THREE.MeshBasicMaterial).opacity = 0.75 * (1 - t);
+    }
+  });
+  return (
+    <>
+      <instancedMesh ref={rays} args={[ray, undefined, RAYS * 6]} frustumCulled={false} renderOrder={5}>
+        <meshBasicMaterial toneMapped={false} depthTest={false} transparent />
+      </instancedMesh>
+      <mesh ref={ring} rotation-x={-Math.PI / 2} visible={false} frustumCulled={false}>
+        <ringGeometry args={[0.8, 1, 48]} />
+        <meshBasicMaterial color="#ffd23f" transparent depthWrite={false} toneMapped={false} />
+      </mesh>
     </>
   );
 }

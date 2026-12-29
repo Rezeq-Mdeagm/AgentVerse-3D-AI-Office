@@ -1,5 +1,5 @@
 import {
-  STATUS_LABEL, STATUS_TONE, baseName, describeEvent, isStory, formatDuration, formatTokens, formatUsd, languageOf, oneLine,
+  STATUS_TONE, baseName, describeEvent, isStory, formatDuration, formatTokens, formatUsd, languageOf, oneLine, statusLabel,
   type AgentEvent, type Approval, type Artifact, type Employee, type StatusTone, type Task,
 } from '@agentverse/shared';
 import { api } from '../../net/api.ts';
@@ -121,7 +121,7 @@ function activity(c: Ctx, box: Box, d: DeskData): void {
   const tone = TONE[STATUS_TONE[d.e.status]];
   const b = frame(c, box, 'Live activity', tone, d.e.name);
   pill(c, b.x, b.y + 2, 12, 12, tone);
-  text(c, STATUS_LABEL[d.e.status], b.x + 20, b.y + 15, { size: 21, weight: 700, font: HEADING, color: tone });
+  text(c, statusLabel(d.e), b.x + 20, b.y + 15, { size: 21, weight: 700, font: HEADING, color: tone });
   text(c, formatDuration(Math.max(1000, Date.now() - Date.parse(d.e.statusSince))), b.x + b.w, b.y + 14, { size: 14, color: DIM, align: 'right' });
   c.font = `400 18px ${SANS}`;
   const now = d.stream.text?.text ? oneLine(d.stream.text.text.slice(-260), 260) : d.e.statusDetail;

@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { seededRandom, type Appearance } from '@agentverse/shared';
 import { ball, box, capsule, darker, finish, lighter, mix, pipe, ring, segs, withDetail, type Look, type Vec3 } from '../kit/geo.ts';
 import { personMaterial } from '../kit/materials.ts';
+import { collar, thingHead } from './heads.ts';
 
 /* People are generated: one skinned mesh per person, built from its appearance.
  * They face +z. Limbs hang along -y in the rest pose. */
@@ -11,7 +12,7 @@ export const BONES = [
   'root', 'hips', 'spine', 'chest', 'neck', 'head',
   'armL', 'foreL', 'handL', 'armR', 'foreR', 'handR',
   'legL', 'shinL', 'footL', 'legR', 'shinR', 'footR',
-  'eyes', 'browL', 'browR', 'smile', 'open',
+  'eyes', 'browL', 'browR', 'smile', 'open', 'curlL', 'curlR',
 ] as const;
 export type BoneName = (typeof BONES)[number];
 const B = Object.fromEntries(BONES.map((b, i) => [b, i])) as Record<BoneName, number>;
@@ -43,6 +44,8 @@ const REST: Record<BoneName, [BoneName | null, Vec3]> = {
   browR: ['head', [-0.047, HEAD + 0.062, 0.122]],
   smile: ['head', [0, HEAD - 0.066, 0.12]],
   open: ['head', [0, HEAD - 0.07, 0.118]],
+  curlL: ['handL', [SHOULDER_X, 0.777, 0]],
+  curlR: ['handR', [-SHOULDER_X, 0.777, 0]],
 };
 export const UPPER_ARM = 0.27;
 export const FOREARM = 0.24;
@@ -262,6 +265,11 @@ function hairParts(a: Appearance): THREE.BufferGeometry[] {
 function headParts(a: Appearance): THREE.BufferGeometry[] {
   const skin = a.skin, shade = darker(skin, 0.1), blush = mix(skin, '#c4504a', 0.24);
   const on = (g: THREE.BufferGeometry, b: BoneName = 'head') => bindTo(g.translate(0, HEAD, 0), [[b, 1]]);
+  if (a.head && a.head !== 'person') {
+    const thing: THREE.BufferGeometry[] = [on(collar(a.outfitColor))];
+    thingHead(a.head, a.outfitColor, (g, b) => void thing.push(on(g, b)));
+    return thing;
+  }
   const s: Look = { color: skin, rough: 0.6 };
   const face = shell(s, 34, () => 0);
   // Cheeks are coloured into the skin instead of being separate shapes.
@@ -425,7 +433,8 @@ function bodyParts(a: Appearance, badge: boolean): THREE.BufferGeometry[] {
     const H = (g: THREE.BufferGeometry) => parts.push(bindTo(g, [[hand, 1]]));
     const hs: Look = { color: skin, rough: 0.62 };
     H(ball(0.036, { ...hs, at: [sx, 0.798, 0.001], scale: [0.55, 1.12, 0.98], detail: 14 }));
-    for (let f = 0; f < 4; f++) H(capsule(0.0098, 0.044 - Math.abs(f - 1.4) * 0.006, { ...hs, sides: 7, at: [sx - 0.003 * k, 0.752 + Math.abs(f - 1.4) * 0.003, 0.0265 - f * 0.0178], rot: [(1.5 - f) * -0.05, 0, 0.12 * -k] }));
+    const curl = L ? 'curlL' : 'curlR';
+    for (let f = 0; f < 4; f++) parts.push(bindTo(capsule(0.0098, 0.044 - Math.abs(f - 1.4) * 0.006, { ...hs, sides: 7, at: [sx - 0.003 * k, 0.752 + Math.abs(f - 1.4) * 0.003, 0.0265 - f * 0.0178], rot: [(1.5 - f) * -0.05, 0, 0.12 * -k] }), (_x, y) => (y > 0.77 ? [[hand, 0.6], [curl, 0.4]] : [[curl, 1]])));
     H(capsule(0.0108, 0.036, { ...hs, sides: 7, at: [sx - 0.006 * k, 0.796, 0.0395], rot: [-0.55, 0, 0.14 * -k] }));
   }
   parts.push(loft([{ y: 1.5, rx: 0.047, rz: 0.05, z: -0.006, c: skin, rough: 0.6, w: [['head', 1]] }, { y: 1.46, rx: 0.048, rz: 0.05, z: -0.003, c: skin, rough: 0.6, w: [['head', 0.4], ['neck', 0.6]] }, { y: 1.41, rx: 0.052, rz: 0.053, c: skin, rough: 0.6, w: [['neck', 0.6], ['chest', 0.4]] }, { y: 1.37, rx: 0.066, rz: 0.06, c: skin, rough: 0.6, w: [['chest', 1]] }], { sides: 14 }));

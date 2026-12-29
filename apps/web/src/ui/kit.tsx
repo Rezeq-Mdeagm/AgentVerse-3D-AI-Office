@@ -1,7 +1,7 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { STATUS_LABEL, STATUS_TONE, type EmployeeStatus, type StatusTone } from '@agentverse/shared';
+import { STATUS_TONE, statusLabel, type Employee, type EmployeeStatus, type StatusTone } from '@agentverse/shared';
 import { Icon, type IconName } from './icons.tsx';
 
 export const cx = (...c: (string | false | null | undefined)[]): string => c.filter(Boolean).join(' ');
@@ -113,19 +113,19 @@ const ICON: Record<EmployeeStatus, IconName> = {
 export const TONE_BG: Record<StatusTone, string> = { busy: 'bg-[#2b59c3] text-white', 'needs-you': 'bg-hilite text-[#1d2740]', trouble: 'bg-[#c23a34] text-white', done: 'bg-[#187a50] text-white', quiet: 'bg-[#8a97ae] text-white' };
 
 /** Shape and colour both carry the meaning, so it also works without seeing colour. */
-export function StatusIcon({ status, size = 20 }: { status: EmployeeStatus; size?: number }) {
-  const tone = STATUS_TONE[status];
+export function StatusIcon({ status, size = 20, lead }: { status: EmployeeStatus; size?: number; /** Whoever leads the front desk is not asleep, but waits for you. */ lead?: boolean }) {
+  const waits = lead && (status === 'offline' || status === 'idle'), tone = waits ? 'done' : STATUS_TONE[status];
   return (
     <span className={cx('grid shrink-0 place-items-center rounded-full', TONE_BG[tone])} style={{ width: size, height: size }}>
-      <Icon name={ICON[status]} size={size * 0.72} strokeWidth={2.2} className={tone === 'busy' ? 'is-busy' : ''} />
+      <Icon name={waits ? 'chat' : ICON[status]} size={size * 0.72} strokeWidth={2.2} className={tone === 'busy' ? 'is-busy' : ''} />
     </span>
   );
 }
-export function StatusText({ status, className }: { status: EmployeeStatus; className?: string }) {
+export function StatusText({ e, className }: { e: Pick<Employee, 'status' | 'role' | 'sessionId'>; className?: string }) {
   return (
     <span className={cx('inline-flex items-center gap-1.5 whitespace-nowrap', className)}>
-      <StatusIcon status={status} size={18} />
-      {STATUS_LABEL[status]}
+      <StatusIcon status={e.status} size={18} lead={e.role === 'lead'} />
+      {statusLabel(e)}
     </span>
   );
 }
@@ -156,9 +156,9 @@ export function Ago({ at }: { at: string }) {
 
 /* ---------- other ---------- */
 
-export function Empty({ title, children }: { title: string; children?: ReactNode }) {
+export function Empty({ title, children, tight }: { title: string; children?: ReactNode; tight?: boolean }) {
   return (
-    <div className="grid justify-items-center gap-2 px-6 py-10 text-center">
+    <div className={cx('grid justify-items-center gap-2 text-center', tight ? 'px-2 py-3' : 'px-6 py-10')}>
       <p className="font-head text-[17px] font-medium">{title}</p>
       {children && <div className="max-w-[46ch] text-ink2">{children}</div>}
     </div>
@@ -179,4 +179,16 @@ export function Markdown({ text, className }: { text: string; className?: string
 }
 
 export const Key = ({ children }: { children: ReactNode }) => <kbd className="inline-grid min-w-6 place-items-center align-middle rounded border border-b-2 border-rule bg-sheet px-1.5 font-head text-[13px] font-medium leading-5 text-ink">{children}</kbd>;
-export const DemoBadge = () => <span title="Scripted. Nothing this employee says or does comes from an AI model." className="rounded bg-ink3/20 px-1.5 text-[12.5px] leading-5 text-ink2">demo</span>;
+
+/** How much of something is used up. Past `warn` it asks for attention. */
+/** Sticky notes stand for subagents, in the office and in the lists. Yellow is not among them: it means that somebody waits for you. */
+export const NOTE_COLORS = ['#a9e3c6', '#f6b6c8', '#abcdf6', '#d2bff2'];
+
+export function Meter({ value, max, label, warn = 0.8, className }: { value: number; max: number; label: string; warn?: number; className?: string }) {
+  const k = max > 0 ? Math.min(1, value / max) : 0;
+  return (
+    <span role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(k * 100)} className={cx('block h-1.5 overflow-hidden rounded-full bg-rule', className)}>
+      <span className={cx('block h-full rounded-full', k >= warn ? 'bg-stamp' : 'bg-pen')} style={{ width: `${Math.max(2, k * 100)}%` }} />
+    </span>
+  );
+}

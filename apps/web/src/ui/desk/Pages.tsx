@@ -40,7 +40,7 @@ export function TasksPage() {
         <Filter label="Priority" value={priority} onChange={setPriority} items={([3, 2, 1, 0] as const).map((p) => ({ id: String(p), name: PRIORITY_LABEL[p] }))} />
         {may && <Button small look="primary" icon="plus" className="ml-auto" onClick={() => useUi.setState({ dialog: { kind: 'task', ...(who ? { employeeId: who } : {}), ...(project ? { projectId: project } : {}) } })}>New task</Button>}
       </div>
-      <div className="grid items-start gap-3.5 lg:-mr-7 lg:auto-cols-[minmax(13.25rem,1fr)] lg:grid-flow-col lg:overflow-x-auto lg:pb-4 lg:pr-7">
+      <div className="grid items-start gap-3.5 lg:-mr-7 lg:auto-cols-[minmax(13.25rem,1fr)] lg:grid-flow-col lg:grid-cols-none lg:overflow-x-auto lg:pb-4 lg:pr-7">
         {COLUMNS.map((c) => {
           const mine = shown.filter((t) => c.of.includes(t.status)).sort(order(c));
           return (
@@ -178,7 +178,7 @@ export function ActivityPage() {
         <section key={d.day} className="grid gap-1">
           <h2 className="sticky -top-3 z-10 bg-paper py-1.5 text-[17px]">{dayName(d.day)}</h2>
           <ul className="overflow-hidden rounded-lg border border-rule bg-sheet">
-            {d.items.map((e) => <li key={e.seq} className="grid grid-cols-[4.2rem_minmax(0,1fr)] gap-x-3 border-b sm:grid-cols-[4.2rem_minmax(5rem,8rem)_minmax(0,1fr)] border-rule px-4 py-1.5 last:border-0"><time dateTime={e.at} className="text-[14px] tabular-nums text-ink3">{new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time><span className="truncate">{e.employeeId ? <PersonLink id={e.employeeId} /> : 'Office'}</span><span className="break-words text-ink2 max-sm:col-start-2">{oneLine(describeEvent(e), 400)}{e.demo && <span className="text-ink3"> (demo)</span>}</span></li>)}
+            {d.items.map((e) => <li key={e.seq} className="grid grid-cols-[4.2rem_minmax(0,1fr)] gap-x-3 border-b sm:grid-cols-[4.2rem_minmax(5rem,8rem)_minmax(0,1fr)] border-rule px-4 py-1.5 last:border-0"><time dateTime={e.at} className="text-[14px] tabular-nums text-ink3">{new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time><span className="truncate">{e.employeeId ? <PersonLink id={e.employeeId} /> : 'Office'}</span><span className="break-words text-ink2 max-sm:col-start-2">{oneLine(describeEvent(e), 400)}</span></li>)}
           </ul>
         </section>
       ))}

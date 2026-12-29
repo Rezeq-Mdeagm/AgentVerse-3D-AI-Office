@@ -1,19 +1,43 @@
 import { describe, expect, it } from 'vitest';
-import { STARTER_ROOMS, deskCapacity, suggestSpot, type Room } from '@agentverse/shared';
-import { planWorld } from '../src/game/world/plan.ts';
+import { STARTER_ROOMS, deskCapacity, isOpen, suggestSpot, type Room } from '@agentverse/shared';
+import { COUNTERS, planWorld, type CounterUse, type WorldPlan } from '../src/game/world/plan.ts';
 
-const rooms: Room[] = STARTER_ROOMS.map(({ department: _d, ...r }, i) => ({ ...r, id: `r${i}`, departmentId: null, projectId: null }));
+const start: Room[] = STARTER_ROOMS.map((r, i) => ({ ...r, id: `r${i}`, floorId: 'ground', departmentId: null, projectId: null }));
+/** Rooms for folders, where the office itself would put them. */
+function withFolders(rooms: Room[], n: number, w = 10, d = 9): Room[] {
+  const all = [...rooms];
+  for (let i = 0; i < n; i++) {
+    const r: Room = { ...STARTER_ROOMS[1]!, kind: 'project', id: `f${i}`, name: `folder ${i}`, floorId: 'ground', departmentId: null, projectId: null, w, d, ...suggestSpot(all, w, d)!, desks: 0 };
+    r.desks = deskCapacity(r);
+    all.push(r);
+  }
+  return all;
+}
+const leads: CounterUse[] = Array.from({ length: COUNTERS }, (_, index) => ({ index, text: `Tool ${index}`, color: '#7a5bb0', ...(index === COUNTERS - 1 ? { free: true } : {}) }));
+
+/** Everything in this office can be reached on foot, from where you step out of the elevator. */
+function reachable(w: WorldPlan): void {
+  expect(w.nav.isFree(w.spawn), 'the place where you arrive').toBe(true);
+  for (const d of w.desks) expect(w.nav.path(w.spawn, d.seat), `desk ${d.key}`).not.toBeNull();
+  for (const s of w.spots) expect(w.nav.path(w.spawn, s.from), `${s.use} in ${s.roomId}`).not.toBeNull();
+  for (const c of w.counters) expect(w.nav.path(w.spawn, { x: c.x + Math.sin(c.yaw) * 0.95, z: c.z + Math.cos(c.yaw) * 0.95 }), `counter ${c.text}`).not.toBeNull();
+}
 
 describe('the generated office', () => {
-  const w = planWorld(rooms);
-  it('has a door, a sign and a way in for every room', () => {
-    expect(w.doors).toHaveLength(rooms.length);
-    expect(w.signs.map((s) => s.text).sort()).toEqual(rooms.map((r) => r.name).sort());
+  const rooms = withFolders(start, 3), w = planWorld(rooms, 'ground', leads);
+
+  it('has a door and a sign for every closed room, and none for the open front desk', () => {
+    const closed = rooms.filter((r) => !isOpen(r));
+    expect(closed.length).toBe(rooms.length - 1);
+    expect(w.doors.map((d) => d.roomId).sort()).toEqual(closed.map((r) => r.id).sort());
+    expect(w.signs.map((s) => s.text).sort()).toEqual(closed.map((r) => r.name).sort());
   });
-  it('lets everybody walk from the entrance to every desk and every spot', () => {
-    for (const d of w.desks) expect(w.nav.path(w.spawn, d.seat), `desk ${d.key}`).not.toBeNull();
-    for (const s of w.spots) expect(w.nav.path(w.spawn, s.from), `${s.use} in ${s.roomId}`).not.toBeNull();
+  it('gives every connected tool a counter, and shows where the next one goes', () => {
+    expect(w.counters.map((c) => c.text)).toEqual(leads.map((l) => l.text));
+    expect(w.usables.filter((u) => u.use === 'connect').map((u) => u.label)).toEqual([`Tool ${COUNTERS - 1}`]);
+    for (const c of w.counters) expect(w.solids.some((s) => c.stand.x > s.x0 && c.stand.x < s.x1 && c.stand.z > s.z0 && c.stand.z < s.z1), 'somebody stands inside a wall').toBe(false);
   });
+  it('lets everybody walk to every desk, every counter and every spot', () => reachable(w));
   it('never walks through anything solid', () => {
     const path = w.nav.path(w.spawn, w.desks.at(-1)!.seat)!;
     expect(path.length).toBeGreaterThan(2);
@@ -28,17 +52,20 @@ describe('the generated office', () => {
   it('gives a meeting room enough seats', () => {
     expect(w.spots.filter((s) => s.use === 'meeting').length).toBeGreaterThanOrEqual(8);
   });
-  it('still works when the office grows a lot', () => {
-    const all = [...rooms];
-    for (let i = 0; i < 20; i++) {
-      const r: Room = { ...rooms[2]!, id: `x${i}`, name: `Team ${i}`, w: 12, d: 9, ...suggestSpot(all, 12, 9), desks: 0 };
-      r.desks = deskCapacity(r);
-      all.push(r);
+  it('builds floors without a front desk, even empty ones, around an elevator', () => {
+    for (const up of [withFolders([], 5).map((r) => ({ ...r, floorId: 'up' })), []]) {
+      const f = planWorld(up, 'up');
+      expect(f.usables.filter((u) => u.use === 'elevator')).toHaveLength(1);
+      expect(f.counters).toEqual([]);
+      reachable(f);
     }
+  });
+  it('still works when the office grows a lot', () => {
+    const all = withFolders(start, 20, 12, 9);
     const t0 = performance.now();
-    const big = planWorld(all);
+    const big = planWorld(all, 'ground', leads);
     expect(performance.now() - t0).toBeLessThan(1500);
     expect(big.desks.length).toBeGreaterThan(200);
-    for (const d of big.desks) expect(big.nav.path(big.spawn, d.seat), d.key).not.toBeNull();
+    reachable(big);
   });
 });

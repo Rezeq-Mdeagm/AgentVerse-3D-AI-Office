@@ -2,12 +2,13 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiFailure, api, type Me } from '../net/api.ts';
 import { live } from '../net/live.ts';
 import { useOffice } from '../state/office.ts';
-import { Button, Field, Switch } from './kit.tsx';
+import { Button, Field } from './kit.tsx';
 import { Portrait } from './portrait.tsx';
 import { Wordmark } from './wordmark.tsx';
-import { randomAppearance } from '@agentverse/shared';
+import { randomAppearance, type Appearance } from '@agentverse/shared';
 
-const CREW = ['Alex', 'Sarah', 'Daniel', 'Mina', 'Omar', 'Lena', 'Theo'].map((n) => randomAppearance(`door-${n}`));
+const look = (n: string, more: Partial<Appearance> = {}): Appearance => ({ ...randomAppearance(`door-${n}`), ...more });
+const CREW = [look('Alex'), look('Claude', { head: 'screen', outfitColor: '#7a5bb0' }), look('Daniel'), look('Mina'), look('Omar'), look('Codex', { head: 'book', outfitColor: '#94405c' }), look('Theo')];
 
 /** Lets people in: first run, sign-in, then the office. */
 export function Gate({ children }: { children: ReactNode }) {
@@ -97,21 +98,20 @@ function SignIn({ company, done }: { company: string; done: () => void }) {
 }
 
 function Setup({ code, done }: { code: boolean; done: () => void }) {
-  const [v, set] = useState({ displayName: '', companyName: '', username: '', password: '', setupCode: '', withDemoTeam: true });
+  const [v, set] = useState({ displayName: '', companyName: '', username: '', password: '', setupCode: '' });
   const put = (k: keyof typeof v) => (e: { target: { value: string } }) => set((s) => ({ ...s, [k]: e.target.value }));
   const f = useForm(() => api.setup({ ...v, ...(code ? {} : { setupCode: undefined as never }) }), done);
   return (
     <form onSubmit={f.submit} className="grid gap-4">
       <div className="grid gap-1">
         <h1 className="text-[26px]">Open your office</h1>
-        <p className="text-ink2">You are the CEO. This account owns the office, and it stays on your own server.</p>
+        <p className="text-ink2">You are the CEO. The sessions of Claude Code and Codex on this computer move in by themselves, one room for every folder. Your account stays on your own server.</p>
       </div>
       <Field label="Your name">{(id) => <input id={id} className="field" autoComplete="name" autoFocus required maxLength={60} value={v.displayName} onChange={put('displayName')} />}</Field>
       <Field label="Company name">{(id) => <input id={id} className="field" autoComplete="organization" required maxLength={60} value={v.companyName} onChange={put('companyName')} />}</Field>
       <Field label="User name" hint="For signing in. Letters, numbers, dots and dashes.">{(id) => <input id={id} className="field" autoComplete="username" autoCapitalize="none" required value={v.username} onChange={put('username')} />}</Field>
       <Field label="Password" hint="At least 10 characters.">{(id) => <input id={id} className="field" type="password" autoComplete="new-password" minLength={10} required value={v.password} onChange={put('password')} />}</Field>
       {code && <Field label="Setup code" hint="The server printed it when it started.">{(id) => <input id={id} className="field font-mono" autoComplete="off" required value={v.setupCode} onChange={put('setupCode')} />}</Field>}
-      <Switch checked={v.withDemoTeam} onChange={(x) => set((s) => ({ ...s, withDemoTeam: x }))} label="Start with a demo team" hint="Scripted employees, marked as demo, so there is something to see before you connect real agents." />
       <Problem e={f.error} />
       <Button look="primary" type="submit" disabled={f.busy}>{f.busy ? 'Building the office…' : 'Open the office'}</Button>
     </form>

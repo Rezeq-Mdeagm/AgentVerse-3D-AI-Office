@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { SPEECH_SAMPLE_RATE, forSpeech, hashString, isQuestion, sentences, type AgentEvent, type Employee, type VoiceOptions } from '@agentverse/shared';
+import { SPEECH_SAMPLE_RATE, forSpeech, hashString, isQuestion, looksOf, sentences, type AgentEvent, type Employee, type VoiceOptions } from '@agentverse/shared';
 import { ApiFailure, api } from '../net/api.ts';
 import { onLiveEvents, useOffice } from '../state/office.ts';
 import { usePrefs } from '../state/prefs.ts';
@@ -33,6 +33,9 @@ if ('speechSynthesis' in window) {
   speechSynthesis.addEventListener?.('voiceschanged', load);
 }
 
+// What common voices in Windows, macOS and Chrome are called. Browsers do not tell more about them.
+const MEN = /\b(male|aaron|albert|alex|andrew|arthur|brian|christopher|connor|daniel|david|eddy|eric|fred|george|gordon|guy|james|liam|luke|mark|mitchell|prabhat|ralph|reed|rishi|rocko|roger|ryan|sam|steffan|thomas|wayne|william)\b/i;
+const WOMEN = /\b(female|ana|aria|asilia|ava|catherine|clara|emily|emma|ezinne|flo|hazel|heera|imani|jenny|karen|kathy|leah|libby|linda|luna|maisie|michelle|moira|molly|natasha|neerja|nicky|rosa|samantha|sandy|shelley|sonia|susan|tessa|victoria|yan|zira)\b/i;
 /** Everyone gets their own voice, even when nobody chose one. */
 export function voiceFor(e: Employee): SpeechSynthesisVoice | null {
   const all = useVoice.getState().browserVoices;
@@ -40,7 +43,8 @@ export function voiceFor(e: Employee): SpeechSynthesisVoice | null {
   if (own) return own;
   const lang = usePrefs.getState().language.slice(0, 2);
   const fit = all.filter((v) => v.lang.startsWith(lang));
-  const pool = fit.length ? fit : all;
+  const looks = looksOf(e.name), like = looks === 'his' ? MEN : looks === 'hers' ? WOMEN : null, same = like ? fit.filter((v) => like.test(v.name)) : [];
+  const pool = same.length ? same : fit.length ? fit : all;
   return pool.length ? pool[hashString(e.id) % pool.length]! : null;
 }
 
@@ -235,11 +239,11 @@ function nearby(id: string, reach: number): boolean {
 /* ---------- sending what was said ---------- */
 
 /** Sends words to one employee and reads the answer aloud. Resolves when the server took it. */
-export async function tell(id: string, text: string, o: { spoken?: boolean; interrupt?: boolean; mode?: 'instruction' | 'question' | 'feedback' | 'report' } = {}): Promise<void> {
+export async function tell(id: string, text: string, o: { spoken?: boolean; interrupt?: boolean; mode?: 'instruction' | 'question' | 'feedback' | 'report'; attachments?: string[]; takeOver?: boolean } = {}): Promise<void> {
   const mode = o.mode ?? (isQuestion(text) ? 'question' : 'instruction');
   expectAnswer(id);
   try {
-    const r = await api.message(id, { text, mode, voice: !!o.spoken, interrupt: !!o.interrupt });
+    const r = await api.message(id, { text, mode, voice: !!o.spoken, interrupt: !!o.interrupt, ...(o.attachments?.length ? { attachments: o.attachments } : {}), ...(o.takeOver ? { takeOver: true } : {}) });
     if (r.reply !== undefined) {
       waiting.delete(id);
       say(id, r.reply);

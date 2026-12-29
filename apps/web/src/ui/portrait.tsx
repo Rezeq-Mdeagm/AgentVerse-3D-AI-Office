@@ -1,5 +1,6 @@
 import { memo } from 'react';
-import type { Appearance } from '@agentverse/shared';
+import type { Appearance, Head } from '@agentverse/shared';
+import { useOffice } from '../state/office.ts';
 
 const shade = (hex: string, k: number): string => {
   const n = parseInt(hex.slice(1), 16);
@@ -7,10 +8,99 @@ const shade = (hex: string, k: number): string => {
   return `rgb(${f(n >> 16)} ${f((n >> 8) & 255)} ${f(n & 255)})`;
 };
 
+/* The heads of the leads, in the same proportions as in the office. They fill the middle of a 48 by 48 picture. */
+const eyes = (fill: string, y = 21, gap = 4.6) => <g fill={fill}><rect x={24 - gap - 1.4} y={y - 2.2} width="2.8" height="4.6" rx="1.4" /><rect x={24 + gap - 1.4} y={y - 2.2} width="2.8" height="4.6" rx="1.4" /></g>;
+const wideEyes = (y = 20.5, gap = 5) => [-gap, gap].map((d) => <g key={d}><ellipse cx={24 + d} cy={y} rx="2.7" ry="3.2" fill="#fdfcf8" /><circle cx={24 + d * 0.97} cy={y + 0.2} r="1.45" fill="#141823" /></g>);
+const grin = (stroke: string, y = 26.5) => <path d={`M20.800 ${y}c1.700 1.800 4.700 1.800 6.400 0`} stroke={stroke} strokeWidth="1.500" strokeLinecap="round" fill="none" />;
+
+function ThingHead({ head, color }: { head: Exclude<Head, 'person'>; color: string }) {
+  switch (head) {
+    case 'screen':
+      return (
+        <>
+          <rect x="20" y="31" width="8" height="5" fill="#2a3040" />
+          <rect x="9" y="8.500" width="30" height="24" rx="4.500" fill={shade(color, 0.72)} />
+          <rect x="11.800" y="11" width="24.400" height="17.500" rx="2.800" fill="#18203a" />
+          {eyes('#a9efff', 18.6)}
+          {grin('#a9efff', 23.2)}
+          <circle cx="35.200" cy="30.400" r=".9" fill="#ffd23f" />
+        </>
+      );
+    case 'book':
+      return (
+        <>
+          <path d="M14.500 5.500h20.500a1.500 1.500 0 0 1 1.500 1.500v26.500H14.500z" fill="#f3ead4" />
+          <path d="M13.500 6.800h20a1.800 1.800 0 0 1 1.800 1.800v24.200a1.800 1.800 0 0 1-1.800 1.800h-20c-2.200 0-3.500-1-3.500-2.800V9.600c0-1.800 1.300-2.800 3.500-2.800z" fill={color} />
+          <path d="M10.200 11.500h3.300M10.200 29h3.300" stroke="#d6a24a" strokeWidth="1.300" />
+          <path d="M28 5.500h3.400v7.400l-1.700-1.400-1.700 1.400z" fill="#ffd23f" />
+          {wideEyes(19.5)}
+          <g fill="none" stroke="#d6a24a" strokeWidth="1"><circle cx="19" cy="19.500" r="3.900" /><circle cx="29" cy="19.500" r="3.900" /><path d="M22.900 19c.7-.6 1.500-.6 2.200 0" /></g>
+          {grin('#1b1f2b', 26)}
+        </>
+      );
+    case 'bulb':
+      return (
+        <>
+          <path d="M19 31.500h10v5.200a1.500 1.500 0 0 1-1.500 1.500h-7a1.500 1.500 0 0 1-1.500-1.500z" fill="#a9b2bf" />
+          <path d="M19 33.500h10M19 35.800h10" stroke="#7d8795" strokeWidth=".9" />
+          <path d="M24 8c-6.800 0-11.600 4.800-11.600 11.200 0 4.200 2 6.900 4.200 9 1.300 1.200 2.300 2.200 2.500 3.800h9.800c.2-1.600 1.200-2.600 2.500-3.800 2.200-2.100 4.200-4.800 4.200-9C35.600 12.800 30.800 8 24 8z" fill="#ffe39a" />
+          <path d="M24 2.500v2.700M13.200 6l1.700 2.100M34.800 6l-1.700 2.100M8.200 13l2.400 1M39.800 13l-2.400 1" stroke={color} strokeWidth="1.700" strokeLinecap="round" />
+          {eyes('#4a3512', 19.5, 4.2)}
+          {grin('#4a3512', 24.6)}
+        </>
+      );
+    case 'radio':
+      return (
+        <>
+          <path d="M34.500 10l4.500-7" stroke="#8d97a6" strokeWidth="1.200" strokeLinecap="round" /><circle cx="39.300" cy="2.700" r="1.300" fill="#ff6a55" />
+          <path d="M15 10.500V8.800A1.800 1.800 0 0 1 16.800 7h12.400A1.800 1.800 0 0 1 31 8.800v1.700" stroke="#2a3040" strokeWidth="1.500" fill="none" />
+          <rect x="20" y="31" width="8" height="5" fill="#2a3040" />
+          <rect x="7.500" y="10" width="33" height="22.500" rx="4" fill={color} />
+          <rect x="9.800" y="12.200" width="28.400" height="18" rx="1.800" fill="#f4ecdb" />
+          <rect x="13" y="13.600" width="22" height="1.700" rx=".8" fill="#2a2f3b" /><rect x="27.200" y="13.200" width="1.100" height="2.500" fill="#ff6a55" />
+          <g fill="#d6a24a"><circle cx="18.600" cy="21" r="4.100" /><circle cx="29.400" cy="21" r="4.100" /></g>
+          {wideEyes(21, 5.4)}
+          {grin('#2b2118', 26.8)}
+        </>
+      );
+    case 'crate':
+      return (
+        <>
+          <path d="M28.500 9.500c.6-2 .4-3.600-.3-5" stroke="#4f9a5a" strokeWidth="1.300" fill="none" /><ellipse cx="25.900" cy="4.400" rx="2.600" ry="1.300" transform="rotate(22 25.900 4.400)" fill="#6bb06a" /><ellipse cx="30.600" cy="3.700" rx="2.600" ry="1.300" transform="rotate(-24 30.600 3.700)" fill="#6bb06a" />
+          <rect x="10" y="9" width="28" height="25" rx="1.800" fill={shade(color, 0.42)} />
+          <path d="M10 15.200h28M10 21.500h28M10 27.800h28" stroke={shade(color, -0.05)} strokeWidth=".8" />
+          <path d="M10 10.800A1.800 1.800 0 0 1 11.800 9h2.500v25h-2.500a1.800 1.800 0 0 1-1.800-1.800zM33.700 9h2.500a1.800 1.800 0 0 1 1.800 1.800v21.400a1.800 1.800 0 0 1-1.800 1.800h-2.500z" fill={shade(color, 0.12)} />
+          {wideEyes(20)}
+          {grin('#33220f', 26.4)}
+        </>
+      );
+  }
+}
+
+/** The sign of a tool: the thing its lead at the front desk has for a head. */
+export function ToolIcon({ id, size = 18, className = '' }: { id: string; size?: number; className?: string }) {
+  const p = useOffice((s) => s.providers[id]);
+  if (!p || p.lead.head === 'person') return null;
+  return (
+    <svg viewBox="5 2 38 37" width={size} height={size} className={`shrink-0 ${className}`} role="img" aria-label={p.label}>
+      <title>{p.label}</title>
+      <ThingHead head={p.lead.head} color={p.lead.color} />
+    </svg>
+  );
+}
+
 /** The same person as in the office, as a badge photo. */
 export const Portrait = memo(function Portrait({ look: a, size = 40, className = '' }: { look: Appearance; size?: number; className?: string }) {
   const hair = a.hairColor, dark = shade(hair, -0.25), skin = a.skin, low = shade(skin, -0.13);
   const long = a.hair === 'long' || a.hair === 'bob';
+  if (a.head && a.head !== 'person') return (
+    <svg viewBox="0 0 48 48" width={size} height={size} className={`shrink-0 rounded-md ${className}`} aria-hidden>
+      <rect width="48" height="48" fill={shade(a.outfitColor, 0.86)} />
+      <path d="M6 48c1-8 8-10.500 18-10.500S41 40 42 48z" fill={a.outfitColor} />
+      <path d="M18.500 38l5.500 7 5.500-7z" fill="#f2f4f7" />
+      <ThingHead head={a.head} color={a.outfitColor} />
+    </svg>
+  );
   return (
     <svg viewBox="0 0 48 48" width={size} height={size} className={`shrink-0 rounded-md ${className}`} aria-hidden>
       <rect width="48" height="48" fill={shade(a.outfitColor, 0.72)} />

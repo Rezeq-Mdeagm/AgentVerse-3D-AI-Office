@@ -1,6 +1,7 @@
 import type {
-  Approval, ApprovalDecision, Artifact, ArtifactVersion, AgentEvent, CommandAction, CommandPlan, CommandResult, CompanySettings, Department, Employee, EmployeeCreate, EmployeePatch, ExternalSession, FormerEmployee, Meeting,
-  MessageInput, ModelOption, Project, ProviderInfo, ReviewStatus, Room, RoomInput, RoomKind, SessionRecord, SessionStart, Task, TaskCreate, TaskPatch, UsageReport, User, VoiceOptions,
+  AgentEvent, AgentFile, Approval, ApprovalDecision, Artifact, ArtifactVersion, Attachment, CommandAction, CommandPlan, CommandResult, CompanySettings, Department, Employee, EmployeeCreate, EmployeePatch, Floor, FormerEmployee,
+  FoundSession, Library, Meeting, MessageInput, ModelOption, Project, ProviderInfo, ReviewStatus, Room, RoomInput, RoomKind, SessionCreate, SessionRecord, SessionStart, Suggestion, Task, TaskCreate, TaskPatch, UsageReport, User,
+  VoiceOptions,
 } from '@agentverse/shared';
 
 /** An error the server explained. `message` can be shown as it is. */
@@ -23,7 +24,7 @@ async function call<T>(method: string, url: string, body?: unknown, signal?: Abo
     r = await fetch(url, {
       method,
       credentials: 'same-origin',
-      ...(body instanceof FormData ? { body } : body !== undefined ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : method === 'GET' ? {} : { headers: { 'content-type': 'application/json' }, body: '{}' }),
+      ...(body instanceof FormData ? { body } : body instanceof Blob ? { headers: { 'content-type': 'application/octet-stream' }, body } : body !== undefined ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : method === 'GET' ? {} : { headers: { 'content-type': 'application/json' }, body: '{}' }),
       ...(signal ? { signal } : {}),
     });
   } catch (e) {
@@ -58,7 +59,7 @@ export interface Folders {
 
 export const api = {
   me: () => get<Me>('/api/me'),
-  setup: (b: { username: string; password: string; displayName: string; companyName: string; withDemoTeam: boolean; setupCode?: string }) => post<{ user: User }>('/api/setup', b),
+  setup: (b: { username: string; password: string; displayName: string; companyName: string; setupCode?: string }) => post<{ user: User }>('/api/setup', b),
   login: (username: string, password: string) => post<{ user: User }>('/api/login', { username, password }),
   logout: () => post('/api/logout'),
   password: (current: string, next: string) => post('/api/me/password', { current, next }),
@@ -70,10 +71,14 @@ export const api = {
   usage: (days: number) => get<UsageReport>(`/api/usage?days=${days}`),
   events: (q: { employeeId?: string; taskId?: string; before?: number; limit?: number; types?: string }) => get<AgentEvent[]>(`/api/events?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]))}`),
 
-  addRoom: (b: { name: string; kind: RoomKind } & Partial<RoomInput>) => post<Room>('/api/rooms', b),
+  addFloor: (name: string) => post<Floor>('/api/floors', { name }),
+  editFloor: (id: string, name: string) => patch<Floor>(`/api/floors/${id}`, { name }),
+  removeFloor: (id: string) => del(`/api/floors/${id}`),
+  /** With a path it becomes the room of that folder. */
+  addRoom: (b: { name: string; kind: RoomKind; path?: string } & Partial<RoomInput>) => post<Room>('/api/rooms', b),
   editRoom: (id: string, b: Partial<RoomInput>) => patch<Room>(`/api/rooms/${id}`, b),
   removeRoom: (id: string) => del(`/api/rooms/${id}`),
-  savePlan: (rooms: Room[]) => call<Room[]>('PUT', '/api/rooms', { rooms }),
+  savePlan: (floorId: string, rooms: Room[]) => call<Room[]>('PUT', '/api/rooms', { floorId, rooms }),
   addDepartment: (b: { name: string; color: string }) => post<Department>('/api/departments', b),
   editDepartment: (id: string, b: Partial<{ name: string; color: string }>) => patch<Department>(`/api/departments/${id}`, b),
   removeDepartment: (id: string) => del(`/api/departments/${id}`),
@@ -85,14 +90,30 @@ export const api = {
   hire: (b: EmployeeCreate) => post<Employee>('/api/employees', b),
   editEmployee: (id: string, b: EmployeePatch) => patch<Employee>(`/api/employees/${id}`, b),
   letGo: (id: string, stop: boolean) => del<{ name: string; providerSessionId: string | null; provider: string; workspace: string | null }>(`/api/employees/${id}${stop ? '?stop=true' : ''}`),
+  suggest: (description: string, provider: string, ai: boolean) => post<Suggestion>('/api/suggest', { description, provider, ai }),
+  agentFiles: (projectId?: string) => get<AgentFile[]>(`/api/agent-files${projectId ? `?projectId=${projectId}` : ''}`),
   former: () => get<FormerEmployee[]>('/api/former'),
   bringBack: (id: string) => post<Employee>(`/api/former/${id}/return`),
   startSession: (id: string, b: SessionStart) => post<SessionRecord>(`/api/employees/${id}/session`, b),
+  /** Every session this person has had here, newest first. */
+  sessionsOf: (id: string) => get<SessionRecord[]>(`/api/employees/${id}/sessions`),
+  renameSession: (id: string, title: string) => post(`/api/employees/${id}/session-title`, { title }),
+  /** Reads what was said before the session came into this office. */
+  loadPast: (id: string) => post<{ imported: number }>(`/api/employees/${id}/past`),
+  compact: (id: string) => post(`/api/employees/${id}/compact`),
   session: (id: string, action: 'reconnect' | 'disconnect' | 'end') => post(`/api/employees/${id}/session/${action}`),
   message: (id: string, b: MessageInput) => post<{ delivery: 'now' | 'queued' | 'aside'; reply?: string }>(`/api/employees/${id}/messages`, b),
   interrupt: (id: string) => post(`/api/employees/${id}/interrupt`),
   pause: (id: string) => post<{ effective: boolean }>(`/api/employees/${id}/pause`),
   resume: (id: string) => post(`/api/employees/${id}/resume`),
+
+  library: () => get<Library>('/api/library'),
+  scan: () => post<Library>('/api/library/scan'),
+  giveDesk: (s: Pick<FoundSession, 'provider' | 'id'>) => post<Employee>('/api/library/desk', { provider: s.provider, id: s.id }),
+  showFolder: (path: string, visible: boolean) => post('/api/library/folder', { path, visible }),
+  newSession: (b: SessionCreate) => post<Employee>('/api/sessions', b),
+  attach: (f: File) => call<Attachment>('POST', `/api/attachments?name=${encodeURIComponent(f.name || 'picture.png')}`, f),
+  attachmentUrl: (id: string) => `/api/attachments/${id}`,
 
   addTask: (b: TaskCreate) => post<Task>('/api/tasks', b),
   editTask: (id: string, b: TaskPatch) => patch<Task>(`/api/tasks/${id}`, b),
@@ -121,7 +142,9 @@ export const api = {
   checkProvider: (id: string) => post<ProviderInfo>(`/api/providers/${id}/check`),
   setProvider: (id: string, b: { apiKey?: string | null; baseUrl?: string; defaultModel?: string }) => call<ProviderInfo>('PUT', `/api/providers/${id}`, b),
   models: (id: string) => get<ModelOption[]>(`/api/providers/${id}/models`),
-  sessions: (id: string) => get<ExternalSession[]>(`/api/providers/${id}/sessions`),
+  sessions: (id: string) => get<FoundSession[]>(`/api/providers/${id}/sessions`),
+  /** Installs a tool, or begins its sign-in. An address in the answer is for you to open. */
+  prepare: (id: string, kind: 'install' | 'signIn') => post<{ url: string | null; text: string }>(`/api/providers/${id}/prepare`, { kind }),
 
   voice: () => get<VoiceOptions>('/api/voice'),
   transcribe: (audio: Blob) => {

@@ -10,7 +10,7 @@ import { closeWindow, isBusyUi, useUi } from '../state/ui.ts';
 /** Closes the topmost thing, one at a time. When nothing is open, it opens the menu. */
 export function escape(): void {
   const ui = useUi.getState(), mode = useGame.getState().mode;
-  if (ui.menu) return useUi.setState({ menu: false });
+  if (ui.menu || ui.elevator) return useUi.setState({ menu: false, elevator: false });
   if (ui.inbox) return useUi.setState({ inbox: false });
   const top = [...ui.windows].sort((a, b) => b.z - a.z)[0];
   if (top) return closeWindow(top.id);
@@ -27,7 +27,7 @@ export function useGlobalKeys(): void {
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
       const { keys } = usePrefs.getState(), ui = useUi.getState();
       if (e.key === 'Escape' || e.code === keys.menu) {
-        if (ui.dialog || ui.confirm || ui.menu || ui.wheel || ui.command.open || (typing() && e.key !== 'Escape')) return;
+        if (ui.dialog || ui.confirm || ui.menu || ui.elevator || ui.wheel || ui.command.open || (typing() && e.key !== 'Escape')) return;
         // Otherwise the same key press would close the menu it has just opened.
         e.preventDefault();
         return escape();

@@ -23,7 +23,7 @@ export default function UsagePage() {
   const byDay = useMemo(() => (r ? fill(r.byDay, r.sinceDays) : []), [r]);
   if (!r) return <p className="text-ink2">Adding up…</p>;
   const none = !r.total.turns, t = r.tasks;
-  // Demo employees and plan sign-ins have no price. Tokens say more then.
+  // Work that a plan covers has no price. Tokens say more then.
   const noPrice = !none && r.total.costUsd === 0;
   const measure: Measure = noPrice ? 'tokens' : m;
   return (

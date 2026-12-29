@@ -1,7 +1,7 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { DOOR_HEIGHT, DOOR_WIDTH, seededRandom, type FloorFinish, type Rect } from '@agentverse/shared';
+import { DOOR_HEIGHT, DOOR_WIDTH, isOpen, seededRandom, type FloorFinish, type Rect } from '@agentverse/shared';
 import { usePrefs } from '../../state/prefs.ts';
 import { frameMaterial, glassMaterial, surfaceMaterial, wallMaterial } from '../kit/materials.ts';
 import { box, join, lighter, mix } from '../kit/geo.ts';
@@ -278,6 +278,11 @@ function letters(s: string, o: { bg: string; fg: string; w: number; h: number; s
 
 function Signs({ plan, company, fonts }: { plan: WorldPlan; company: string; fonts: boolean }) {
   const signs = useMemo(() => plan.signs.map((s) => ({ s, map: letters(s.text, { bg: s.color, fg: '#ffffff', w: 640, h: 128, size: 72 }) })), [plan, fonts]);
+  /** Rooms without walls have no sign over a door, but a name when you look from above. */
+  const open = useMemo(() => plan.rooms.filter(isOpen).map((r) => ({ r, map: letters(r.name, { bg: r.color, fg: '#ffffff', w: 640, h: 128, size: 72 }) })), [plan, fonts]);
+  useEffect(() => () => open.forEach((x) => x.map.dispose()), [open]);
+  const counters = useMemo(() => plan.counters.map((c) => ({ c, map: letters(c.text, { bg: 'rgba(0,0,0,0)', fg: c.free ? '#24324d' : '#ffffff', w: 768, h: 160, size: c.free ? 74 : 112 }) })), [plan, fonts]);
+  useEffect(() => () => counters.forEach((x) => x.map.dispose()), [counters]);
   const mat = useMemo(() => letters(company, { bg: '#24407a', fg: '#ffe08a', w: 1024, h: 460, size: 170, mat: true }), [company, fonts]);
   useEffect(() => () => signs.forEach((x) => x.map.dispose()), [signs]);
   useEffect(() => () => mat.dispose(), [mat]);
@@ -308,6 +313,18 @@ function Signs({ plan, company, fonts }: { plan: WorldPlan; company: string; fon
           </mesh>
         );
       })}
+      {above && open.map(({ r, map }) => (
+        <mesh key={r.id} position={[r.x + r.w / 2, 0.05, r.z + r.d - 2]} rotation-x={-Math.PI / 2} renderOrder={4}>
+          <planeGeometry args={[Math.min(4.6, r.w - 1), Math.min(4.6, r.w - 1) / 5]} />
+          <meshBasicMaterial map={map} transparent opacity={0.94} depthTest={false} toneMapped={false} />
+        </mesh>
+      ))}
+      {counters.map(({ c, map }) => (
+        <mesh key={c.index} position={[c.x + Math.sin(c.yaw) * 0.239, 0.6, c.z + Math.cos(c.yaw) * 0.239]} rotation-y={c.yaw}>
+          <planeGeometry args={[1.62, 1.62 * (160 / 768)]} />
+          <meshStandardMaterial map={map} transparent roughness={0.7} emissiveMap={map} emissive="#ffffff" emissiveIntensity={0.25} />
+        </mesh>
+      ))}
       <mesh position={[plan.spawn.x + 0.9, 0.014, plan.spawn.z]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]} receiveShadow>
         <planeGeometry args={[2.9, 1.3]} />
         <meshStandardMaterial map={mat} transparent roughness={0.95} />

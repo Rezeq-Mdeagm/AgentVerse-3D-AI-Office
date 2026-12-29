@@ -1,12 +1,14 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { live } from '../../net/live.ts';
 import { api } from '../../net/api.ts';
 import { list, useCanManage, useOffice } from '../../state/office.ts';
 import { ask, attempt, changeWindow, closeWindow, useUi, type FileTab, type Win } from '../../state/ui.ts';
-import { Button, DemoBadge, StatusText, cx, useNow } from '../kit.tsx';
-import { Portrait } from '../portrait.tsx';
-import { useEmployee } from '../parts.tsx';
+import { Button, StatusText, cx, useNow } from '../kit.tsx';
+import { Portrait, ToolIcon } from '../portrait.tsx';
+import { GoButton, useEmployee } from '../parts.tsx';
+import { usePlace } from '../../state/where.ts';
 import { formatDuration, isBusy, type Employee } from '@agentverse/shared';
+import { useGame } from '../../game/engine/state.ts';
 import { Frame } from './Windows.tsx';
 import { Talk } from './Talk.tsx';
 import { ScreensTab } from './Monitors.tsx';
@@ -24,8 +26,13 @@ export function EmployeeFile({ w, narrow }: { w: Win; narrow: boolean }) {
     live.watch(w.id, [w.ref]);
     return () => live.watch(w.id, []);
   }, [w.id, w.ref]);
+  const known = useRef(false);
+  if (e) known.current = true;
   useEffect(() => {
-    if (!e) closeWindow(w.id);
+    if (e) return;
+    // The news about somebody new can arrive a moment after the window was opened for them.
+    const t = setTimeout(() => closeWindow(w.id), known.current ? 0 : 5000);
+    return () => clearTimeout(t);
   }, [e, w.id]);
   if (!e) return null;
   const tab = w.tab ?? 'talk';
@@ -58,16 +65,17 @@ export function EmployeeFile({ w, narrow }: { w: Win; narrow: boolean }) {
 }
 
 function Cover({ e }: { e: Employee }) {
-  const provider = useOffice((s) => s.providers[e.provider]);
+  const provider = useOffice((s) => s.providers[e.provider]), place = usePlace(e);
   const now = useNow();
   return (
     <div className="grid gap-2.5 px-3">
       <div className="flex items-start gap-3">
         <Portrait look={e.appearance} size={58} className="border-2 border-white/80 shadow-[0_1px_3px_rgb(29_39_64/0.35)]" />
         <div className="min-w-0 flex-1">
-          <h2 className="flex items-center gap-2 text-[21px] leading-6"><span className="truncate">{e.name}</span>{e.provider === 'demo' && <DemoBadge />}</h2>
-          <p className="truncate text-[14.5px]">{e.title}{provider && !provider.demo ? `, runs on ${provider.label}` : ''}</p>
-          <p className="mt-0.5 flex items-center gap-2 text-[14.5px]"><StatusText status={e.status} />{e.status !== 'offline' && e.status !== 'idle' && <span className="tabular-nums opacity-80">{formatDuration(Math.max(1000, now - Date.parse(e.statusSince)))}</span>}</p>
+          <h2 className="flex items-center gap-2 text-[21px] leading-6"><span className="truncate">{e.name}</span>{e.role !== 'lead' && <ToolIcon id={e.provider} size={20} />}</h2>
+          <p className="truncate text-[14.5px]" title={e.title}>{e.title}</p>
+          <p className="truncate text-[13.5px] opacity-85">{place}{provider ? `, runs on ${provider.label}` : ''}</p>
+          <p className="mt-0.5 flex items-center gap-2 text-[14.5px]"><StatusText e={e} />{e.status !== 'offline' && e.status !== 'idle' && <span className="tabular-nums opacity-80">{formatDuration(Math.max(1000, now - Date.parse(e.statusSince)))}</span>}</p>
         </div>
       </div>
       <Controls e={e} />
@@ -77,22 +85,28 @@ function Cover({ e }: { e: Employee }) {
 
 /** The controls that fit the moment. Stopping work and ending the session are different things, in different places. */
 export function Controls({ e }: { e: Employee }) {
-  const may = useCanManage();
+  const may = useCanManage(), beside = useUi((s) => s.view === 'office');
   const session = useOffice((s) => (e.sessionId ? s.sessions[e.sessionId] : undefined));
   const can = useOffice((s) => s.providers[e.provider]?.capabilities);
-  if (!may) return null;
+  const near = useGame((g) => beside && g.target?.kind === 'employee' && g.target.id === e.id);
+  const go = !near && <GoButton e={e} />;
+  if (!may) return go ? <div className="flex gap-2">{go}</div> : null;
   const busy = isBusy(e.status) || e.status === 'waiting_approval' || e.status === 'waiting_input';
   const observed = session?.origin === 'observed' && e.status !== 'offline';
-  if (e.status === 'offline' || (e.status === 'error' && session?.state !== 'ready' && session?.state !== 'running')) return (
+  const task = <Button small icon="plus" onClick={() => useUi.setState({ dialog: { kind: 'task', employeeId: e.id } })}>Give a task</Button>;
+  if (observed) return (
+    <div className="flex flex-wrap items-center gap-2">
+      {go}
+      <Button small look="primary" icon="hand" onClick={() => takeOver(e, session.providerSessionId!)}>Continue here</Button>
+      <span className="text-[14px]">It runs in another program. You are watching.</span>
+    </div>
+  );
+  // Leads and sessions wake up with your first message. Only people you hired are connected by hand.
+  if (e.role === 'staff' && (e.status === 'offline' || (e.status === 'error' && session?.state !== 'ready' && session?.state !== 'running'))) return (
     <div className="flex flex-wrap gap-2">
       <Button small look="primary" icon="link" onClick={() => attempt(() => api.session(e.id, 'reconnect'), `${e.name} is connected`)}>{e.sessionId ? 'Reconnect' : 'Start a session'}</Button>
       {can?.attachExisting && <Button small onClick={() => useUi.setState({ dialog: { kind: 'connect', employeeId: e.id } })}>Connect an existing session</Button>}
-    </div>
-  );
-  if (observed) return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Button small look="primary" icon="hand" onClick={() => takeOver(e, session.providerSessionId!)}>Take over</Button>
-      <span className="text-[14px]">You are only watching this session.</span>
+      {go}
     </div>
   );
   return (
@@ -103,16 +117,24 @@ export function Controls({ e }: { e: Employee }) {
         can?.pause && busy && <Button small icon="pause" title="Takes effect before the next step" onClick={() => attempt(() => api.pause(e.id), (r) => (r.effective ? `${e.name} is paused` : `${e.name} pauses after the current step`))}>Pause</Button>
       )}
       {busy && can?.interrupt && <Button small icon="stop" title={`Stops what ${e.name} is doing now. The session stays open.`} onClick={() => attempt(() => api.interrupt(e.id), `${e.name} stopped. The session is still open.`)}>Stop this work</Button>}
-      <Button small icon="plus" onClick={() => useUi.setState({ dialog: { kind: 'task', employeeId: e.id } })}>Give a task</Button>
+      {go}
+      {e.role === 'lead' ? <Button small icon="terminal" onClick={() => useUi.setState({ dialog: { kind: 'session', provider: e.provider } })}>New session</Button> : task}
+      {e.role === 'session' && !busy && <Button small icon="leave" title="Takes this session out of the office. The session itself stays." onClick={() => putAway(e)}>Put away</Button>}
     </div>
   );
 }
 
+/** The person goes, the session stays. It can get a desk again at any time. */
+export function putAway(e: Employee): void {
+  const title = e.title;
+  void attempt(() => api.letGo(e.id, false), () => `"${title}" is put away. It is still in the list of sessions.`);
+}
+
 export function takeOver(e: Employee, providerSessionId: string): void {
   ask({
-    title: `Take over the session of ${e.name}?`,
-    body: 'From then on AgentVerse continues it. If the same session is still open in a terminal, close it there first. Two programs writing to one session mix up its history.',
-    action: 'Take over',
+    title: 'Continue this session here?',
+    body: 'If it is still open in a terminal or an editor, close it there first. Two programs writing to one session mix up its history.',
+    action: 'Continue here',
     danger: false,
     run: () => attempt(() => api.startSession(e.id, { mode: 'attach', providerSessionId }), `${e.name} is yours to direct now`).then(() => undefined),
   });

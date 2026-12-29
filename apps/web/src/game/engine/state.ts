@@ -1,7 +1,10 @@
 import type * as THREE from 'three';
 import { create } from 'zustand';
+import { useOffice } from '../../state/office.ts';
+import { groundFloor } from '../../state/where.ts';
 import type { Usable, WorldPlan } from '../world/plan.ts';
 import type { Actor } from './actors.ts';
+import type { Prank } from './fun.ts';
 import type { Player } from './player.ts';
 
 export type CameraMode = 'third' | 'first' | 'overview' | 'focus';
@@ -10,6 +13,10 @@ export type Target = { kind: 'employee'; id: string } | { kind: 'usable'; usable
 
 interface GameUi {
   mode: CameraMode;
+  /** The floor you are on. Null stands for the ground floor. */
+  floorId: string | null;
+  /** Shown for a moment after you came somewhere at once: by elevator or from a list. */
+  arrival: { title: string; note: string; at: number } | null;
   /** The desk whose screens fill the view, as `room:desk`, or `room:ceo` for your own. */
   focus: string | null;
   target: Target | null;
@@ -17,9 +24,17 @@ interface GameUi {
   /** The screen under the mouse while looking at a desk. */
   hover: number | null;
   sitting: string | null;
+  /** The last gesture you made. One key repeats it. */
+  gesture: Prank;
   fps: number;
 }
-export const useGame = create<GameUi>(() => ({ mode: 'third', focus: null, target: null, locked: false, hover: null, sitting: null, fps: 60 }));
+export const useGame = create<GameUi>(() => ({ mode: 'third', floorId: null, arrival: null, focus: null, target: null, locked: false, hover: null, sitting: null, gesture: 'highfive', fps: 60 }));
+
+/** The floor that is drawn. A floor that was removed leads back to the ground. */
+export function shownFloor(): string | null {
+  const { floors } = useOffice.getState(), id = useGame.getState().floorId;
+  return id && floors[id] ? id : (groundFloor({ floors })?.id ?? null);
+}
 
 /** Things that change every frame. They live outside React on purpose. */
 export const game = {
@@ -27,8 +42,18 @@ export const game = {
   player: null as Player | null,
   actors: new Map<string, Actor>(),
   camera: null as THREE.PerspectiveCamera | null,
+  /** You are about to step out of the elevator of another floor. */
+  outOfElevator: false,
+  /** Where you have just appeared, for a ring on the floor. */
+  landing: null as { at: THREE.Vector3; born: number } | null,
+  /** Who would get the files that you are holding over the office. */
+  gift: null as string | null,
   /** Seconds since the office was opened. */
   time: 0,
+  /** 1 is real time. Development tools slow it down to look closely at a movement. */
+  pace: 1,
+  /** Things that happen a moment later. Counted in the time of the game, so they stay in step with the picture. */
+  due: [] as { at: number; run: () => void }[],
   /** Name tags and bubbles, moved by the frame loop. */
   labels: new Map<string, HTMLElement>(),
   /** Who is being heard right now, and how loudly (0..1). */
@@ -36,7 +61,17 @@ export const game = {
   listeners: new Set<(name: GameSound, at: THREE.Vector3, who?: string) => void>(),
 };
 
-export type GameSound = 'step' | 'jump' | 'land' | 'door-open' | 'door-close' | 'coffee' | 'water' | 'slap' | 'highfive' | 'throw' | 'paper' | 'arcade' | 'pingpong' | 'cheer' | 'sit' | 'fridge' | 'pop' | 'key' | 'click';
+export function later(seconds: number, run: () => void): void {
+  game.due.push({ at: game.time + seconds, run });
+}
+export function runDue(): void {
+  for (let i = 0; i < game.due.length; ) {
+    if (game.due[i]!.at > game.time) i++;
+    else game.due.splice(i, 1)[0]!.run();
+  }
+}
+
+export type GameSound = 'step' | 'jump' | 'land' | 'door-open' | 'door-close' | 'coffee' | 'water' | 'slap' | 'highfive' | 'bump' | 'spin' | 'elevator' | 'arrive' | 'throw' | 'paper' | 'arcade' | 'pingpong' | 'cheer' | 'sit' | 'fridge' | 'pop' | 'key' | 'click';
 export function sound(name: GameSound, at: THREE.Vector3, who?: string): void {
   for (const fn of game.listeners) fn(name, at, who);
 }

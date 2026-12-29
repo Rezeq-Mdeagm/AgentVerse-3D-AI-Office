@@ -28,10 +28,12 @@ export interface Win {
   direct?: boolean;
 }
 
-export type DeskPage = 'floor' | 'tasks' | 'projects' | 'review' | 'activity' | 'meetings' | 'usage' | 'office' | 'settings';
+export type DeskPage = 'floor' | 'sessions' | 'tasks' | 'projects' | 'review' | 'activity' | 'meetings' | 'usage' | 'office' | 'settings';
 export type Dialog =
-  | { kind: 'hire'; roomId?: string }
-  | { kind: 'task'; employeeId?: string; projectId?: string; taskId?: string }
+  | { kind: 'hire'; roomId?: string; provider?: string }
+  | { kind: 'session'; projectId?: string; provider?: string }
+  | { kind: 'room'; floorId?: string }
+  | { kind: 'task'; employeeId?: string; projectId?: string; taskId?: string; files?: File[] }
   | { kind: 'project'; id?: string }
   | { kind: 'meeting'; ids?: string[]; topic?: string }
   | { kind: 'connect'; employeeId: string }
@@ -58,11 +60,17 @@ interface UiState {
   /** Notes that had to make room. They are in the inbox. */
   missed: number;
   menu: boolean;
+  /** The panel with the floors, next to the elevator. */
+  elevator: boolean;
   inbox: boolean;
   command: { open: boolean; text: string };
   /** The employee whose action wheel is open. */
   wheel: string | null;
   settingsTab: string;
+  /** Files you dropped on somebody in the office. Their conversation takes them. */
+  handed: { id: string; files: File[] } | null;
+  /** What the sessions page should look for when it opens. */
+  findSession: string;
   confirm: { title: string; body: string; action: string; danger: boolean; run: () => void | Promise<void> } | null;
 }
 
@@ -74,10 +82,13 @@ export const useUi = create<UiState>(() => ({
   toasts: [],
   missed: 0,
   menu: false,
+  elevator: false,
   inbox: false,
   command: { open: false, text: '' },
   wheel: null,
   settingsTab: 'agents',
+  handed: null,
+  findSession: '',
   confirm: null,
 }));
 const set = useUi.setState;
@@ -87,7 +98,7 @@ const get = useUi.getState;
 
 export function go(view: UiState['view'], page?: DeskPage): void {
   const p = page ?? get().page;
-  set({ view, page: p, menu: false, inbox: false, wheel: null });
+  set({ view, page: p, menu: false, elevator: false, inbox: false, wheel: null });
   const path = view === 'office' ? '/' : `/desk/${p}`;
   if (location.pathname !== path) history.pushState(null, '', path);
 }
@@ -124,6 +135,12 @@ export const closeWindow = (id: string): void => set((s) => ({ windows: s.window
 export const changeWindow = (id: string, p: Partial<Win>): void => set((s) => ({ windows: s.windows.map((w) => (w.id === id ? { ...w, ...p } : w)) }));
 export const focusWindow = (id: string): void => set((s) => ({ windows: s.windows.map((w) => (w.id === id && w.z !== top ? { ...w, z: ++top } : w)) }));
 export const openEmployee = (id: string, tab: FileTab = 'talk'): void => openWindow('employee', id, { tab });
+/** Puts files into the message you are about to write to somebody. */
+export function handFiles(id: string, files: File[]): void {
+  if (!files.length) return;
+  openEmployee(id);
+  useUi.setState({ handed: { id, files } });
+}
 export const openMonitor = (id: string, monitor: MonitorId, full = false): void => openWindow('monitor', id, { monitor, full });
 export const openArtifact = (id: string): void => openWindow('artifact', id);
 
@@ -163,5 +180,5 @@ export const ask = (c: NonNullable<UiState['confirm']>): void => set({ confirm: 
 /** True while typing or choosing in an overlay, so the game must not react to keys. */
 export const isBusyUi = (): boolean => {
   const s = get();
-  return s.menu || s.command.open || !!s.dialog || !!s.confirm || !!s.wheel || s.inbox;
+  return s.menu || s.elevator || s.command.open || !!s.dialog || !!s.confirm || !!s.wheel || s.inbox;
 };

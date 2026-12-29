@@ -7,6 +7,7 @@ import { useOffice } from '../../state/office.ts';
 import { go, useUi } from '../../state/ui.ts';
 import { Icon, type IconName } from '../icons.tsx';
 import { Button, IconButton, Markdown, cx } from '../kit.tsx';
+import { FoundList, useFinder } from '../finder.tsx';
 import { Note } from '../parts.tsx';
 import { HoldToTalk } from '../windows/Talk.tsx';
 
@@ -25,6 +26,8 @@ function Panel({ first }: { first: string }) {
   const [results, setResults] = useState<CommandResult[] | null>(null), [error, setError] = useState<ApiFailure | null>(null);
   const box = useRef<HTMLDivElement>(null), input = useRef<HTMLTextAreaElement>(null);
   const v = useVoice();
+  // A name alone means that you want to go there. Whole sentences are read as commands.
+  const some = useFinder(text, 5), found = text.trim() && text.trim().split(/\s+/).length < 4 ? some : [];
 
   const read = async (said: string) => {
     if (!said.trim()) return;
@@ -98,7 +101,11 @@ function Panel({ first }: { first: string }) {
       <div ref={box} role="dialog" aria-label="Give a command" className="mx-auto mt-[max(5vh,1rem)] flex max-h-[84dvh] w-[min(46rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-lg bg-sheet shadow-win">
         <form className="flex items-end gap-2 p-3" onSubmit={(e: FormEvent) => {
           e.preventDefault();
-          void read(text);
+          // Enter takes you to the only one who fits, as a click on the name would.
+          if (found.length === 1 && !plan) {
+            close();
+            found[0]!.run();
+          } else void read(text);
         }}>
           <textarea ref={input} rows={Math.min(6, Math.max(2, Math.ceil(text.length / 70)))} aria-label="Command" placeholder="Tell your office what to do" className="field resize-none border-transparent! text-[18px]!" maxLength={4000} value={v.listening && v.heard ? v.heard : text} readOnly={v.listening} onChange={(e) => {
             setText(e.target.value);
@@ -111,9 +118,10 @@ function Panel({ first }: { first: string }) {
         </form>
 
         {error && <div className="px-4 pb-3"><Note tone="trouble">{error.message} {error.hint}</Note></div>}
-        {!plan && !busy && !error && (
+        {found.length > 0 && !plan && !busy && !error && <FoundList items={found} onPick={close} className="border-t border-rule px-2 py-2" />}
+        {!plan && !busy && !error && !found.length && (
           <div className="grid gap-1 border-t border-rule bg-well px-4 py-3">
-            <p className="text-[14px] text-ink2">You can say things like</p>
+            <p className="text-[14px] text-ink2">Type a name to go there, or say things like</p>
             {EXAMPLES.map((x) => <button key={x} type="button" className="rounded px-1 py-0.5 text-left hover:bg-sheet" onClick={() => (setText(x), void read(x))}>{x}</button>)}
           </div>
         )}
