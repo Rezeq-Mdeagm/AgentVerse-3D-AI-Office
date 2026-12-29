@@ -8,9 +8,11 @@ The agents run on your own server, not in the browser. Close the tab and they go
 
 ## Start
 
-You need [Node.js](https://nodejs.org) 22.12 or newer. Nothing else: the database is built in.
+You need [Node.js](https://nodejs.org) 22.12 or newer and [Git](https://git-scm.com). Nothing else: the database is built in.
 
 ```
+git clone https://github.com/Rezeq-Mdeagm/AgentVerse-3D-AI-Office.git
+cd AgentVerse-3D-AI-Office
 npm install
 npm start
 ```
