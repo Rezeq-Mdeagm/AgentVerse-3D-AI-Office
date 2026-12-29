@@ -119,7 +119,7 @@ const AUTONOMY_HINT: Record<Autonomy, string> = {
   plan: 'Reads files and proposes. Nothing is changed.',
   ask: 'You approve each file change and each command.',
   edits: 'File changes in the project folder just happen. Commands still need your yes.',
-  full: 'Files and commands just happen, inside the project folder. Use it for work you can undo.',
+  full: 'Files and commands just happen. Commands can reach everything your own account can reach on this computer.',
 };
 export function AutonomyPick({ value, onChange }: { value: Autonomy; onChange: (a: Autonomy) => void }) {
   return (

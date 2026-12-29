@@ -132,7 +132,7 @@ const Row = memo(function Row({ e }: { e: Employee }) {
       </div>
       <div className="order-4 col-span-3 min-w-0 @lg:order-none @lg:col-span-1">
         <p className="flex items-baseline gap-2 text-[14.5px]"><StatusText status={e.status} className="font-medium" /><span className="hidden text-[13.5px] text-ink3 2xl:inline"><Ago at={e.statusSince} /></span></p>
-        <p className="truncate text-[14.5px] text-ink2" title={e.statusDetail}>{e.status === 'offline' ? <Ago at={e.statusSince} /> : e.statusDetail}</p>
+        <p className="truncate text-[14.5px] text-ink2" title={e.statusDetail}>{e.status === 'offline' ? (e.sessionId ? 'The session is kept' : 'No session yet') : e.statusDetail}</p>
       </div>
       <div className={cx('order-5 col-span-3 min-w-0 gap-1 text-[14px] @lg:col-start-2 @3xl:order-none @3xl:col-span-1 @3xl:col-start-auto', open ? 'grid' : 'hidden @3xl:grid')}>
         {open ? <><p className="truncate" title={open.title}>{open.title}</p><Steps t={open} slim /></> : <p className="truncate text-ink3">No open task</p>}
