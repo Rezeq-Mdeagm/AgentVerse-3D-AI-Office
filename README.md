@@ -1,5 +1,7 @@
 # AgentVerse
 
+[![CI](https://github.com/Rezeq-Mdeagm/AgentVerse-3D-AI-Office/actions/workflows/ci.yml/badge.svg)](https://github.com/Rezeq-Mdeagm/AgentVerse-3D-AI-Office/actions/workflows/ci.yml)
+
 A 3D office in your browser where every employee is a real AI agent. You walk around as the CEO, look at their screens while they write code, talk to them, give them work, approve what they want to do and read what they hand in.
 
 ![Sarah has finished a task and turned around to talk](docs/images/office.webp)
@@ -96,7 +98,7 @@ Letting an employee go never deletes their session or files. Sessions in Claude 
 ## Other ways to run it
 
 - **Docker with Postgres:** `docker compose up --build`. The log shows a setup code for the first account. Agents inside a container only see folders you mount, see the comments in [docker-compose.yml](docker-compose.yml).
-- **Your own Postgres:** set `DATABASE_URL`. Tested with version 16.
+- **Your own Postgres:** set `DATABASE_URL`. Tested with versions 16 and 17.
 - **Several servers for one office:** set `REDIS_URL` as well. One server runs the agents, the others show the same office and pass work on. When the first one dies, another takes over after about 15 seconds.
 - **From other computers:** read [docs/SECURITY.md](docs/SECURITY.md) first.
 

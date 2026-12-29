@@ -25,6 +25,15 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Start it the way a person would
+        shell: bash
+        run: |
+          npm start > start.log 2>&1 &
+          for i in $(seq 1 60); do curl --silent --fail http://localhost:4300/api/health && break; sleep 1; done
+          cat start.log
+          curl --silent --fail http://localhost:4300/ | grep -q '<title>AgentVerse'
+          npm run doctor
+          npm run claude -- --version
 
   # The same tests on real services, and one day in the office in a real browser.
   services:
