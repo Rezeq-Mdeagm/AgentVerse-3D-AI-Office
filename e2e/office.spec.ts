@@ -186,7 +186,7 @@ test('the dashboard has everything, without loading the 3D office', async () => 
   page.on('request', (r) => loaded.push(r.url()));
   await page.goto('/desk/floor');
   for (const [link, heading] of [['Overview', 'Who is doing what'], ['Tasks', 'Tasks'], ['Projects', 'Projects'], ['Review', 'Waiting for your decision'], ['Activity', 'Everything that happened'], ['Meetings', 'Meetings'], ['Usage', 'Tokens, cost and time'], ['Rooms', 'Your office plan'], ['Settings', 'Settings']] as const) {
-    await page.getByRole('navigation').getByText(link, { exact: true }).click();
+    await page.getByRole('navigation').getByRole('button', { name: new RegExp(`^${link}`) }).click();
     await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
   }
   expect(loaded.filter((u) => /Office3D/.test(u))).toEqual([]);
