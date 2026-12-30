@@ -10,7 +10,7 @@ describe('a conversation saved as a file', () => {
     const text = transcriptOf(
       [
         at({ type: 'message.sent', text: 'Add a footer', from: { kind: 'ceo', name: 'Sam' }, mode: 'instruction', delivery: 'now' }),
-        at({ type: 'tool.started', callId: '1', name: 'write_file', category: 'edit', summary: 'Write footer.tsx', input: {} }),
+        at({ type: 'tool.started', callId: '1', name: 'write_file', category: 'write', summary: 'Write footer.tsx', input: {} }),
         at({ type: 'file.changed', path: 'footer.tsx', op: 'create', diff: '', added: 4, removed: 0 }),
         at({ type: 'reasoning.summary', text: 'private thoughts' }),
         at({ type: 'message.reply', messageId: 'm', text: 'The footer is in.' }),
