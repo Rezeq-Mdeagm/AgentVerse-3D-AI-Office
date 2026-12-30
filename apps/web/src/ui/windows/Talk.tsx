@@ -83,7 +83,13 @@ function usePast(e: Employee): boolean {
 }
 
 const none: AgentEvent[] = [];
-export function Talk({ e }: { e: Employee }) {
+/** One conversation per person. The key keeps a half-written message, its files and its buttons with whoever they were meant for. */
+export const Talk = ({ e }: { e: Employee }) => <Conversation key={e.id} e={e} />;
+
+/** What you were writing to each person when you looked away. It comes back with them. */
+const drafts = new Map<string, string>();
+
+function Conversation({ e }: { e: Employee }) {
   const events = useOffice((s) => s.eventsOf[e.id]) ?? none;
   const items = useMemo(() => {
     // One conversation at a time. The others are in the list above.
@@ -259,7 +265,12 @@ function Composer({ e, files }: { e: Employee; files: Attachments }) {
   const can = useOffice((s) => s.providers[e.provider]?.capabilities);
   const observed = session?.origin === 'observed' && e.status !== 'offline';
   const working = useOffice((s) => list(s.tasks).some((t) => t.employeeId === e.id && (t.status === 'running' || t.status === 'review')));
-  const [text, setText] = useState(''), [mode, setMode] = useState<Mode | null>(null), [cut, setCut] = useState(false), [busy, setBusy] = useState(false);
+  const [text, setDraft] = useState(() => drafts.get(e.id) ?? ''), [mode, setMode] = useState<Mode | null>(null), [cut, setCut] = useState(false), [busy, setBusy] = useState(false);
+  const setText = (t: string) => {
+    if (t) drafts.set(e.id, t);
+    else drafts.delete(e.id);
+    setDraft(t);
+  };
   /** What could not be sent, because another program has the session open. */
   const [held, setHeld] = useState<{ text: string; as: Mode } | null>(null);
   const v = useVoice();
