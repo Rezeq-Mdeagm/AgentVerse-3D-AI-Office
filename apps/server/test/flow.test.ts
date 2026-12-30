@@ -75,6 +75,20 @@ describe('work in the office, with scripted employees', () => {
     expect((await o.store.artifacts.where(`WHERE title = 'Test report'`))).toHaveLength(1);
   });
 
+  it('does not leave anything waiting for a task that is over or gone', async () => {
+    const alex = await o.hire({ name: 'Alex' });
+    const first = await o.tasks.create({ title: 'Build it', employeeId: alex.id });
+    await o.until('task done', async () => (await o.store.tasks.get(first.id))?.status === 'done');
+    // Asked only now, after the fact.
+    await expect(o.tasks.waitFor(first.id)).resolves.toMatchObject({ status: 'done' });
+
+    const loose = await o.tasks.create({ title: 'Never started' });
+    const after = await o.tasks.create({ title: 'Comes after', employeeId: alex.id, dependsOn: [loose.id] });
+    await o.tasks.remove(loose.id);
+    await o.until('blocked', async () => (await o.store.tasks.get(after.id))?.status === 'blocked');
+    expect((await o.store.tasks.get(after.id))?.blocker).toContain('was removed');
+  });
+
   it('interrupts, keeps the task open, and continues it with the next instruction', async () => {
     const alex = await o.hire({ name: 'Alex' });
     const t = await o.tasks.create({ title: 'Build it', employeeId: alex.id });
