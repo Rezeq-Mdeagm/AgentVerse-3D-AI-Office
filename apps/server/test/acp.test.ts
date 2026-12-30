@@ -29,6 +29,7 @@ describe('an agent that speaks the Agent Client Protocol', () => {
     expect(asked).toMatchObject({ title: 'Write hello.txt', detail: { path: 'hello.txt' } });
     await o!.sessions.decide(asked.id, { decision: 'approve' });
     expect((await turn).text).toBe('Done.');
+    await o!.live.settled();
     const dir = await o!.sessions.workspaceFor(gem);
     expect(readFileSync(path.join(dir, 'hello.txt'), 'utf8')).toBe('hi\n');
     // One change, shown once, although it was reported twice.

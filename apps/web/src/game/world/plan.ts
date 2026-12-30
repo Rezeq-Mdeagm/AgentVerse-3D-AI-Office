@@ -502,14 +502,17 @@ function furnish(r: Room, plan: WorldPlan, desk: CounterUse[]): void {
 /** How many tools can have a lead at the front desk, and how far apart they stand. */
 export const COUNTERS = 10;
 const COUNTER_PITCH = 2.75;
+/** Counters in one column on each side. Further ones go into a second column, further out. */
+const PER_COLUMN = 6;
 
 /** The front desk: counters on both sides of the way in, and places to sit in the corners behind them. */
 function furnishLobby(r: Room, plan: WorldPlan, t: ReturnType<typeof tools>, desk: CounterUse[]): void {
   const { U, V, at, put, spot, usable, toRight, toLeft, toFar, toDoor } = t;
   const cu = U / 2, first = V - 4.7;
   for (const c of desk) {
-    const side = c.index % 2 ? -1 : 1, v = first - Math.floor(c.index / 2) * COUNTER_PITCH, u = cu + side * 2.85, yaw = side > 0 ? toLeft : toRight;
-    if (v < 1 || c.index >= COUNTERS) continue;
+    const column = Math.floor(c.index / PER_COLUMN), row = Math.floor((c.index % PER_COLUMN) / 2);
+    const side = c.index % 2 ? -1 : 1, v = first - row * COUNTER_PITCH, u = cu + side * (2.85 + column * 2.35), yaw = side > 0 ? toLeft : toRight;
+    if (v < 1 || c.index >= COUNTERS || u < 1.2 || u > U - 1.2) continue;
     plan.counters.push({ ...c, roomId: r.id, ...at(u, v), yaw, stand: { ...at(u + side * 0.52, v), yaw } });
     put('helpdesk', u, v, yaw, { tint: c.color });
     if (c.free) usable('connect', c.text, u - side * 0.35, v, 1.5);
