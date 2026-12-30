@@ -59,6 +59,10 @@ try {
     const taken = new Set((await state()).employees.map((x) => x.name));
     await post(`/api/employees/${e.id}`, { name: spare.find((n) => !taken.has(n))! }, 'patch');
   }
+  // The one at the api desk keeps the name of the first take.
+  const { rooms, employees } = await state();
+  const apiOne = employees.find((e) => e.role === 'session' && rooms.find((r) => r.id === e.roomId)?.name === 'api');
+  if (apiOne && !employees.some((x) => x.name === 'Marta')) await post(`/api/employees/${apiOne.id}`, { name: 'Marta' }, 'patch');
 
   // The loader that runs this file names every function with a helper, which the page does not have.
   await context.addInitScript('globalThis.__name = (f) => f;');
@@ -264,6 +268,65 @@ try {
   await sleep(1400);
   await shot('14-slapped');
   await sleep(1600);
+  await caption('');
+
+  /* A short walk: out of the api room, across the corridor in first person, into the coffee shop. */
+  await sleep(600);
+  await page.evaluate(() => {
+    const w = window as any;
+    const { game, rig } = w.av;
+    const room = (name: string) => game.world.rooms.find((r: any) => r.name === name);
+    const door = (name: string) => game.world.doors.find((d: any) => d.roomId === room(name).id);
+    const A = door('api'), B = door('coffee-shop');
+    const points = [{ x: A.x, z: A.z - 3.6 }, { x: A.x, z: A.z + 0.4 }, { x: B.x, z: B.z - 1 }, { x: B.x, z: B.z + 1 }, { x: B.x - 0.4, z: B.z + 3.4 }];
+    game.player.placeAt({ x: points[0]!.x, z: points[0]!.z, yaw: 0 });
+    rig.yaw = 0;
+    rig.pitch = 0.3;
+    rig.goal = rig.tilt = null;
+    document.getElementById('demo-pointer')!.style.display = 'none';
+    w.walk = { points, A, B, done: false };
+  });
+  await sleep(1500);
+  mark('walk');
+  await caption('Walk from room to room, in third or first person');
+  await sleep(500);
+  await page.evaluate(() => {
+    const w = window as any;
+    const { game, rig, input, useGame } = w.av;
+    const { points, A, B } = w.walk;
+    const p = game.player;
+    let i = 1, last = performance.now();
+    const turn = (from: number, to: number, k: number) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * Math.min(1, k);
+    const tick = (now: number) => {
+      const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
+      last = now;
+      while (i < points.length && Math.hypot(points[i].x - p.pos.x, points[i].z - p.pos.z) < (i === points.length - 1 ? 0.3 : 0.7)) i++;
+      if (i >= points.length) {
+        input.stick = { x: 0, y: 0 };
+        w.walk.done = true;
+        return;
+      }
+      const h = Math.atan2(points[i].x - p.pos.x, points[i].z - p.pos.z);
+      const first = useGame.getState().mode === 'first';
+      // In first person, a glance down the corridor on the way across it.
+      const k = Math.max(0, Math.min(1, (p.pos.z - A.z - 0.3) / (B.z - A.z - 1.3)));
+      rig.goal = null;
+      rig.yaw = turn(rig.yaw, h - (first ? 1.4 * Math.sin(Math.PI * k) : 0), 4 * dt);
+      rig.pitch += ((first ? 0.08 : 0.3) - rig.pitch) * Math.min(1, 4 * dt);
+      const s = Math.sin(rig.yaw), c = Math.cos(rig.yaw), dx = Math.sin(h), dz = Math.cos(h);
+      input.stick = { x: -c * dx + s * dz, y: s * dx + c * dz };
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.waitForFunction(() => (window as any).av.game.player.pos.z > (window as any).walk.A.z + 0.2, null, { timeout: 30_000 });
+  await page.keyboard.press('KeyV');
+  await page.waitForFunction(() => (window as any).av.game.player.pos.z > (window as any).walk.B.z + 0.3, null, { timeout: 30_000 });
+  await page.keyboard.press('KeyV');
+  await page.waitForFunction(() => (window as any).walk.done, null, { timeout: 30_000 });
+  await sleep(1400);
+  mark('walk end');
+  await shot('15-walk');
   await caption('');
   await card('AgentVerse', 'Claude, OpenAI and Gemini as one team', 'Demo with scripted AI replies');
   mark('end');

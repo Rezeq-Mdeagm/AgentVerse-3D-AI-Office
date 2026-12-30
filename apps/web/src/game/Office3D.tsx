@@ -33,7 +33,8 @@ import { escape } from '../ui/keys.ts';
 import { COUNTERS, planWorld, type CounterUse } from './world/plan.ts';
 
 // Lets the browser console and the development screenshots move around.
-if (import.meta.env.DEV) Object.assign(window, { av: { game, useGame, useUi, useOffice, visit, visitRoom, lookAtScreens, setWalkCamera, rideTo, prank, rig } });
+// Temporary, on the recording branch only: the recorder walks the player through this.
+Object.assign(window, { av: { game, useGame, useUi, useOffice, visit, visitRoom, lookAtScreens, setWalkCamera, rideTo, prank, rig, input } });
 
 /** The leads at the front desk, and one free counter while there is another tool to connect. */
 function countersOf(s: Pick<OfficeState, 'employees' | 'providers'>): CounterUse[] {
