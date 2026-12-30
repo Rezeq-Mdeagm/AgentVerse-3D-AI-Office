@@ -13,6 +13,7 @@ services:
       ALLOWED_ORIGINS: http://localhost:4300
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     volumes:
       - data:/data
       # Agents only see folders that you mount. Projects then use the path on the right.

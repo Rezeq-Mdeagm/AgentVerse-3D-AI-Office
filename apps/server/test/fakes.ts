@@ -168,3 +168,35 @@ export function fakeOpenAi(script: Script): Promise<Fake> {
     res.end();
   });
 }
+
+/** Speaks the Gemini REST protocol. Like the real one, it refuses a follow-up that lost a thought signature. */
+export function fakeGemini(script: Script): Promise<Fake> {
+  let n = 0;
+  return serve(async ({ path, body, headers }, res, method) => {
+    if (headers['x-goog-api-key'] !== 'test-key') return json(res, 400, { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT' } });
+    const model = { name: 'models/gemini-3.8-flash', displayName: 'Gemini 3.8 Flash', supportedGenerationMethods: ['generateContent'], inputTokenLimit: 1_000_000 };
+    if (method === 'GET' && /\/models\/[^?]+/.test(path)) return path.includes('missing') ? json(res, 404, { error: { code: 404, message: 'model not found' } }) : json(res, 200, model);
+    if (method === 'GET') return json(res, 200, { models: [model, { name: 'models/gemini-3.1-flash-image', supportedGenerationMethods: ['generateContent'] }, { name: 'models/gemini-embedding-2', supportedGenerationMethods: ['embedContent'] }] });
+    for (const c of body.contents ?? []) {
+      const call = c.role === 'model' ? c.parts.find((p: any) => p.functionCall) : null;
+      if (call && !call.thoughtSignature) return json(res, 400, { error: { code: 400, message: 'Function call is missing a thought_signature in functionCall parts.' } });
+    }
+    const say = script(body, n++);
+    if (say.status) return json(res, say.status, { error: { code: say.status, message: 'fake failure' } });
+    const usageMetadata = { promptTokenCount: 150, cachedContentTokenCount: 50, candidatesTokenCount: 15, thoughtsTokenCount: 5 };
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const send = (parts: object[], more: object = {}) => res.write(`data: ${JSON.stringify({ responseId: `resp_${n}`, candidates: [{ content: { role: 'model', parts }, ...more }], usageMetadata })}\r\n\r\n`);
+    for (const p of pieces(say.thinking ?? '')) send([{ text: p, thought: true }]);
+    for (const p of pieces(say.text ?? '')) {
+      send([{ text: p }]);
+      if (say.holdMs) await pause(5);
+    }
+    // Only the first of several calls in one reply carries the signature, as with the real models.
+    for (const [i, t] of (say.tools ?? []).entries()) send([{ functionCall: { id: `fc_${n}_${i}`, name: t.name, args: t.input }, ...(i === 0 ? { thoughtSignature: 'c2ln' } : {}) }]);
+    if (!say.tools?.length) send([{ text: '', thoughtSignature: 'ZW5k' }]);
+    if (say.holdMs) await pause(say.holdMs);
+    if (res.destroyed) return;
+    send([], { finishReason: 'STOP' });
+    res.end();
+  });
+}
