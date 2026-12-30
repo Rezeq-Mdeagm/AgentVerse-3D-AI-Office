@@ -59,6 +59,9 @@ function useFonts(): boolean {
 
 function Stage() {
   const { gl, camera, scene } = useThree();
+  const get = useThree((s) => s.get);
+  // Temporary, on the recording branch only: lets the recorder draw one frame at a time.
+  useEffect(() => void Object.assign((window as any).av, { r3: get }), [get]);
   useEffect(() => {
     // One frame draws the scene several times. The positions of thousands of bones are worked out only once.
     let last = -1;
@@ -271,7 +274,7 @@ export default function Office3D() {
         dpr={Math.min(quality.dpr, Math.max(1, devicePixelRatio) * Math.min(1, quality.dpr)) * sharp}
         camera={{ fov: 52, near: 0.08, far: 600, position: [2, 3, 12] }}
         gl={{ antialias: quality.antialias && !quality.ao, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping }}
-        frameloop={hidden ? 'never' : 'always'}
+        frameloop={hidden || (window as any).avStep ? 'never' : 'always'}
         onCreated={({ gl }) => {
           setLost(false);
           gl.domElement.addEventListener('webglcontextlost', (e) => {

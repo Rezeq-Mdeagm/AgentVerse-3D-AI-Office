@@ -1,5 +1,5 @@
-/* Only the short walk at the end of the video, on any machine. The office's clock is stopped and moved on one
- * frame at a time, so it comes out smooth however slowly the machine draws. */
+/* Only the short walk at the end of the video, on any machine. The office is drawn one frame at a time, on
+ * request, so it comes out smooth however slowly the machine draws. */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
@@ -78,7 +78,6 @@ try {
     if (window.top === window) localStorage.setItem('agentverse.prefs', JSON.stringify({ quality: 'high', adaptive: false, introSeen: 99, speak: false }));
   });
   await context.addInitScript(overlay);
-  await context.clock.install();
   const page = await context.newPage();
   page.setDefaultTimeout(240_000);
   page.on('pageerror', (e) => trouble.push(e.message));
@@ -101,15 +100,29 @@ try {
     rig.goal = rig.tilt = null;
     w.walk = { points, A, B, done: false };
   });
-  await sleep(4000);
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1500);
-  log('the clock is stopped');
+  await sleep(10_000);
+  await page.evaluate(() => {
+    const w = window as any;
+    w.avStep = true;
+    w.av.r3().setFrameloop('never');
+    w.t = 0;
+  });
+  log('drawing frame by frame now');
 
+  const step = (): Promise<number> => page.evaluate(() => {
+    const w = window as any;
+    const from = performance.now();
+    w.walk.step?.(1 / 30);
+    w.t += 1 / 30;
+    w.av.r3().advance(w.t, true);
+    return performance.now() - from;
+  });
   const shoot = async (): Promise<void> => {
-    await page.clock.runFor(33);
+    const ms = await step();
     await page.screenshot({ path: path.join(FRAMES, `f${String(frames++).padStart(5, '0')}.jpg`), type: 'jpeg', quality: 92 });
-    if (frames % 30 === 0) log(`${frames} frames`);
+    if (frames <= 3 || frames % 30 === 0) log(`${frames} frames, the last one drawn in ${Math.round(ms)} ms`);
   };
+  for (let i = 0; i < 12; i++) await step();
   await page.evaluate(() => (window as any).demo.caption('Walk from room to room, in third or first person', false));
   for (let i = 0; i < 18; i++) await shoot();
   await page.evaluate(() => {
@@ -117,11 +130,9 @@ try {
     const { game, rig, input, useGame } = w.av;
     const { points, A, B } = w.walk;
     const p = game.player;
-    let i = 1, last: number | null = null;
+    let i = 1;
     const turn = (from: number, to: number, k: number) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * Math.min(1, k);
-    const tick = (now: number) => {
-      const dt = last === null ? 0 : Math.max(0, Math.min(0.1, (now - last) / 1000));
-      last = now;
+    w.walk.step = (dt: number) => {
       while (i < points.length && Math.hypot(points[i].x - p.pos.x, points[i].z - p.pos.z) < (i === points.length - 1 ? 0.3 : 0.7)) i++;
       if (i >= points.length) {
         input.stick = { x: 0, y: 0 };
@@ -137,9 +148,7 @@ try {
       rig.pitch += ((first ? 0.08 : 0.3) - rig.pitch) * Math.min(1, 4 * dt);
       const s = Math.sin(rig.yaw), c = Math.cos(rig.yaw), dx = Math.sin(h), dz = Math.cos(h);
       input.stick = { x: -c * dx + s * dz, y: s * dx + c * dz };
-      requestAnimationFrame(tick);
     };
-    requestAnimationFrame(tick);
   });
   let view = 0, after = 0;
   const switches: number[] = [];
