@@ -96,6 +96,7 @@ test('pictures', async ({ browser }) => {
     await form.getByRole('button', { name: /Ask|Start|Call/ }).last().click();
     await page.waitForTimeout(12_000);
     await shot('09-council-answers');
+    note('council answers', await text('[aria-label^="Council:"] article'));
     note('council window', await text('dialog, [role="dialog"]'));
   });
 
