@@ -165,11 +165,13 @@ export function QuickPicks({ e }: { e: Employee }) {
   const look = 'h-7.5 min-w-0 max-w-40 cursor-pointer truncate rounded-md border border-transparent bg-transparent pl-1.5 pr-1 font-head text-[14px] text-ink2 hover:border-rule hover:bg-sheet hover:text-ink';
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5" role="group" aria-label="How this conversation runs">
-      <select className={look} aria-label="Model" title="Model" value={e.model ?? ''} onChange={(x) => save({ model: x.target.value || null })}>
-        <option value="">{p?.defaultModel ? `Default model (${p.defaultModel})` : 'Default model'}</option>
-        {e.model && !all?.some((m) => m.id === e.model) && <option value={e.model}>{e.model}</option>}
-        {all?.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-      </select>
+      {p?.capabilities.switchModel && (
+        <select className={look} aria-label="Model" title="Model" value={e.model ?? ''} onChange={(x) => save({ model: x.target.value || null })}>
+          <option value="">{p.defaultModel ? `Default model (${p.defaultModel})` : 'Default model'}</option>
+          {e.model && !all?.some((m) => m.id === e.model) && <option value={e.model}>{e.model}</option>}
+          {all?.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+        </select>
+      )}
       {levels.length > 0 && (
         <select className={look} aria-label="Effort" title="How hard the model thinks" value={e.effort ?? ''} onChange={(x) => save({ effort: x.target.value || null })}>
           <option value="">Default effort</option>

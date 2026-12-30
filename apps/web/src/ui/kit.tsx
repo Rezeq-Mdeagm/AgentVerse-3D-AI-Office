@@ -1,6 +1,6 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
-import { useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { STATUS_TONE, statusLabel, type Employee, type EmployeeStatus, type StatusTone } from '@agentverse/shared';
 import { Icon, type IconName } from './icons.tsx';
 
@@ -174,8 +174,37 @@ DOMPurify.addHook('afterSanitizeAttributes', (n) => {
 });
 /** Shows an agent's markdown. Scripts, styles, forms and remote pictures are removed first. */
 export function Markdown({ text, className }: { text: string; className?: string }) {
-  const html = useMemo(() => DOMPurify.sanitize(marked.parse(text, { async: false }), { FORBID_TAGS: ['style', 'form', 'input', 'button', 'iframe', 'img', 'video', 'audio', 'svg', 'math'], FORBID_ATTR: ['style', 'class', 'id'] }), [text]);
-  return <div className={cx('prose-agent', className)} dangerouslySetInnerHTML={{ __html: html }} />;
+  const html = useMemo(() => withCopy(DOMPurify.sanitize(marked.parse(text, { async: false }), { FORBID_TAGS: ['style', 'form', 'input', 'button', 'iframe', 'img', 'video', 'audio', 'svg', 'math'], FORBID_ATTR: ['style', 'class', 'id'] })), [text]);
+  return <div className={cx('prose-agent', className)} onClick={copyCode} dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+/** A button on every block of code. It is added after the agent's text was cleaned, so only the office's own buttons are in it. */
+const withCopy = (html: string): string => html.replaceAll('<pre>', '<div class="code-box"><button type="button" class="code-copy" data-copy="">Copy</button><pre>').replaceAll('</pre>', '</pre></div>');
+function copyCode(e: ReactMouseEvent): void {
+  const button = (e.target as Element).closest<HTMLButtonElement>('button[data-copy]');
+  const code = button?.nextElementSibling?.textContent;
+  if (!button || code === undefined || code === null) return;
+  e.stopPropagation();
+  void copyText(code).then((done) => {
+    button.textContent = done ? 'Copied' : 'Select and copy';
+    setTimeout(() => (button.textContent = 'Copy'), 2000);
+  });
+}
+/** Also works where the page is served without HTTPS, for example to a phone on the same network. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const box = Object.assign(document.createElement('textarea'), { value: text });
+    box.style.position = 'fixed';
+    box.style.opacity = '0';
+    document.body.append(box);
+    box.select();
+    const done = document.execCommand('copy');
+    box.remove();
+    return done;
+  }
 }
 
 export const Key = ({ children }: { children: ReactNode }) => <kbd className="inline-grid min-w-6 place-items-center align-middle rounded border border-b-2 border-rule bg-sheet px-1.5 font-head text-[13px] font-medium leading-5 text-ink">{children}</kbd>;

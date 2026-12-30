@@ -73,6 +73,8 @@ class Input {
       }
     };
     const keyUp = (e: KeyboardEvent) => {
+      // While Command is held, a Mac keeps the release of other keys to itself, and they would stay down.
+      if (e.key === 'Meta') this.down.clear();
       this.down.delete(e.code);
       const keys = usePrefs.getState().keys;
       for (const [a, code] of Object.entries(keys) as [ActionKey, string][]) if (code === e.code) for (const f of this.releases.get(a) ?? []) f();

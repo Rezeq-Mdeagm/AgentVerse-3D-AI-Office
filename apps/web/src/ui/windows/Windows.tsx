@@ -81,7 +81,7 @@ export function Frame({ w, narrow, title, bar, children, className, barClass, ba
         if (w.full && !w.direct) changeWindow(w.id, { full: false });
         else closeWindow(w.id);
       }}
-      className={cx('pointer-events-auto absolute flex flex-col outline-none', !bare && 'overflow-hidden rounded-lg bg-sheet shadow-win', full && 'rounded-none!', className)}
+      className={cx('rise-in pointer-events-auto absolute flex flex-col outline-none', !bare && 'overflow-hidden rounded-lg bg-sheet shadow-win', full && 'rounded-none!', className)}
       style={full ? { inset: 0, zIndex: w.z } : { left: w.x, top: w.y, width: w.w, height: w.h, zIndex: w.z }}
     >
       <div className={cx('flex shrink-0 touch-none select-none items-center gap-1', !full && 'cursor-grab active:cursor-grabbing', barClass)} onPointerDown={grab(false)} onPointerMove={drag} onPointerUp={drop} onPointerCancel={drop} onDoubleClick={(e) => !(e.target as HTMLElement).closest('button, input, select') && !narrow && changeWindow(w.id, { full: !w.full, direct: false })} onKeyDown={nudge(false)} tabIndex={full ? -1 : 0} aria-label={full ? undefined : `Move ${title} with the arrow keys`} role={full ? undefined : 'group'}>

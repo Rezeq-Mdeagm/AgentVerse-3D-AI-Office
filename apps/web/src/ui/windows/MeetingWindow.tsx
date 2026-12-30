@@ -5,7 +5,7 @@ import { live } from '../../net/live.ts';
 import { api } from '../../net/api.ts';
 import { useCanManage, useLive, useOffice } from '../../state/office.ts';
 import { attempt, closeWindow, openEmployee, toast, type Win } from '../../state/ui.ts';
-import { Ago, Button, Markdown } from '../kit.tsx';
+import { Ago, Button, Markdown, copyText } from '../kit.tsx';
 import { Note, PersonLink } from '../parts.tsx';
 import { Portrait } from '../portrait.tsx';
 import { Frame } from './Windows.tsx';
@@ -90,7 +90,7 @@ function Answer({ m, id, may }: { m: Meeting; id: string; may: boolean }) {
       </div>
       {said && !on && <footer className="flex flex-wrap gap-1.5 border-t border-rule pt-2">
         {may && <Button small look="primary" icon="play" onClick={() => goAhead(e, m)}>Let {e.name} do it</Button>}
-        <Button small icon="file" onClick={() => void navigator.clipboard?.writeText(said).then(() => toast({ tone: 'done', title: 'Copied' }, 2500))}>Copy</Button>
+        <Button small icon="file" onClick={() => void copyText(said).then((done) => done && toast({ tone: 'done', title: 'Copied' }, 2500))}>Copy</Button>
       </footer>}
     </article>
   );
