@@ -1,0 +1,36 @@
+3:42:13 PM  database migrated  (migration: 1)
+3:42:13 PM  database migrated  (migration: 2)
+3:42:13 PM  database migrated  (migration: 3)
+3:42:13 PM  database migrated  (migration: 4)
+3:42:13 PM  provider checked  (provider: acp, state: needs_setup)
+3:42:13 PM  provider checked  (provider: anthropic, state: needs_setup)
+3:42:13 PM  provider checked  (provider: compatible, state: needs_setup)
+3:42:13 PM  Server listening at http://127.0.0.1:4398  (part: http)
+3:42:13 PM  AgentVerse is running at http://localhost:4398  (database: embedded, data: /tmp/agentverse-demo-OxuLZx/data)
+3:42:13 PM  provider checked  (provider: openai, state: ready)
+3:42:14 PM  provider checked  (provider: gemini, state: ready)
+3:42:14 PM  provider checked  (provider: claude-agent, state: ready)
+3:42:14 PM  provider checked  (provider: gemini-cli, state: needs_setup)
+3:42:14 PM  provider checked  (provider: copilot, state: needs_setup)
+3:42:14 PM  provider checked  (provider: opencode, state: needs_setup)
+3:42:14 PM  provider checked  (provider: codex, state: needs_setup)
+[21.0s] the story is done
+[34.3s] the office is drawn
+[40.8s] the clock is stopped
+page.screenshot: Timeout 240000ms exceeded.
+Call log:
+  - taking page screenshot
+  - waiting for fonts to load...
+  - fonts loaded
+
+    at shoot (/home/runner/work/AgentVerse-3D-AI-Office/AgentVerse-3D-AI-Office/e2e/demo/walk.ts:110:16)
+    at async <anonymous> (/home/runner/work/AgentVerse-3D-AI-Office/AgentVerse-3D-AI-Office/e2e/demo/walk.ts:114:32) {
+  log: [
+    '  - taking page screenshot',
+    '  - waiting for fonts to load...',
+    '  - fonts loaded'
+  ],
+  name: 'TimeoutError'
+}
+[280.8s] errors on the page: []
+3:47:15 PM  closing sessions and stopping  (signal: SIGTERM)
