@@ -8,7 +8,9 @@ import { input } from '../../game/engine/input.ts';
 import { game, useGame } from '../../game/engine/state.ts';
 import { list, useCanManage, useOffice } from '../../state/office.ts';
 import { INTRO, keyName, setPref, usePrefs } from '../../state/prefs.ts';
-import { useUi } from '../../state/ui.ts';
+import { openSettings, useUi } from '../../state/ui.ts';
+import { useTools } from '../forms.tsx';
+import { LeadPortrait } from '../portrait.tsx';
 import { FoundList, openSessions, useFinder } from '../finder.tsx';
 import { Icon } from '../icons.tsx';
 import { useDropFor } from '../attach.tsx';
@@ -228,6 +230,17 @@ function Ears() {
 
 /* ---------- the first minute ---------- */
 
+/** Which AIs are at the front desk already, with the look each of them has. */
+function Team() {
+  const ready = useTools().filter((p) => p.state === 'ready'), may = useCanManage();
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2" role="group" aria-label="Your AI team">
+      {ready.map((p) => <span key={p.id} className="flex items-center gap-1.5 text-[14.5px]"><LeadPortrait id={p.id} size={30} />{p.label}</span>)}
+      {may && <button type="button" className="text-[14.5px] text-pen underline" onClick={() => openSettings('agents')}>{ready.length ? 'Connect another AI' : 'Connect an AI'}</button>}
+    </div>
+  );
+}
+
 function Intro() {
   const done = usePrefs((s) => s.introSeen >= INTRO), keys = usePrefs((s) => s.keys), menu = useUi((s) => s.menu);
   const coarse = matchMedia('(pointer: coarse)').matches;
@@ -237,6 +250,7 @@ function Intro() {
     <section aria-label="How to move" className="pointer-events-auto absolute bottom-24 left-1/2 grid w-[min(30rem,calc(100vw-1.5rem))] -translate-x-1/2 gap-3 rounded-lg bg-sheet p-4 shadow-win">
       <h2 className="text-[20px]">Welcome to your office</h2>
       <p>Every folder you worked in is a room, and everybody in it is one of your sessions. The people at the front desk stand for your tools. Ask them anything.</p>
+      <Team />
       {coarse ? <p>Walk with the stick on the left and drag anywhere else to look around. Tap a person to talk, or a name in the list to go there.</p> : (
         <ul className="grid gap-1.5 leading-7">
           <li>{k(keys.forward)} {k(keys.left)} {k(keys.back)} {k(keys.right)} walk, {k(keys.run)} runs, {k(keys.jump)} jumps</li>
