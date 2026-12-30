@@ -68,7 +68,7 @@ export async function demoModels(folder: string): Promise<Models> {
   const openai = await fakeOpenAi((b) => {
     const input = (b?.input ?? []) as { type?: string; role?: string }[];
     const last = input.at(-1);
-    if (last?.type === 'function_call_output') return { text: '“Coffee by the water.” Under it: “Fresh roasted, open from six.”', holdMs: 11000 };
+    if (last?.type === 'function_call_output') return { text: '“Coffee by the water.” Under it: “Fresh roasted, open from six.”', holdMs: 3500 };
     const said = JSON.stringify(last ?? '');
     if (/headline/i.test(said)) return { tools: [{ name: 'ask_colleague', input: { colleague: 'Maya', question: 'Are four words short enough for your header?' } }], holdMs: 600 };
     if (/thank|great|love|nice/i.test(said)) return { text: 'Any time, boss!', holdMs: 500 };

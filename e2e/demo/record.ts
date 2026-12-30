@@ -139,10 +139,7 @@ try {
 
   mark('the office');
   await caption('Claude, OpenAI and Gemini each have a desk at the front');
-  await click(onBoard('Claude'));
-  await sleep(1200);
-  await closeFile('Claude');
-  await sleep(1600);
+  await sleep(3600);
   await shot('01-front-desk');
   await caption('Every project folder gets its own room');
   await page.keyboard.press('KeyM');
@@ -183,16 +180,12 @@ try {
   world.models.release('team');
   await sleep(5500);
   await shot('05-talking');
-  await sleep(6000);
-  await caption('Then Leo checks the headline with Maya');
-  world.models.release('words');
   await sleep(5500);
+  await caption('Then the copywriter and the designer check the headline');
+  world.models.release('words');
+  await sleep(6000);
   await shot('06-talking');
-  await sleep(4500);
-  await click(onBoard('Leo'), 350);
-  await closeFile('Leo');
-  await caption('And Sam picks up the words from Leo');
-  await sleep(4000);
+  await sleep(5500);
   await shot('07-talking');
   await sleep(4500);
 
@@ -260,17 +253,17 @@ try {
   await caption('And if somebody deserves it…');
   await click(onBoard('Claude'), 400);
   await closeFile('Claude');
-  await page.keyboard.press('KeyV');
-  await sleep(1400);
+  await sleep(900);
   await page.getByRole('button', { name: 'Interact with Claude' }).waitFor();
   await page.keyboard.press('KeyE');
   await sleep(700);
   await click(page.getByRole('menuitem', { name: 'Slap' }), 450);
-  await sleep(900);
+  await sleep(1100);
   await shot('13-slap');
-  await page.locator('.tag-says[data-game="yes"]').first().waitFor({ timeout: 20_000 }).catch(() => undefined);
-  await sleep(2600);
+  log(`what Claude says about it: ${JSON.stringify(await page.locator('.tag-says[data-game="yes"]').allInnerTexts())}`);
+  await sleep(1400);
   await shot('14-slapped');
+  await sleep(1600);
   await caption('');
   await card('AgentVerse', 'Claude, OpenAI and Gemini as one team', 'Demo with scripted AI replies');
   mark('end');
