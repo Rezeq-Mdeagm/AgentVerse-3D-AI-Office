@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react';
-import type { Meeting } from '@agentverse/shared';
+import type { Employee, Meeting } from '@agentverse/shared';
+import { tell } from '../../audio/voice.ts';
 import { live } from '../../net/live.ts';
 import { api } from '../../net/api.ts';
 import { useCanManage, useLive, useOffice } from '../../state/office.ts';
-import { attempt, closeWindow, type Win } from '../../state/ui.ts';
+import { attempt, closeWindow, openEmployee, toast, type Win } from '../../state/ui.ts';
 import { Ago, Button, Markdown } from '../kit.tsx';
 import { Note, PersonLink } from '../parts.tsx';
 import { Portrait } from '../portrait.tsx';
@@ -30,16 +31,18 @@ export function MeetingWindow({ w, narrow }: { w: Win; narrow: boolean }) {
   if (!m) return null;
   const on = m.status === 'active' || m.status === 'gathering';
   const speaker = m.speakingId ? people[m.speakingId] : undefined;
+  const council = m.kind === 'council';
   return (
-    <Frame w={w} narrow={narrow} title={`Meeting: ${m.topic}`} barClass="border-b border-rule bg-well py-2" bar={
+    <Frame w={w} narrow={narrow} title={`${council ? 'Council' : 'Meeting'}: ${m.topic}`} barClass="border-b border-rule bg-well py-2" bar={
       <div className="pl-3">
         <h2 className="truncate text-[17px]">{m.topic}</h2>
-        <p className="truncate text-[14px] text-ink2">{MEETING_STATE[m.status]}{room ? ` in ${room.name}` : ''}, started <Ago at={m.createdAt} /></p>
+        <p className="truncate text-[14px] text-ink2">{council ? 'Council, ' : ''}{MEETING_STATE[m.status].toLowerCase().replace(/^./, (c) => c.toUpperCase())}{room ? ` in ${room.name}` : ''}, started <Ago at={m.createdAt} /></p>
       </div>
     }>
       <div ref={box} className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto p-4">
         {m.error && <Note tone={m.status === 'failed' ? 'trouble' : 'plain'}>{m.error}</Note>}
-        {m.turns.map((t, i) => {
+        {council && <Answers m={m} may={may} />}
+        {!council && m.turns.map((t, i) => {
           const e = t.employeeId ? people[t.employeeId] : undefined;
           return (
             <div key={i} className="flex gap-3">
@@ -48,7 +51,7 @@ export function MeetingWindow({ w, narrow }: { w: Win; narrow: boolean }) {
             </div>
           );
         })}
-        {on && speaker && (
+        {!council && on && speaker && (
           <div className="flex gap-3" aria-live="polite">
             <Portrait tool={speaker.provider} look={speaker.appearance} size={36} />
             <div className="min-w-0 flex-1"><p className="text-[14px]"><PersonLink id={speaker.id} /></p>{typing ? <Markdown text={typing} /> : <p className="is-busy text-ink2">Thinking about it…</p>}</div>
@@ -59,4 +62,41 @@ export function MeetingWindow({ w, narrow }: { w: Win; narrow: boolean }) {
       {on && may && <footer className="shrink-0 border-t border-rule bg-well p-3"><Button small icon="stop" onClick={() => attempt(() => api.endMeeting(m.id), 'The meeting is over')}>End the meeting</Button></footer>}
     </Frame>
   );
+}
+
+/** What everybody in a council said, side by side. */
+function Answers({ m, may }: { m: Meeting; may: boolean }) {
+  return (
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(16rem,100%),1fr))] items-start gap-3">
+      {m.participantIds.map((id) => <Answer key={id} m={m} id={id} may={may} />)}
+    </div>
+  );
+}
+
+function Answer({ m, id, may }: { m: Meeting; id: string; may: boolean }) {
+  const e = useOffice((s) => s.employees[id]), tool = useOffice((s) => (e ? s.providers[e.provider]?.label : undefined));
+  const typing = useLive((s) => s.streams[id]?.text?.text);
+  const said = m.turns.find((t) => t.employeeId === id)?.text;
+  const on = m.status === 'active' || m.status === 'gathering';
+  if (!e) return null;
+  return (
+    <article aria-label={`Answer of ${e.name}`} className="grid min-w-0 content-start gap-2 rounded-lg border border-rule bg-sheet p-3">
+      <header className="flex items-center gap-2.5">
+        <Portrait tool={e.provider} look={e.appearance} size={34} />
+        <span className="min-w-0 flex-1"><p className="truncate text-[15px]"><PersonLink id={id} /></p><p className="truncate text-[13px] text-ink2">{tool}</p></span>
+      </header>
+      <div className="min-w-0 break-words" aria-live="polite">
+        {said ? <Markdown text={said} /> : on ? (typing ? <Markdown text={typing} /> : <p className="is-busy text-ink2">{m.status === 'gathering' ? 'On the way…' : 'Thinking about it…'}</p>) : <p className="text-ink2">No answer.</p>}
+      </div>
+      {said && !on && <footer className="flex flex-wrap gap-1.5 border-t border-rule pt-2">
+        {may && <Button small look="primary" icon="play" onClick={() => goAhead(e, m)}>Let {e.name} do it</Button>}
+        <Button small icon="file" onClick={() => void navigator.clipboard?.writeText(said).then(() => toast({ tone: 'done', title: 'Copied' }, 2500))}>Copy</Button>
+      </footer>}
+    </article>
+  );
+}
+
+/** Their session already knows the question and their answer, so a short go-ahead is enough. */
+function goAhead(e: Employee, m: Meeting): void {
+  void attempt(() => tell(e.id, `Go ahead with your answer to "${m.topic}". Do the work now.`, { mode: 'instruction' })).then(() => openEmployee(e.id));
 }

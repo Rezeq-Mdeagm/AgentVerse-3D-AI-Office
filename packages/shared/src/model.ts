@@ -446,6 +446,8 @@ export interface MeetingTurn {
 }
 export interface Meeting {
   id: Id;
+  /** A talk goes round the table. In a council everybody answers the same question on their own. */
+  kind: 'talk' | 'council';
   topic: string;
   roomId: Id | null;
   projectId: Id | null;

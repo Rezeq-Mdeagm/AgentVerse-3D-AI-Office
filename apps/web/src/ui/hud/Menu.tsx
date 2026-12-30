@@ -27,6 +27,7 @@ function Open() {
     { icon: 'phone', label: 'Phone', run: () => (close(), openPhone()) },
     { icon: 'terminal', label: 'All sessions', run: () => openSessions() },
     ...(may ? [{ icon: 'person' as const, label: 'Hire someone', run: () => (close(), useUi.setState({ dialog: { kind: 'hire' } })) }] : []),
+    ...(may ? [{ icon: 'people' as const, label: 'Ask a council', run: () => (close(), useUi.setState({ dialog: { kind: 'meeting', council: true } })) }] : []),
     { icon: 'map', label: 'Rooms and floors', run: () => go('desk', 'office') },
     { icon: 'gear', label: 'Settings', run: () => openSettings('agents') },
     { icon: 'leave', label: 'Sign out', run: () => void attempt(() => api.logout()).then(() => location.assign('/')) },

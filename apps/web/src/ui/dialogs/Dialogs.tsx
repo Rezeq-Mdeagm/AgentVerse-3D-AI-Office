@@ -36,7 +36,7 @@ function One({ d }: { d: Dialog }) {
     case 'project':
       return <ProjectForm id={d.id} />;
     case 'meeting':
-      return <MeetingForm ids={d.ids ?? []} about={d.topic ?? ''} />;
+      return <MeetingForm ids={d.ids ?? []} about={d.topic ?? ''} council={!!d.council} />;
     case 'connect':
       return <Connect id={d.employeeId} />;
     case 'letgo':
@@ -344,18 +344,31 @@ function FolderPick({ value, onChange }: { value: string; onChange: (p: string) 
 
 /* ---------- meetings ---------- */
 
-function MeetingForm({ ids, about }: { ids: string[]; about: string }) {
+/** A council starts with the lead of every connected tool, so different agents are compared. */
+const firstOfEach = (people: Employee[]): string[] => people.filter((e) => e.role === 'lead').slice(0, 8).map((e) => e.id);
+
+
+function MeetingForm({ ids, about, council }: { ids: string[]; about: string; council: boolean }) {
   const all = useOffice((s) => s.employees), projects = useNamed('projects');
-  const [v, set] = useState({ topic: about, who: ids, projectId: null as string | null, rounds: 2 });
+  const [v, set] = useState(() => ({ topic: about, who: ids.length || !council ? ids : firstOfEach(list(useOffice.getState().employees)), projectId: null as string | null, rounds: 2, council }));
   const people = useMemo(() => list(all).sort((a, b) => a.name.localeCompare(b.name)), [all]);
   const n = v.who.length;
   return (
-    <DialogForm title="Call a meeting" action="Start the meeting" disabled={n < 2} onSubmit={async () => {
-      const m = await api.meeting({ topic: v.topic, participantIds: v.who, projectId: v.projectId, rounds: v.rounds });
+    <DialogForm title={v.council ? 'Ask a council' : 'Call a meeting'} action={v.council ? 'Ask them all' : 'Start the meeting'} disabled={n < 2} onSubmit={async () => {
+      const m = await api.meeting({ topic: v.topic, participantIds: v.who, projectId: v.projectId, rounds: v.rounds, kind: v.council ? 'council' : 'talk' });
       openWindow('meeting', m.id);
     }}>
-      <p className="text-[14.5px] text-ink2">Each person speaks from their own session and hears what the others said. Every turn is a real request, so it uses tokens.</p>
-      <Field label="What is it about?">{(id) => <textarea id={id} className="field min-h-18" autoFocus required maxLength={500} value={v.topic} onChange={(e) => set({ ...v, topic: e.target.value })} />}</Field>
+      <div role="radiogroup" aria-label="How they answer" className="grid grid-cols-2 gap-2">
+        {([[false, 'Meeting', 'They talk in turns and hear each other. One sums up.'], [true, 'Council', 'Everyone answers on their own, side by side. Compare Claude, GPT and Gemini.']] as const).map(([c, name, what]) => (
+          <label key={name} className={cx('cursor-pointer rounded-md border px-3 py-2', v.council === c ? 'border-pen bg-pen-soft' : 'border-rule hover:bg-well')}>
+            <input type="radio" name="how" className="sr-only" checked={v.council === c} onChange={() => set({ ...v, council: c })} />
+            <b className="block font-head font-medium">{name}</b>
+            <span className="block text-[13.5px] leading-4.5 text-ink2">{what}</span>
+          </label>
+        ))}
+      </div>
+      <p className="text-[14.5px] text-ink2">{v.council ? 'Everyone answers the same question from their own session. Every answer is a real request, so it uses tokens.' : 'Each person speaks from their own session and hears what the others said. Every turn is a real request, so it uses tokens.'}</p>
+      <Field label={v.council ? 'What is the question?' : 'What is it about?'}>{(id) => <textarea id={id} className="field min-h-18" autoFocus required maxLength={500} value={v.topic} onChange={(e) => set({ ...v, topic: e.target.value })} />}</Field>
       <fieldset className="grid gap-1.5">
         <legend className="mb-1 font-head text-[15px] font-medium">Who takes part? {n < 2 ? 'Pick at least two.' : `${n} of 8`}</legend>
         <div className="grid max-h-60 gap-1 overflow-y-auto">
@@ -374,7 +387,7 @@ function MeetingForm({ ids, about }: { ids: string[]; about: string }) {
       </fieldset>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Project">{(id) => <Pick id={id} value={v.projectId} onChange={(projectId) => set({ ...v, projectId })} items={projects} none="None" />}</Field>
-        <Field label="Rounds" hint={n >= 2 ? `${n * v.rounds + 1} turns with the summary` : undefined}>{(id) => <select id={id} className="field" value={v.rounds} onChange={(e) => set({ ...v, rounds: +e.target.value })}>{[1, 2, 3, 4].map((r) => <option key={r} value={r}>{r === 1 ? 'Everyone speaks once' : `Everyone speaks ${r} times`}</option>)}</select>}</Field>
+        {!v.council && <Field label="Rounds" hint={n >= 2 ? `${n * v.rounds + 1} turns with the summary` : undefined}>{(id) => <select id={id} className="field" value={v.rounds} onChange={(e) => set({ ...v, rounds: +e.target.value })}>{[1, 2, 3, 4].map((r) => <option key={r} value={r}>{r === 1 ? 'Everyone speaks once' : `Everyone speaks ${r} times`}</option>)}</select>}</Field>}
       </div>
     </DialogForm>
   );

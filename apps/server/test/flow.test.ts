@@ -135,6 +135,21 @@ describe('work in the office, with scripted employees', () => {
     expect(o.sessions.meetingOf(people[0]!.id)).toBeNull();
   });
 
+  it('asks a council, in which everybody answers on their own', async () => {
+    const people = await Promise.all([o.hire({ name: 'Alex' }), o.hire({ name: 'Sarah', title: 'Frontend Developer' })]);
+    const m = await o.meetings.start({ topic: 'Tabs or spaces?', participantIds: people.map((p) => p.id), projectId: null, rounds: 1, kind: 'council' });
+    await o.until('council over', async () => (await o.store.meetings.get(m.id))?.status === 'ended');
+    const saved = (await o.store.meetings.get(m.id))!;
+    expect(saved).toMatchObject({ kind: 'council', summary: null, error: null });
+    expect(saved.turns.map((t) => t.employeeId).sort()).toEqual(people.map((p) => p.id).sort());
+    // Nobody was given what the others said.
+    await o.live.settled();
+    const asked = o.of('message.sent').flatMap((e) => (e.type === 'message.sent' && e.mode === 'meeting' ? [e.text] : []));
+    expect(asked).toHaveLength(2);
+    expect(asked.join()).not.toContain('Said so far');
+    expect(o.sessions.meetingOf(people[0]!.id)).toBeNull();
+  });
+
   it('keeps the session and files when an employee is removed', async () => {
     const alex = await o.hire({ name: 'Alex' });
     await o.tasks.create({ title: 'Build it', employeeId: alex.id });

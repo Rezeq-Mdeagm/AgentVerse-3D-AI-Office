@@ -127,4 +127,6 @@ export const MIGRATIONS: string[][] = [
   ],
   /* Reminders were stored with quotation marks around their text. */
   [`UPDATE notifications SET body = body::jsonb #>> '{}' WHERE body LIKE '"%"'`],
+  /* Councils: several agents answer the same question, each on their own. */
+  [`ALTER TABLE meetings ADD COLUMN kind text NOT NULL DEFAULT 'talk'`],
 ];
