@@ -1,0 +1,33 @@
+2:27:09 PM  database migrated  (migration: 1)
+2:27:09 PM  database migrated  (migration: 2)
+2:27:09 PM  database migrated  (migration: 3)
+2:27:09 PM  database migrated  (migration: 4)
+2:27:09 PM  provider checked  (provider: acp, state: needs_setup)
+2:27:09 PM  provider checked  (provider: anthropic, state: needs_setup)
+2:27:09 PM  provider checked  (provider: compatible, state: needs_setup)
+2:27:09 PM  provider checked  (provider: openai, state: ready)
+2:27:09 PM  Server listening at http://127.0.0.1:4395  (part: http)
+2:27:09 PM  AgentVerse is running at http://localhost:4395  (database: embedded, data: /private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agentverse-demo-2iAFwn/data)
+2:27:09 PM  provider checked  (provider: gemini, state: ready)
+2:27:09 PM  provider checked  (provider: copilot, state: needs_setup)
+2:27:09 PM  provider checked  (provider: gemini-cli, state: needs_setup)
+2:27:09 PM  provider checked  (provider: codex, state: needs_setup)
+2:27:09 PM  provider checked  (provider: opencode, state: needs_setup)
+2:27:09 PM  provider checked  (provider: claude-agent, state: ready)
+[13.6s] renderer: ANGLE (Apple, ANGLE Metal Renderer: Apple Paravirtual device, Unspecified Version)
+[20.6s] frames per second on the page: 26
+[21.4s] title
+[24.0s] the office
+[36.0s] asking
+[53.1s] the team
+[58.7s] talking
+[86.6s] phone
+[97.4s] screens
+[104.6s] result
+[118.8s] chat
+[125.5s] slap
+[131.9s] what Claude says about it: ["Ow! Is that a new ritual?"]
+[135.2s] end
+[138.2s] errors on the page: []
+2:29:30 PM  closing sessions and stopping  (signal: SIGTERM)
+[138.8s] 3553 frames over 116.3s, 30.6 per second
