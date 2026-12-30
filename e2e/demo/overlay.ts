@@ -46,6 +46,7 @@ export function overlay(): void {
     new MutationObserver((list) => {
       if (list.some((m) => (m.type === 'attributes' && m.target instanceof HTMLDialogElement) || [...m.addedNodes].some((n) => n instanceof HTMLDialogElement || (n instanceof Element && n.querySelector('dialog'))))) setTimeout(raise, 0);
     }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
+    let high = false;
     // The caption keeps clear of the list on the left and of whatever is open on the right.
     setInterval(() => {
       const box = (q: string): DOMRect | undefined => [...document.querySelectorAll(q)].map((e) => e.getBoundingClientRect()).find((r) => r.width > 0 && r.top < innerHeight - 40);
@@ -53,7 +54,8 @@ export function overlay(): void {
       const page = !!document.querySelector('iframe');
       const left = !page && list && list.left < 60 ? list.right + 12 : 0;
       const right = !page && side && side.left > innerWidth / 2 ? innerWidth - side.left + 12 : 0;
-      Object.assign(caption.style, { left: `${left}px`, right: `${right}px`, bottom: page ? 'auto' : '74px', top: page ? '8px' : 'auto' });
+      const up = page || high;
+      Object.assign(caption.style, { left: `${left}px`, right: `${right}px`, bottom: up ? 'auto' : '74px', top: up ? '8px' : 'auto' });
     }, 120);
     addEventListener('mousemove', (e) => (pointer.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`), true);
     addEventListener('mousedown', () => {
@@ -63,10 +65,11 @@ export function overlay(): void {
       i.classList.add('go');
     }, true);
     (window as unknown as { demo: object }).demo = {
-      caption(text: string): void {
+      caption(text: string, top = false): void {
         const s = caption.querySelector('span')!;
         s.classList.remove('on');
         setTimeout(() => {
+          high = top;
           s.textContent = text;
           if (text) s.classList.add('on');
           raise();

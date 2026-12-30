@@ -16,14 +16,14 @@ export interface Models {
   /** Tool names Claude Code offered, for the dry run. */
   offered: Set<string>;
   /** Lets the builder go on: first to talk to the team, later to write the page. */
-  release(step: 'team' | 'write'): void;
+  release(step: 'team' | 'words' | 'write'): void;
   close(): Promise<void>;
 }
 
 export async function demoModels(folder: string): Promise<Models> {
   const offered = new Set<string>();
   const open: Record<string, () => void> = {};
-  const gates = { team: new Promise<void>((r) => (open.team = r)), write: new Promise<void>((r) => (open.write = r)) };
+  const gates = { team: new Promise<void>((r) => (open.team = r)), words: new Promise<void>((r) => (open.words = r)), write: new Promise<void>((r) => (open.write = r)) };
   const lead: Say[] = [
     { text: "On it. I'm getting you a small team: Maya for the design, Leo for the words, and a builder.", tools: [office('hire_employee', { name: 'Maya', title: 'Designer', instructions: 'Designs the Harbor Beans pages: colours, type and layout. Answers in one or two sentences.', folder, tool: 'gemini' })], holdMs: 1200 },
     { tools: [office('hire_employee', { name: 'Leo', title: 'Copywriter', instructions: 'Writes the words for Harbor Beans. Short and warm. Answers in one or two sentences.', folder, tool: 'openai' })], holdMs: 1200 },
@@ -32,7 +32,7 @@ export async function demoModels(folder: string): Promise<Models> {
   ];
   const builder = (cwd: string): Say[] => [
     { before: gates.team, thinking: 'The look first, then the words, then the page.', text: 'Maya, I need a look for this.', tools: [office('ask_colleague', { colleague: 'Maya', question: 'What should the page look like?' })], holdMs: 800 },
-    { text: 'Leo, now the words.', tools: [office('ask_colleague', { colleague: 'Leo', question: 'Can you give me a headline?' })], holdMs: 800 },
+    { before: gates.words, text: 'Leo, now the words.', tools: [office('ask_colleague', { colleague: 'Leo', question: 'Can you give me a headline?' })], holdMs: 800 },
     { before: gates.write, text: 'I have the look and the words. Now I build the page.', tools: [{ name: 'Write', input: { file_path: `${cwd}/index.html`, content: PAGE } }], holdMs: 600 },
     { tools: [office('submit_deliverable', { path: 'index.html', title: 'Harbor Beans launch page', summary: "Maya's colours, Leo's headline, the opening hours and a button." })], holdMs: 1200 },
     { text: 'The launch page is ready for you to review.' },
@@ -58,9 +58,9 @@ export async function demoModels(folder: string): Promise<Models> {
   // Maya, on Gemini.
   const gemini = await fakeGemini((b) => {
     const said = JSON.stringify(b?.contents?.at(-1) ?? '');
+    if (/love the|thank/i.test(said)) return { text: 'Thank you! I had fun with that one.', holdMs: 500 };
     if (/four words|one line|too long/i.test(said)) return { text: 'Four words is perfect. It fits on one line over the blue.', holdMs: 600 };
     if (/look like|colours/i.test(said)) return { text: 'Deep sea blue, warm cream and one coral button. A harbour at sunrise.', holdMs: 900 };
-    if (/thank|great|love|nice/i.test(said)) return { text: 'Thank you! I had fun with that one.', holdMs: 500 };
     return { text: 'Sounds good to me.' };
   });
 
@@ -68,7 +68,7 @@ export async function demoModels(folder: string): Promise<Models> {
   const openai = await fakeOpenAi((b) => {
     const input = (b?.input ?? []) as { type?: string; role?: string }[];
     const last = input.at(-1);
-    if (last?.type === 'function_call_output') return { text: '“Coffee by the water.” Under it: “Fresh roasted, open from six.”', holdMs: 600 };
+    if (last?.type === 'function_call_output') return { text: '“Coffee by the water.” Under it: “Fresh roasted, open from six.”', holdMs: 11000 };
     const said = JSON.stringify(last ?? '');
     if (/headline/i.test(said)) return { tools: [{ name: 'ask_colleague', input: { colleague: 'Maya', question: 'Are four words short enough for your header?' } }], holdMs: 600 };
     if (/thank|great|love|nice/i.test(said)) return { text: 'Any time, boss!', holdMs: 500 };

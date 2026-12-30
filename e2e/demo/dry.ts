@@ -38,6 +38,7 @@ try {
   const claude = first.employees.find((e) => e.role === 'lead' && e.provider === 'claude-agent')!;
   await call('POST', `/api/employees/${claude.id}/messages`, { text: PROMPT });
   world.models.release('team');
+  world.models.release('words');
   world.models.release('write');
   const approval = await until('the write request', async () => (await state()).approvals.find((a) => a.status === 'pending'), 90_000);
   const s = await state();

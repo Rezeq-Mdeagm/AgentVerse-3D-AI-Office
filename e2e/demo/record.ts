@@ -89,7 +89,7 @@ try {
   }))}`);
 
   /* ---------- the little helpers of the camera crew ---------- */
-  const caption = (text: string): Promise<void> => page.evaluate((t) => (window as never as { demo: { caption(t: string): void } }).demo.caption(t), text);
+  const caption = (text: string, top = false): Promise<void> => page.evaluate(([t, up]) => (window as never as { demo: { caption(t: string, up: boolean): void } }).demo.caption(t as string, up as boolean), [text, top]);
   const card = (title: string, line: string, small = ''): Promise<void> => page.evaluate((a) => (window as never as { demo: { card(...x: string[]): void } }).demo.card(...a), [title, line, small]);
   const uncard = (): Promise<void> => page.evaluate(() => (window as never as { demo: { uncard(): void } }).demo.uncard());
   const mark = (name: string, speed = 1): void => {
@@ -166,36 +166,39 @@ try {
   mark('the team');
   await caption('Claude hires a designer and a copywriter, and opens a new room');
   const builder = await until<Employee>('the builder', async () => (await state()).employees.find((e) => e.role === 'session' && /Harbor Beans/.test(e.title)));
+  // Names come by chance. One that sounds like "Leo" would confuse.
+  await post(`/api/employees/${builder.id}`, { name: 'Sam' }, 'patch');
+  builder.name = 'Sam';
   await sleep(1200);
   await closeFile('Claude');
-  await click(onBoard(builder.name));
+  await click(onBoard('Maya'));
   await sleep(600);
-  await closeFile(builder.name);
-  await sleep(1200);
+  await closeFile('Maya');
+  await sleep(1000);
   await shot('04-team');
 
   // Sped up a little: walking takes its time.
   mark('talking', 1.35);
-  await caption('The team walks over and talks it through');
+  await caption('Sam, the builder, walks over to ask Maya about the look');
   world.models.release('team');
   await sleep(5500);
   await shot('05-talking');
-  await sleep(6500);
+  await sleep(6000);
+  await caption('Then Leo checks the headline with Maya');
+  world.models.release('words');
+  await sleep(5500);
   await shot('06-talking');
-  await sleep(8500);
-
-  mark('screens');
-  await caption('Open their screens to see the work');
-  await click(onBoard(builder.name), 300);
-  await closeFile(builder.name);
-  await sleep(600);
-  await page.keyboard.press('KeyF');
-  await sleep(3600);
-  await shot('07-screens');
-  await page.keyboard.press('Escape');
-  await sleep(700);
+  await sleep(4500);
+  await click(onBoard('Leo'), 350);
+  await closeFile('Leo');
+  await caption('And Sam picks up the words from Leo');
+  await sleep(4000);
+  await shot('07-talking');
+  await sleep(4500);
 
   mark('phone');
+  await click(onBoard(builder.name), 350);
+  await closeFile(builder.name);
   await caption('Your phone buzzes when they need you');
   world.models.release('write');
   const buzz = page.getByRole('status', { name: 'Phone' }).getByRole('button', { name: `${builder.name} needs your approval` });
@@ -211,9 +214,20 @@ try {
   await click(phone.getByRole('button', { name: 'Approve', exact: true }));
   await sleep(1300);
   await page.keyboard.press('Escape');
+  await until('the deliverable', async () => (await state()).artifacts.some((a) => a.title === 'Harbor Beans launch page'));
+
+  mark('screens');
+  await click(onBoard(builder.name), 300);
+  await closeFile(builder.name);
+  await sleep(500);
+  await page.keyboard.press('KeyF');
+  await caption('Open their screens to see the work', true);
+  await sleep(3800);
+  await shot('10-screens');
+  await page.keyboard.press('Escape');
+  await sleep(700);
 
   mark('result');
-  await until('the deliverable', async () => (await state()).artifacts.some((a) => a.title === 'Harbor Beans launch page'));
   await caption('The result, ready to review');
   await click(onBoard(builder.name), 400);
   await click(file(builder.name).getByRole('tab', { name: /^Review/ }));
@@ -222,7 +236,7 @@ try {
   const site = win.frameLocator('iframe');
   await site.getByRole('heading', { name: 'Coffee by the water' }).waitFor();
   await sleep(3200);
-  await shot('10-result');
+  await shot('11-result');
   await click(site.getByRole('button', { name: 'Come say hi' }));
   await sleep(1500);
   await click(win.getByRole('button', { name: 'Approve' }));
@@ -239,7 +253,7 @@ try {
   await toMaya.press('Enter');
   await file('Maya').getByText('Thank you! I had fun with that one.').first().waitFor({ timeout: 45_000 });
   await sleep(1800);
-  await shot('11-chat');
+  await shot('12-chat');
   await closeFile('Maya');
 
   mark('slap');
@@ -253,10 +267,10 @@ try {
   await sleep(700);
   await click(page.getByRole('menuitem', { name: 'Slap' }), 450);
   await sleep(900);
-  await shot('12-slap');
+  await shot('13-slap');
   await page.locator('.tag-says[data-game="yes"]').first().waitFor({ timeout: 20_000 }).catch(() => undefined);
   await sleep(2600);
-  await shot('13-slapped');
+  await shot('14-slapped');
   await caption('');
   await card('AgentVerse', 'Claude, OpenAI and Gemini as one team', 'Demo with scripted AI replies');
   mark('end');
