@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import type { ModelOption, ProviderCapabilities } from '@agentverse/shared';
+import { crestFor, type ModelOption, type ProviderCapabilities } from '@agentverse/shared';
 import type { Config } from '../../config.ts';
 import { AppError, errorMessage } from '../../lib/errors.ts';
 import type { Log } from '../../lib/log.ts';
@@ -35,7 +35,7 @@ export const ACP_PRESETS: AcpPreset[] = [
     label: 'Gemini CLI',
     description: "Google's own coding agent, run on this computer. It works with its own tools and settings.",
     docsUrl: 'https://geminicli.com/docs/cli/acp-mode/',
-    lead: { name: 'Gemini', head: 'bulb', color: '#2e7d55' },
+    lead: { name: 'Gemini', head: 'lens', color: crestFor('gemini-cli').color },
     program: 'gemini',
     args: ['--acp'],
     commandEnv: 'GEMINI_CLI_PATH',
@@ -48,7 +48,7 @@ export const ACP_PRESETS: AcpPreset[] = [
     label: 'GitHub Copilot CLI',
     description: "GitHub's coding agent, run on this computer with your Copilot plan.",
     docsUrl: 'https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server',
-    lead: { name: 'Copilot', head: 'crate', color: '#4f5b66' },
+    lead: { name: 'Copilot', head: 'visor', color: crestFor('copilot').color },
     program: 'copilot',
     args: ['--acp', '--stdio'],
     commandEnv: 'COPILOT_CLI_PATH',
@@ -60,7 +60,7 @@ export const ACP_PRESETS: AcpPreset[] = [
     label: 'OpenCode',
     description: 'The open source coding agent that works with many model providers, run on this computer.',
     docsUrl: 'https://opencode.ai/docs/acp/',
-    lead: { name: 'OpenCode', head: 'crate', color: '#a8561f' },
+    lead: { name: 'OpenCode', head: 'braces', color: crestFor('opencode').color },
     program: 'opencode',
     args: ['acp'],
     commandEnv: 'OPENCODE_PATH',
@@ -72,7 +72,7 @@ export const ACP_PRESETS: AcpPreset[] = [
     label: 'Another agent (ACP)',
     description: 'Any program that speaks the Agent Client Protocol, such as Goose or Qwen Code, started with the command you set.',
     docsUrl: 'https://agentclientprotocol.com/get-started/agents',
-    lead: { name: 'Visitor', head: 'crate', color: '#7a4f7f' },
+    lead: { name: 'Visitor', head: 'plug', color: crestFor('acp').color },
     program: null,
     args: [],
     commandEnv: 'ACP_COMMAND',

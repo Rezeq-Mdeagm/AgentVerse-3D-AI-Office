@@ -9,7 +9,7 @@ import { visit } from '../../state/stage.ts';
 import { LookEditor, PROVIDER_STATE, stateColor, useTools } from '../forms.tsx';
 import { Button, Choice, Field, IconButton, Meter, Slider, Switch, cx } from '../kit.tsx';
 import { Note, Section } from '../parts.tsx';
-import { ToolIcon } from '../portrait.tsx';
+import { LeadPortrait } from '../portrait.tsx';
 
 const TABS = [['agents', 'Tools and keys'], ['sessions', 'Sessions'], ['company', 'Company'], ['graphics', 'Graphics'], ['sound', 'Sound and voice'], ['controls', 'Controls'], ['people', 'Accounts'], ['me', 'You']] as const;
 
@@ -72,7 +72,7 @@ function Provider({ p, owner }: { p: ProviderInfo; owner: boolean }) {
   return (
     <section aria-label={p.label} className="grid gap-3 rounded-lg border border-rule bg-sheet p-4">
       <header className="flex items-start gap-3">
-        <ToolIcon id={p.id} size={44} />
+        <LeadPortrait id={p.id} size={52} />
         <div className="min-w-0 flex-1"><h2 className="text-[19px]">{p.label}</h2><p className="text-ink2">{p.description}</p></div>
         <span className={cx('font-head font-medium', stateColor(p))}>{PROVIDER_STATE[p.state]}</span>
       </header>

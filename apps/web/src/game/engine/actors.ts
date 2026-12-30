@@ -94,19 +94,19 @@ export class Actor {
     this.id = e.id;
     this.seed = (hashString(e.id) % 1000) / 1000;
     this.stride = this.seed;
-    this.body = buildPerson(e.appearance, true);
+    this.body = buildPerson(e.appearance, true, e.provider);
     this.poser = new Poser(this.body);
-    this.lookKey = JSON.stringify(e.appearance);
+    this.lookKey = JSON.stringify([e.appearance, e.provider]);
     this.motion = { action: 'idle', seated: false, t: 0, clock: 0, speed: 0, stride: 0, lookYaw: 0, lookPitch: 0, speaking: false, seed: this.seed };
   }
 
-  setAppearance(a: Appearance, parent: THREE.Object3D): void {
-    const key = JSON.stringify(a);
+  setAppearance(a: Appearance, tool: string, parent: THREE.Object3D): void {
+    const key = JSON.stringify([a, tool]);
     if (key === this.lookKey) return;
     this.lookKey = key;
     parent.remove(this.body.mesh);
     this.body.dispose();
-    this.body = buildPerson(a, true);
+    this.body = buildPerson(a, true, tool);
     this.poser = new Poser(this.body);
     this.body.mesh.userData.employee = this.id;
     parent.add(this.body.mesh);
@@ -437,7 +437,7 @@ export function updateActors(group: THREE.Group, w: WorldPlan, dt: number, now: 
       a.body.mesh.userData.employee = e.id;
       group.add(a.body.mesh);
       game.actors.set(e.id, a);
-    } else a.setAppearance(e.appearance, group);
+    } else a.setAppearance(e.appearance, e.provider, group);
     const d = Math.hypot(a.pos.x - eye.x, eye.y - 1.2, a.pos.z - eye.z);
     // A little slack, so nobody flips between two levels while you stand at the border.
     a.lod = d < (a.lod === 0 ? 9.8 : 9) * detail ? 0 : d < (a.lod === 1 ? 21 : 20) * detail ? 1 : 2;

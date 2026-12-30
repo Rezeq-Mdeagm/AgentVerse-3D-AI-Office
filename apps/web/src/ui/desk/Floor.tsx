@@ -6,7 +6,7 @@ import { list, useCanManage, useOffice } from '../../state/office.ts';
 import { attempt, go, openEmployee, useUi, type DeskPage } from '../../state/ui.ts';
 import { Ago, Button, Empty, IconButton, StatusIcon, StatusText, cx } from '../kit.tsx';
 import { PersonLink, Section, Steps, useNamed } from '../parts.tsx';
-import { Portrait, ToolIcon } from '../portrait.tsx';
+import { Portrait } from '../portrait.tsx';
 import { roomOf } from '../../state/where.ts';
 import { countText, tone, useCounts } from '../hud/TopBar.tsx';
 import { byNeed } from '../parts.tsx';
@@ -129,10 +129,10 @@ const Row = memo(function Row({ e }: { e: Employee }) {
   const open = t && !['done', 'cancelled'].includes(t.status) ? t : undefined;
   return (
     <li className={cx('grid grid-cols-[2.75rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-rule px-4 py-2.5 last:border-0 @lg:grid-cols-[2.75rem_minmax(0,11.5rem)_minmax(0,1fr)_auto] @3xl:grid-cols-[2.75rem_minmax(8.5rem,12rem)_minmax(0,1fr)_minmax(7rem,12rem)_auto]', tone(e) === 'needs-you' && 'bg-hilite-soft')}>
-      <Portrait look={e.appearance} size={44} />
+      <Portrait tool={e.provider} look={e.appearance} size={44} />
       <div className="min-w-0">
         <button type="button" onClick={() => openEmployee(e.id)} className="block max-w-full truncate font-head text-[16.5px] font-semibold leading-5.5 hover:underline">{e.name}</button>
-        <p className="flex items-center gap-1.5 truncate text-[14px] text-ink2">{e.role !== 'lead' && <ToolIcon id={e.provider} size={16} />}<span className="truncate" title={e.title}>{e.title}</span></p>
+        <p className="flex items-center gap-1.5 truncate text-[14px] text-ink2"><span className="truncate" title={e.title}>{e.title}</span></p>
       </div>
       <div className="order-4 col-span-3 min-w-0 @lg:order-none @lg:col-span-1">
         <p className="flex items-baseline gap-2 text-[14.5px]"><StatusText e={e} className="font-medium" /><span className="hidden text-[13.5px] text-ink3 2xl:inline"><Ago at={e.statusSince} /></span></p>
@@ -168,7 +168,7 @@ function Former() {
       <ul className="border-t border-rule">
         {people.map((p) => (
           <li key={p.id} className="flex items-center gap-3 border-b border-rule px-4 py-2 last:border-0">
-            <Portrait look={p.appearance} size={36} />
+            <Portrait tool={p.provider} look={p.appearance} size={36} />
             <div className="min-w-0 flex-1">
               <p className="truncate font-head font-medium">{p.name}</p>
               <p className="truncate text-[14px] text-ink2">{p.title}, left <Ago at={p.leftAt} />, {p.tasksDone} {p.tasksDone === 1 ? 'task' : 'tasks'} done{p.hasSession ? '' : ', without a session'}</p>

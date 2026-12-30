@@ -16,6 +16,10 @@ Everybody in the office is a profile (name, looks, desk) plus one session in a t
 | Subagents | yes | yes | no | no | no | its own, unseen | no |
 | Searches the web | yes | yes | yes | yes | yes, Gemini 3 and newer | yes | no |
 
+## Who is who
+
+Every tool has a crest, and its lead at the front desk a head of their own. The colour and outline say which family of models somebody works with: an arch for Claude, a square for GPT, a shield for Gemini. The sign says how it runs: a prompt for a program in a terminal, a bolt for a model called through its API. People wear their crest on their chest, and it shows on their badge photo and name tag. The crests are drawn for this game and are not the logos of the companies.
+
 ## Three kinds of people
 
 **Leads** stand at the front desk, one for every tool that is ready. They are for talking: ask them anything, in the way you would ask in the terminal. They also know the office. A lead can list your folders and sessions, read what happened in one, begin a new one, hire somebody and hand over work. When you tell a lead to call somebody, that happens at once. When it is the lead's own idea to hire or to begin a session, you are asked first.

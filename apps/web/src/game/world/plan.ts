@@ -500,7 +500,7 @@ function furnish(r: Room, plan: WorldPlan, desk: CounterUse[]): void {
 }
 
 /** How many tools can have a lead at the front desk, and how far apart they stand. */
-export const COUNTERS = 6;
+export const COUNTERS = 10;
 const COUNTER_PITCH = 2.75;
 
 /** The front desk: counters on both sides of the way in, and places to sit in the corners behind them. */

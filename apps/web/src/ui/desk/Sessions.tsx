@@ -98,7 +98,7 @@ function Who({ e }: { e: Employee }) {
   return (
     <div className="flex items-center gap-1">
       <button type="button" onClick={() => openEmployee(e.id)} title={oneLine(e.statusDetail || e.title, 160)} className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-well">
-        <span className="relative"><Portrait look={e.appearance} size={30} /><span className="absolute -bottom-1 -right-1 rounded-full ring-2 ring-sheet"><StatusIcon status={e.status} size={16} /></span></span>
+        <span className="relative"><Portrait tool={e.provider} look={e.appearance} size={30} /><span className="absolute -right-1 -top-1 rounded-full ring-2 ring-sheet"><StatusIcon status={e.status} size={16} /></span></span>
         <b className="font-head font-medium">{e.name}</b>
       </button>
       <IconButton icon="walk" label={`Go to ${e.name}`} onClick={() => visit(e.id)} />

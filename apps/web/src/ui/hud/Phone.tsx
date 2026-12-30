@@ -82,7 +82,7 @@ function Banner({ t }: { t: Toast }) {
     <div className="flex h-19 items-center gap-1 overflow-hidden rounded-2xl bg-white/95 text-[#1d2740] shadow-[0_4px_14px_rgb(15_21_34/0.25)]">
       <span className={cx('h-full w-1.5 shrink-0', EDGE[t.tone])} />
       <button type="button" onClick={() => showNote(t)} className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-2 text-left">
-        {e ? <Portrait look={e.appearance} size={40} /> : <Icon name="bell" />}
+        {e ? <Portrait tool={e.provider} look={e.appearance} size={40} /> : <Icon name="bell" />}
         <span className="min-w-0 flex-1"><b className="block truncate font-head text-[15px] font-semibold leading-5">{t.title}</b>{t.body && <span className="line-clamp-2 text-[13.5px] leading-4.5 text-[#4f5e7b]">{t.body}</span>}</span>
       </button>
       <button type="button" aria-label="Put this message aside" className="mr-1 grid size-8 shrink-0 place-items-center rounded-full hover:bg-black/8" onClick={() => dismissToast(t.id)}><Icon name="close" size={16} /></button>
@@ -227,7 +227,7 @@ function Chats() {
           return (
             <li key={e.id}>
               <button type="button" onClick={() => openPhone('chat', e.id)} className="flex w-full items-center gap-3 px-3.5 py-2 text-left hover:bg-well">
-                <Portrait look={e.appearance} size={44} />
+                <Portrait tool={e.provider} look={e.appearance} size={44} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline justify-between gap-2"><b className="truncate font-head text-[16px] font-semibold">{e.name}</b>{last && <span className="shrink-0 text-[13px] text-ink3"><Ago at={last.at} /></span>}</span>
                   <span className="block truncate text-[14px] text-ink2">{last && 'text' in last ? `${last.type === 'message.sent' ? 'You: ' : ''}${last.text}` : lineOf(e)}</span>
@@ -254,7 +254,7 @@ function Chat({ id }: { id: string | null }) {
   return (
     <App plain title={
       <button type="button" className="flex w-full min-w-0 items-center gap-2 rounded-md text-left hover:bg-well" title={`Open ${e.name}'s file`} onClick={() => openEmployee(e.id)}>
-        <Portrait look={e.appearance} size={36} />
+        <Portrait tool={e.provider} look={e.appearance} size={36} />
         <span className="min-w-0"><b className="block truncate font-head text-[16.5px] font-semibold leading-5">{e.name}</b><span className="block truncate text-[13.5px] leading-4.5 text-ink2"><StatusText e={e} /></span></span>
       </button>
     } right={<IconButton icon="walk" label={`Go to ${e.name}`} onClick={() => {

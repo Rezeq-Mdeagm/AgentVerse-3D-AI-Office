@@ -22,7 +22,7 @@ import {
   type SDKUserMessage,
   type SessionMessage,
 } from '@anthropic-ai/claude-agent-sdk';
-import { estimateCost, oneLine, titleOfAgent, type AgentFile, type ApprovalQuestion, type Autonomy, type ModelOption, type PlanStep, type ProviderCapabilities, type ProviderInfo, type Usage } from '@agentverse/shared';
+import { crestFor, estimateCost, oneLine, titleOfAgent, type AgentFile, type ApprovalQuestion, type Autonomy, type ModelOption, type PlanStep, type ProviderCapabilities, type ProviderInfo, type Usage } from '@agentverse/shared';
 import type { Config } from '../config.ts';
 import type { Log } from '../lib/log.ts';
 import { AsyncQueue, Gate } from '../lib/async.ts';
@@ -704,7 +704,7 @@ export class ClaudeAgentProvider implements AgentProvider {
   readonly label = 'Claude Agent';
   readonly description = 'Runs real Claude Code sessions on this computer through Anthropic’s Agent SDK, with your own settings, CLAUDE.md files and permissions.';
   readonly docsUrl = 'https://code.claude.com/docs/en/agent-sdk/overview';
-  readonly lead = { name: 'Claude', head: 'screen' as const, color: '#7a5bb0' };
+  readonly lead = { name: 'Claude', head: 'screen' as const, color: crestFor('claude-agent').color };
   readonly fields: AgentProvider['fields'] = ['apiKey', 'defaultModel'];
   readonly capabilities: ProviderCapabilities = { tools: true, interrupt: true, pause: 'between-steps', resumeSessions: true, attachExisting: true, observe: true, switchModel: true, effort: true, rename: true, compact: true, approvals: true, asides: true, webSearch: true };
   private readonly config: Config;

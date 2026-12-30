@@ -9,7 +9,7 @@ import { list, useOffice } from '../state/office.ts';
 import { usePrefs } from '../state/prefs.ts';
 import { attempt, openSettings } from '../state/ui.ts';
 import { Button, Choice, Field, Slider, Switch, cx } from './kit.tsx';
-import { Portrait, ToolIcon } from './portrait.tsx';
+import { LeadPortrait, Portrait } from './portrait.tsx';
 import { Note } from './parts.tsx';
 
 /* ---------- how someone looks ---------- */
@@ -80,7 +80,7 @@ export function ProviderPick({ value, onChange, need }: { value: string; onChang
   const one = (p: ProviderInfo) => (
     <label key={p.id} className={cx('flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2', p.id === value ? 'border-pen bg-pen-soft' : 'border-rule hover:bg-well')}>
       <input type="radio" name="provider" className="mt-1.5 accent-pen" checked={p.id === value} onChange={() => onChange(p.id)} />
-      <ToolIcon id={p.id} size={26} className="mt-0.5" />
+      <LeadPortrait id={p.id} size={36} className="mt-0.5" />
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-baseline justify-between gap-x-3"><b className="font-head text-[15.5px] font-medium">{p.label}</b><span className={cx('text-[13.5px]', stateColor(p))}>{PROVIDER_STATE[p.state]}</span></span>
         <span className="block text-[14px] text-ink2">{p.description}</span>

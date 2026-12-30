@@ -5,10 +5,12 @@ import { useOffice } from '../state/office.ts';
 import { Button, Field } from './kit.tsx';
 import { Portrait } from './portrait.tsx';
 import { Wordmark } from './wordmark.tsx';
-import { randomAppearance, type Appearance } from '@agentverse/shared';
+import { crestFor, randomAppearance, type Appearance } from '@agentverse/shared';
 
 const look = (n: string, more: Partial<Appearance> = {}): Appearance => ({ ...randomAppearance(`door-${n}`), ...more });
-const CREW = [look('Alex'), look('Claude', { head: 'screen', outfitColor: '#7a5bb0' }), look('Daniel'), look('Mina'), look('Omar'), look('Codex', { head: 'book', outfitColor: '#94405c' }), look('Theo')];
+const lead = (tool: string, head: Appearance['head']) => ({ look: look(tool, { head, outfitColor: crestFor(tool).color }), tool });
+const person = (name: string) => ({ look: look(name), tool: undefined });
+const CREW = [person('Alex'), lead('claude-agent', 'screen'), person('Daniel'), lead('codex', 'book'), person('Mina'), lead('gemini', 'globe'), person('Theo')];
 
 /** Lets people in: first run, sign-in, then the office. */
 export function Gate({ children }: { children: ReactNode }) {
@@ -56,7 +58,7 @@ function Porch({ children }: { children: ReactNode }) {
         <Wordmark className="text-[30px]" />
         <div className="relative mt-10">
           <div className="pointer-events-none absolute inset-x-6 bottom-full flex items-end justify-between" aria-hidden>
-            {CREW.map((a, i) => <Portrait key={i} look={a} size={i % 2 ? 40 : 46} className="rounded-b-none" />)}
+            {CREW.map((c, i) => <Portrait key={i} look={c.look} tool={c.tool} size={i % 2 ? 40 : 46} className="rounded-b-none" />)}
           </div>
           <main className="relative grid gap-5 rounded-lg bg-sheet p-6 shadow-win">{children}</main>
         </div>

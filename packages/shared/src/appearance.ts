@@ -6,7 +6,7 @@ export const OUTFITS = ['tee', 'shirt', 'hoodie', 'blazer', 'suit', 'sweater', '
 export const GLASSES = ['none', 'round', 'square'] as const;
 export const FACIAL_HAIR = ['none', 'stubble', 'moustache', 'beard'] as const;
 /** The leads at the front desk have a thing for a head, so you can tell from afar which tool they stand for. */
-export const HEADS = ['person', 'screen', 'book', 'radio', 'bulb', 'crate'] as const;
+export const HEADS = ['person', 'screen', 'book', 'radio', 'bulb', 'crate', 'globe', 'lens', 'visor', 'braces', 'plug'] as const;
 export type Head = (typeof HEADS)[number];
 
 export const SKIN_TONES = ['#f0c9b1', '#e6b393', '#d9a077', '#b97a50', '#8a5636', '#5b3824'] as const;

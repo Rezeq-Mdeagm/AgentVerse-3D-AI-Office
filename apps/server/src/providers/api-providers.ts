@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { ModelInfo } from '@anthropic-ai/sdk/resources/models';
 import OpenAI from 'openai';
-import { COMMON_EFFORTS, type ModelOption, type ProviderCapabilities } from '@agentverse/shared';
+import { COMMON_EFFORTS, crestFor, type ModelOption, type ProviderCapabilities } from '@agentverse/shared';
 import type { AgentProvider, AgentSession, CheckResult, ProviderSettings, SessionContext } from './types.ts';
 import { AnthropicClient } from './loop/anthropic.ts';
 import { ChatClient, REASONS, ResponsesClient } from './loop/openai.ts';
@@ -32,7 +32,7 @@ export class AnthropicProvider implements AgentProvider {
   readonly label = 'Claude API';
   readonly description = 'Claude models through the Anthropic API. AgentVerse runs the tools: files, commands and web search.';
   readonly docsUrl = 'https://platform.claude.com/docs/en/home';
-  readonly lead = { name: 'Claude API', head: 'bulb' as const, color: '#2f8f9d' };
+  readonly lead = { name: 'Claude API', head: 'bulb' as const, color: crestFor('anthropic').color };
   readonly capabilities = LOOP;
   readonly fields: AgentProvider['fields'] = ['apiKey', 'defaultModel'];
   private readonly settings: ProviderSettings;
@@ -102,7 +102,7 @@ export class OpenAiProvider implements AgentProvider {
   readonly label = 'OpenAI API';
   readonly description = 'GPT models through the OpenAI Responses API. AgentVerse runs the tools: files, commands and web search.';
   readonly docsUrl = 'https://developers.openai.com/api/docs';
-  readonly lead = { name: 'OpenAI', head: 'radio' as const, color: '#33618f' };
+  readonly lead = { name: 'OpenAI', head: 'radio' as const, color: crestFor('openai').color };
   readonly capabilities = LOOP;
   readonly fields: AgentProvider['fields'] = ['apiKey', 'defaultModel'];
   private readonly settings: ProviderSettings;
@@ -160,7 +160,7 @@ export class GeminiProvider implements AgentProvider {
   readonly label = 'Gemini API';
   readonly description = 'Gemini models through the Google Gemini API. AgentVerse runs the tools: files, commands and web search.';
   readonly docsUrl = 'https://ai.google.dev/gemini-api/docs';
-  readonly lead = { name: 'Gemini API', head: 'bulb' as const, color: '#2e7d55' };
+  readonly lead = { name: 'Gemini API', head: 'globe' as const, color: crestFor('gemini').color };
   readonly capabilities = LOOP;
   readonly fields: AgentProvider['fields'] = ['apiKey', 'defaultModel'];
   private readonly settings: ProviderSettings;
@@ -225,7 +225,7 @@ export class CompatibleProvider implements AgentProvider {
   readonly label = 'Other (OpenAI-compatible)';
   readonly description = 'Any server that speaks the Chat Completions protocol, such as Ollama, LM Studio, vLLM, OpenRouter or Groq.';
   readonly docsUrl = null;
-  readonly lead = { name: 'Guest', head: 'crate' as const, color: '#8a6a4f' };
+  readonly lead = { name: 'Guest', head: 'crate' as const, color: crestFor('compatible').color };
   readonly capabilities = { ...LOOP, webSearch: false };
   readonly fields: AgentProvider['fields'] = ['baseUrl', 'apiKey', 'defaultModel'];
   private readonly settings: ProviderSettings;

@@ -102,7 +102,7 @@ function ProjectCard({ p }: { p: Project }) {
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        {team.map((e) => <button key={e.id} type="button" title={`${e.name}, ${e.title}`} onClick={() => openEmployee(e.id)} className="flex items-center gap-1.5 rounded-md border border-rule py-0.5 pl-0.5 pr-2 hover:bg-well"><Portrait look={e.appearance} size={26} />{e.name}</button>)}
+        {team.map((e) => <button key={e.id} type="button" title={`${e.name}, ${e.title}`} onClick={() => openEmployee(e.id)} className="flex items-center gap-1.5 rounded-md border border-rule py-0.5 pl-0.5 pr-2 hover:bg-well"><Portrait tool={e.provider} look={e.appearance} size={26} />{e.name}</button>)}
         {!team.length && <span className="text-ink2">Nobody is on this project</span>}
         {may && <Button small look="quiet" icon="plus" onClick={() => useUi.setState({ dialog: { kind: 'task', projectId: p.id } })}>Add a task</Button>}
       </div>
@@ -202,7 +202,7 @@ export function MeetingsPage() {
           <li key={m.id}>
             <button type="button" onClick={() => openWindow('meeting', m.id)} className="grid w-full gap-1.5 rounded-lg border border-rule bg-sheet p-4 text-left hover:border-pen">
               <span className="flex items-baseline justify-between gap-3"><b className="font-head text-[17px] font-semibold">{m.topic}</b><span className={cx('shrink-0 text-[14px]', m.status === 'active' || m.status === 'gathering' ? 'text-pen' : m.status === 'failed' ? 'text-stamp' : 'text-ink2')}>{MEETING_STATE[m.status]}, <Ago at={m.createdAt} /></span></span>
-              <span className="flex flex-wrap items-center gap-1.5">{m.participantIds.map((id) => people[id] && <span key={id} className="flex items-center gap-1"><Portrait look={people[id].appearance} size={24} />{people[id].name}</span>)}</span>
+              <span className="flex flex-wrap items-center gap-1.5">{m.participantIds.map((id) => people[id] && <span key={id} className="flex items-center gap-1"><Portrait tool={people[id].provider} look={people[id].appearance} size={24} />{people[id].name}</span>)}</span>
               {(m.summary || m.error) && <span className="line-clamp-2 text-ink2">{oneLine(m.summary ?? m.error!, 300)}</span>}
             </button>
           </li>

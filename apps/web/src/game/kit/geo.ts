@@ -78,6 +78,13 @@ function withIndex(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return g;
 }
 
+/** A flat outline given some thickness, from z = 0 towards the front. */
+export function slab(outline: [number, number][], depth: number, l: Look = {}): THREE.BufferGeometry {
+  const shape = new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y)));
+  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
+  return finish(g.index ? g : withIndex(g), l);
+}
+
 export const cyl = (top: number, bottom: number, h: number, l: Look & { sides?: number; open?: boolean } = {}): THREE.BufferGeometry => finish(new THREE.CylinderGeometry(top, bottom, h, segs(l.sides ?? 16, 5), 1, l.open ?? false), l);
 export const ball = (r: number, l: Look & { detail?: number } = {}): THREE.BufferGeometry => finish(new THREE.SphereGeometry(r, segs(l.detail ?? 16, 5), segs((l.detail ?? 16) * 0.7, fine < 0.6 ? 3 : 6)), l);
 export const capsule = (r: number, len: number, l: Look & { sides?: number } = {}): THREE.BufferGeometry => finish(new THREE.CapsuleGeometry(r, len, segs(3, 1), segs(l.sides ?? 10, 4)), l);

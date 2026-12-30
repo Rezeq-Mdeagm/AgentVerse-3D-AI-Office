@@ -6,7 +6,7 @@ import { attempt, useUi } from '../state/ui.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { reach, visit } from '../state/stage.ts';
 import { Button, IconButton, StatusIcon, cx, useNow } from './kit.tsx';
-import { Portrait, ToolIcon } from './portrait.tsx';
+import { Portrait } from './portrait.tsx';
 
 /** Pages narrower than this show windows as full sheets. */
 export function useNarrow(limit = 760): boolean {
@@ -37,13 +37,12 @@ export function PersonLine({ e, onClick, right, detail = true, className, title 
   const inner = (
     <>
       <span className="relative shrink-0">
-        <Portrait look={e.appearance} size={34} />
-        <span className="absolute -bottom-1 -right-1 rounded-full ring-2 ring-sheet"><StatusIcon status={e.status} size={17} lead={e.role === 'lead'} /></span>
+        <Portrait tool={e.provider} look={e.appearance} size={34} />
+        <span className="absolute -right-1 -top-1 rounded-full ring-2 ring-sheet"><StatusIcon status={e.status} size={17} lead={e.role === 'lead'} /></span>
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5 font-head text-[15px] font-medium leading-5">
           <span className="truncate">{e.name}</span>
-          {e.role !== 'lead' && <ToolIcon id={e.provider} size={15} />}
         </span>
         {detail && <span className="block truncate text-[13.5px] leading-4.5 text-ink2" title={e.statusDetail || e.title}>{lineOf(e)}</span>}
       </span>

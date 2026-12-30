@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { seededRandom, type Appearance } from '@agentverse/shared';
-import { ball, box, capsule, darker, finish, lighter, mix, pipe, ring, segs, withDetail, type Look, type Vec3 } from '../kit/geo.ts';
+import { crestFor, seededRandom, type Appearance } from '@agentverse/shared';
+import { ball, box, capsule, darker, finish, lighter, mix, pipe, ring, segs, slab, withDetail, type Look, type Vec3 } from '../kit/geo.ts';
 import { personMaterial } from '../kit/materials.ts';
 import { collar, thingHead } from './heads.ts';
 
@@ -352,7 +352,25 @@ function headParts(a: Appearance): THREE.BufferGeometry[] {
 
 /* ---------- body ---------- */
 
-function bodyParts(a: Appearance, badge: boolean): THREE.BufferGeometry[] {
+/** The crest of the tool, as a pin about 8 cm high: a white rim, the outline in its colour and the sign on it. */
+export function crestPin(tool: string): THREE.BufferGeometry[] {
+  const c = crestFor(tool), unit = 0.0034;
+  const at = ([x, y]: [number, number], k = 1): [number, number] => [(x - 12) * unit * k, (12 - y) * unit * k];
+  const parts = [
+    slab(c.shape.map((p) => at(p, 1.14)), 0.004, { color: '#ffffff', rough: 0.35, glow: 0.12 }),
+    slab(c.shape.map((p) => at(p)), 0.007, { color: c.color, rough: 0.4, glow: 0.16 }),
+  ];
+  const pen = 2 * unit;
+  for (const line of c.mark) {
+    for (let i = 1; i < line.length; i++) {
+      const [ax, ay] = at(line[i - 1]!), [bx, by] = at(line[i]!);
+      parts.push(box(Math.hypot(bx - ax, by - ay) + pen, pen, 0.002, { color: '#ffffff', rough: 0.35, glow: 0.3, at: [(ax + bx) / 2, (ay + by) / 2, 0.008], rot: [0, 0, Math.atan2(by - ay, bx - ax)] }));
+    }
+  }
+  return parts;
+}
+
+function bodyParts(a: Appearance, badge: boolean, tool: string | null): THREE.BufferGeometry[] {
   const b = a.build, top = a.outfitColor, inner = a.accentColor, skin = a.skin, legs = a.outfit === 'suit' ? top : a.trousers;
   const jacket = a.outfit === 'suit' || a.outfit === 'blazer';
   const bulk = a.outfit === 'hoodie' ? 1.09 : a.outfit === 'sweater' ? 1.06 : jacket ? 1.05 : 1;
@@ -479,12 +497,22 @@ function bodyParts(a: Appearance, badge: boolean): THREE.BufferGeometry[] {
     for (const y of [1.07, 1.0]) chest(ball(0.0085, { color: darker(top, 0.45), rough: 0.35, at: [0.012, y, fz(y) + 0.004], detail: 8 }));
   }
   if (a.outfit === 'tee') chest(ring(0.0605, 0.0065, { color: darker(top, 0.12), at: [0, 1.426, 0.001], rot: [Math.PI / 2 - 0.14, 0, 0], seg: 18 }));
+  const tag = tool ? crestFor(tool).color : '#2b59c3';
+  if (badge && tool) {
+    // High on the left side of the chest, turned the way the cloth turns there.
+    const x = 0.088 * b, y = 1.282, turn = Math.atan((front(x - 0.02, y) - front(x + 0.02, y)) / 0.04);
+    for (const g of crestPin(tool)) {
+      g.rotateY(turn);
+      g.translate(x, y, front(x, y) + 0.01);
+      chest(g);
+    }
+  }
   if (badge && a.outfit !== 'suit') {
-    for (const k of [1, -1]) chest(pipe([1.405, 1.375, 1.33, 1.28, 1.23, 1.18].map((y): Vec3 => { const x = lerp(0.006, 0.058, (y - 1.18) / 0.225) * k; return [x, y, front(x, y) + 0.0035]; }), 0.004, { color: '#2b59c3', seg: 14, sides: 5 }));
+    for (const k of [1, -1]) chest(pipe([1.405, 1.375, 1.33, 1.28, 1.23, 1.18].map((y): Vec3 => { const x = lerp(0.006, 0.058, (y - 1.18) / 0.225) * k; return [x, y, front(x, y) + 0.0035]; }), 0.004, { color: tag, seg: 14, sides: 5 }));
     chest(box(0.056, 0.078, 0.006, { color: '#ffffff', r: 0.003, rough: 0.35, at: [0, 1.122, fz(1.12) + 0.011] }));
     chest(box(0.024, 0.026, 0.004, { color: skin, at: [-0.01, 1.13, fz(1.12) + 0.0135] }));
     chest(box(0.024, 0.01, 0.004, { color: a.hairColor, at: [-0.01, 1.146, fz(1.12) + 0.0138] }));
-    chest(box(0.04, 0.007, 0.004, { color: '#2b59c3', at: [0, 1.103, fz(1.12) + 0.0135] }));
+    chest(box(0.04, 0.007, 0.004, { color: tag, at: [0, 1.103, fz(1.12) + 0.0135] }));
   }
   return parts;
 }
@@ -498,8 +526,8 @@ export interface Body {
 const FAR_DETAIL = 0.42;
 const cache = new Map<string, { near: THREE.BufferGeometry; far: THREE.BufferGeometry; users: number }>();
 
-function assemble(a: Appearance, badge: boolean): THREE.BufferGeometry {
-  const parts = [...bodyParts(a, badge), ...headParts(a)];
+function assemble(a: Appearance, badge: boolean, tool: string | null): THREE.BufferGeometry {
+  const parts = [...bodyParts(a, badge, tool), ...headParts(a)];
   const g = mergeGeometries(parts, false);
   if (!g) throw new Error('A person could not be built.');
   for (const p of parts) p.dispose();
@@ -507,11 +535,11 @@ function assemble(a: Appearance, badge: boolean): THREE.BufferGeometry {
   return g;
 }
 
-/** Makes one person. Call dispose() when they leave. */
-export function buildPerson(a: Appearance, badge: boolean): Body & { setFar(far: boolean): void; dispose(): void } {
-  const key = JSON.stringify([a, badge]);
+/** Makes one person, with the crest of their tool when they have one. Call dispose() when they leave. */
+export function buildPerson(a: Appearance, badge: boolean, tool: string | null = null): Body & { setFar(far: boolean): void; dispose(): void } {
+  const key = JSON.stringify([a, badge, tool]);
   let hit = cache.get(key);
-  if (!hit) cache.set(key, (hit = { near: assemble(a, badge), far: withDetail(FAR_DETAIL, () => assemble(a, false)), users: 0 }));
+  if (!hit) cache.set(key, (hit = { near: assemble(a, badge, tool), far: withDetail(FAR_DETAIL, () => assemble(a, false, tool)), users: 0 }));
   hit.users++;
   const { near, far } = hit;
   const bones = {} as Record<BoneName, THREE.Bone>;

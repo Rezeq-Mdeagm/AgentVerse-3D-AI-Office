@@ -43,14 +43,14 @@ export function MeetingWindow({ w, narrow }: { w: Win; narrow: boolean }) {
           const e = t.employeeId ? people[t.employeeId] : undefined;
           return (
             <div key={i} className="flex gap-3">
-              {e ? <Portrait look={e.appearance} size={36} /> : <span className="size-9 shrink-0 rounded-md bg-well" />}
+              {e ? <Portrait tool={e.provider} look={e.appearance} size={36} /> : <span className="size-9 shrink-0 rounded-md bg-well" />}
               <div className="min-w-0 flex-1"><p className="text-[14px]">{t.employeeId ? <PersonLink id={t.employeeId} /> : <b className="font-head font-medium">You</b>}</p><Markdown text={t.text} /></div>
             </div>
           );
         })}
         {on && speaker && (
           <div className="flex gap-3" aria-live="polite">
-            <Portrait look={speaker.appearance} size={36} />
+            <Portrait tool={speaker.provider} look={speaker.appearance} size={36} />
             <div className="min-w-0 flex-1"><p className="text-[14px]"><PersonLink id={speaker.id} /></p>{typing ? <Markdown text={typing} /> : <p className="is-busy text-ink2">Thinking about it…</p>}</div>
           </div>
         )}

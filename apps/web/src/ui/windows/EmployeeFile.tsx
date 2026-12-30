@@ -4,7 +4,7 @@ import { api } from '../../net/api.ts';
 import { list, useCanManage, useOffice } from '../../state/office.ts';
 import { ask, attempt, changeWindow, closeWindow, useUi, type FileTab, type Win } from '../../state/ui.ts';
 import { Button, StatusText, cx, useNow } from '../kit.tsx';
-import { Portrait, ToolIcon } from '../portrait.tsx';
+import { Portrait } from '../portrait.tsx';
 import { GoButton, useEmployee } from '../parts.tsx';
 import { usePlace } from '../../state/where.ts';
 import { formatDuration, isBusy, type Employee } from '@agentverse/shared';
@@ -70,9 +70,9 @@ function Cover({ e }: { e: Employee }) {
   return (
     <div className="grid gap-2.5 px-3">
       <div className="flex items-start gap-3">
-        <Portrait look={e.appearance} size={58} className="border-2 border-white/80 shadow-[0_1px_3px_rgb(29_39_64/0.35)]" />
+        <Portrait tool={e.provider} look={e.appearance} size={58} className="border-2 border-white/80 shadow-[0_1px_3px_rgb(29_39_64/0.35)]" />
         <div className="min-w-0 flex-1">
-          <h2 className="flex items-center gap-2 text-[21px] leading-6"><span className="truncate">{e.name}</span>{e.role !== 'lead' && <ToolIcon id={e.provider} size={20} />}</h2>
+          <h2 className="flex items-center gap-2 text-[21px] leading-6"><span className="truncate">{e.name}</span></h2>
           <p className="truncate text-[14.5px]" title={e.title}>{e.title}</p>
           <p className="truncate text-[13.5px] opacity-85">{place}{provider ? `, runs on ${provider.label}` : ''}</p>
           <p className="mt-0.5 flex items-center gap-2 text-[14.5px]"><StatusText e={e} />{e.status !== 'offline' && e.status !== 'idle' && <span className="tabular-nums opacity-80">{formatDuration(Math.max(1000, now - Date.parse(e.statusSince)))}</span>}</p>

@@ -364,7 +364,7 @@ function MeetingForm({ ids, about }: { ids: string[]; about: string }) {
             return (
               <label key={e.id} className={cx('flex cursor-pointer items-center gap-2.5 rounded-md border px-2.5 py-1.5', on ? 'border-pen bg-pen-soft' : 'border-rule')}>
                 <input type="checkbox" className="accent-pen" checked={on} disabled={!on && n >= 8} onChange={() => set({ ...v, who: on ? v.who.filter((x) => x !== e.id) : [...v.who, e.id] })} />
-                <Portrait look={e.appearance} size={30} />
+                <Portrait tool={e.provider} look={e.appearance} size={30} />
                 <span className="min-w-0 flex-1"><b className="font-head font-medium">{e.name}</b>, {e.title}</span>
                 <span className="text-[13.5px] text-ink2">{['idle', 'completed'].includes(e.status) ? 'Free' : e.status === 'offline' ? 'Will be connected' : `${statusLabel(e)}, joins afterwards`}</span>
               </label>

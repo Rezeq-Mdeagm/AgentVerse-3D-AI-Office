@@ -88,7 +88,7 @@ export function Wheel({ id }: { id: string }) {
       <div ref={box} role="menu" aria-label={`What to do with ${e.name}`} style={{ transform: `translate(-50%, -50%) translateY(-46px) scale(${scale})` }} className="absolute left-1/2 top-1/2 size-[440px]" onPointerDown={(x) => x.target === x.currentTarget && close()}>
         {work.map((o, i) => item(o, place(i, work.length, true, 176, 122), true))}
         <div className="absolute left-1/2 top-1/2 grid w-52 -translate-x-1/2 -translate-y-1/2 justify-items-center gap-0.5 rounded-xl bg-sheet px-3 py-3 text-center shadow-win">
-          <Portrait look={e.appearance} size={60} />
+          <Portrait tool={e.provider} look={e.appearance} size={60} />
           <b className="font-head text-[18px] font-semibold leading-6">{e.name}</b>
           <span className="line-clamp-2 text-[14px] leading-4.5">{e.role === 'session' ? (session?.title ?? e.title) : e.title}</span>
           <span className="text-[14px]"><StatusText e={e} /></span>
