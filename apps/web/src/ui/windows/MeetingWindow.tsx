@@ -18,11 +18,16 @@ export function MeetingWindow({ w, narrow }: { w: Win; narrow: boolean }) {
   const people = useOffice((s) => s.employees), room = useOffice((s) => (m?.roomId ? s.rooms[m.roomId] : undefined));
   const may = useCanManage();
   const typing = useLive((s) => (m?.speakingId ? s.streams[m.speakingId]?.text?.text : undefined));
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null), known = useRef(false);
+  if (m) known.current = true;
   useEffect(() => {
-    if (!m) closeWindow(w.id);
-    else live.watch(w.id, m.participantIds);
-    return () => live.watch(w.id, []);
+    if (m) {
+      live.watch(w.id, m.participantIds);
+      return () => live.watch(w.id, []);
+    }
+    // The news about a meeting that was just called can arrive a moment after its window was opened.
+    const t = setTimeout(() => closeWindow(w.id), known.current ? 0 : 5000);
+    return () => clearTimeout(t);
   }, [m?.id, w.id]);
   useEffect(() => {
     const b = box.current;
