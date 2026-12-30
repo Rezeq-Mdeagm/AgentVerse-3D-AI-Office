@@ -3,6 +3,7 @@ name: Demo video (temporary)
 on:
   push:
     branches: [claude/agentverse-shots]
+    paths: [e2e/demo/record.ts]
 permissions:
   contents: write
 concurrency:
