@@ -20,6 +20,7 @@ import { atLeast } from '../auth/auth.ts';
 import { isLoopback } from '../config.ts';
 import { eventFromRow } from '../events/live.ts';
 import { AppError, badRequest, notFound } from '../lib/errors.ts';
+import { matchPaths, relativeTo, walk } from '../lib/files.ts';
 import type { Office } from '../office.ts';
 import { classify } from '../orchestration/artifacts.ts';
 import { MAX_ATTACHMENT } from '../orchestration/attachments.ts';
@@ -268,6 +269,13 @@ export async function createApp(office: Office): Promise<App> {
     return s;
   });
   route('GET', '/api/employees/:id/sessions', 'viewer', async (req) => sessions.sessionsOf(id(req)));
+  /** Files of their folder, for naming one with @ in a message. Only those who may send messages see them. */
+  route('GET', '/api/employees/:id/files', 'manager', async (req) => {
+    const { q } = z.object({ q: z.string().max(200).default('') }).parse(req.query);
+    const dir = await sessions.workspaceFor(await people.employee(id(req)));
+    const all = await walk(dir, { limit: 4000 });
+    return matchPaths(all.map((f) => relativeTo(dir, f.path)), q, 12);
+  });
   route('POST', '/api/employees/:id/session-title', 'manager', async (req) => sessions.rename(id(req), z.object({ title: z.string().trim().min(1, 'Enter a title').max(120) }).parse(req.body).title));
   route('POST', '/api/employees/:id/past', 'viewer', async (req) => ({ imported: await sessions.loadPast(id(req)) }));
   route('POST', '/api/employees/:id/compact', 'manager', async (req) => sessions.compact(id(req)));

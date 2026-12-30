@@ -12,6 +12,7 @@ import { Icon, type IconName } from '../icons.tsx';
 import { Ago, Button, Empty, Markdown, NOTE_COLORS, cx } from '../kit.tsx';
 import { Note, PersonLink, useHistory } from '../parts.tsx';
 import { ApprovalCard } from './ApprovalCard.tsx';
+import { SuggestionList, commandsFor, readCommand, runCommand, useSuggestions, type Suggestion } from './commands.tsx';
 import { SessionBar } from './SessionBar.tsx';
 
 type Item =
@@ -280,6 +281,13 @@ function Composer({ e, files }: { e: Employee; files: Attachments }) {
   const active = isBusy(e.status), staff = e.role === 'staff';
   // Until you choose, a question is asked on the side and everything else is an instruction.
   const now: Mode = observed ? 'question' : (mode ?? (isQuestion(text) ? 'question' : 'instruction'));
+  /* Suggestions for "/" and "@", at the cursor. */
+  const [caret, setCaret] = useState(text.length), [picked, setPicked] = useState(0), [dismissed, setDismissed] = useState<string | null>(null);
+  const suggestions = useSuggestions(e, may ? text : '', caret);
+  const shown = dismissed === text ? [] : suggestions;
+  const active_ = Math.min(picked, Math.max(0, shown.length - 1));
+  useEffect(() => setPicked(0), [text]);
+  const listId = `suggest-${e.id}`;
 
   useEffect(() => {
     if (matchMedia('(pointer: fine)').matches) input.current?.focus({ preventScroll: true });
@@ -318,11 +326,50 @@ function Composer({ e, files }: { e: Employee; files: Attachments }) {
     input.current?.focus({ preventScroll: true });
   };
   const ready = (!!text.trim() || files.ids.length > 0) && !files.busy;
+  const command = async (said: string): Promise<boolean> => {
+    const c = readCommand(said, commandsFor(e, { compact: !!can?.compact, model: !!can?.switchModel, effort: !!can?.effort }));
+    if (!c) return false;
+    if (c.name === 'report') {
+      setText('');
+      await send('Give me a short status report.', 'report');
+    } else if (await runCommand(e, c.name, c.argument)) setText('');
+    return true;
+  };
+  const pick = (s: Suggestion) => {
+    if (s.run && s.insert) return void command(s.insert);
+    const after = text.slice(caret), next = `${text.slice(0, s.from)}${s.insert ?? ''}${after}`;
+    setText(next);
+    const at = next.length - after.length;
+    setCaret(at);
+    requestAnimationFrame(() => {
+      input.current?.focus({ preventScroll: true });
+      input.current?.setSelectionRange(at, at);
+    });
+  };
   const submit = (x: FormEvent) => {
     x.preventDefault();
-    if (ready) void send(text.trim(), now);
+    if (!ready) return;
+    void command(text).then((was) => {
+      if (!was) void send(text.trim(), now);
+    });
   };
   const keys = (k: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (shown.length && !k.nativeEvent.isComposing) {
+      const step = k.key === 'ArrowDown' ? 1 : k.key === 'ArrowUp' ? -1 : 0;
+      if (step) {
+        k.preventDefault();
+        return setPicked((active_ + step + shown.length) % shown.length);
+      }
+      if (k.key === 'Tab' || (k.key === 'Enter' && !k.shiftKey)) {
+        k.preventDefault();
+        return pick(shown[active_]!);
+      }
+      if (k.key === 'Escape') {
+        k.preventDefault();
+        k.stopPropagation();
+        return setDismissed(text);
+      }
+    }
     if (k.key === 'Enter' && !k.shiftKey && !k.nativeEvent.isComposing) {
       k.preventDefault();
       k.currentTarget.form?.requestSubmit();
@@ -359,8 +406,12 @@ function Composer({ e, files }: { e: Employee; files: Attachments }) {
         </div>
       )}
       <AttachList a={files} />
-      <div className="flex items-end gap-2">
-        <textarea ref={input} rows={Math.min(8, Math.max(2, text.split('\n').length))} className="field resize-none" value={v.listening && v.heard ? v.heard : text} readOnly={v.listening} aria-label={`Message to ${e.name}`} placeholder={v.listening ? 'Listening…' : wish} maxLength={20_000} onChange={(x) => setText(x.target.value)} onKeyDown={keys} onPaste={onPasteFiles(files)} />
+      <div className="relative flex items-end gap-2">
+        <SuggestionList id={listId} items={shown} active={active_} onPick={pick} />
+        <textarea ref={input} rows={Math.min(8, Math.max(2, text.split('\n').length))} className="field resize-none" value={v.listening && v.heard ? v.heard : text} readOnly={v.listening} aria-label={`Message to ${e.name}`} placeholder={v.listening ? 'Listening…' : `${wish}. / for commands, @ for files`} aria-autocomplete="list" aria-controls={shown.length ? listId : undefined} aria-activedescendant={shown.length ? `${listId}-${active_}` : undefined} maxLength={20_000} onChange={(x) => {
+          setText(x.target.value);
+          setCaret(x.target.selectionStart);
+        }} onSelect={(x) => setCaret(x.currentTarget.selectionStart)} onKeyDown={keys} onPaste={onPasteFiles(files)} />
         <div className="grid shrink-0 grid-cols-[auto_auto] gap-1.5">
           <AttachButton a={files} />
           <HoldToTalk name={e.name} />
