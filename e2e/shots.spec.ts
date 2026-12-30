@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Employee, Snapshot } from '@agentverse/shared';
 
 test('pictures', async ({ browser }) => {
-  test.setTimeout(900_000);
+  test.setTimeout(840_000);
   const context = await browser.newContext({ viewport: { width: 1280, height: 760 } });
   await context.addInitScript(() => {
     if (window.top === window && !localStorage.getItem('agentverse.prefs')) localStorage.setItem('agentverse.prefs', JSON.stringify({ quality: 'medium', adaptive: false, introSeen: 0, speak: false }));
@@ -12,9 +12,15 @@ test('pictures', async ({ browser }) => {
   const problems: string[] = [];
   page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
   page.on('pageerror', (e) => problems.push(e.stack ?? e.message));
+  // What the picture would show, in words: these lines end up in the log of the run.
+  const note = (what: string, value: unknown) => console.log(`NOTE ${what}: ${JSON.stringify(value)}`);
+  const text = async (selector: string) => (await page.locator(selector).allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim().slice(0, 700));
   const shot = async (name: string) => {
     await page.waitForTimeout(2500);
-    await page.screenshot({ path: `e2e/shots/${name}.png` });
+    await page.screenshot({ path: `e2e/shots/${name}.png`, timeout: 60_000 });
+    const wide = await page.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().width > 0 && (e.getBoundingClientRect().right > window.innerWidth + 2 || e.getBoundingClientRect().left < -2) && !e.closest('canvas, .tag, [class*="overflow"]')).slice(0, 4).map((e) => `${e.tagName}.${String(e.className).slice(0, 60)}`));
+    note(`shot ${name}, outside the window`, wide);
+    note(`problems so far`, problems.slice(-5));
   };
   const tryStep = async (name: string, run: () => Promise<void>) => {
     try {
@@ -39,8 +45,11 @@ test('pictures', async ({ browser }) => {
   await expect(page.getByRole('region', { name: 'How to move' })).toBeVisible();
   await page.waitForTimeout(8000);
   await shot('02-welcome');
+  note('welcome card', await text('[aria-label="How to move"]'));
   await page.getByRole('button', { name: 'Look around' }).click();
   await shot('03-office');
+  note('board', await text('[aria-label="Employees"]'));
+  note('name tags', await text('.tag-name'));
   console.log('leads', JSON.stringify((await leads()).map((e) => [e.name, e.provider])));
 
   await tryStep('front-desk', async () => {
@@ -61,8 +70,11 @@ test('pictures', async ({ browser }) => {
     await box.press('Enter');
     await expect(page.getByRole('dialog', { name: `${lead.name}'s file`, exact: true }).getByRole('log')).toContainText('pilot', { timeout: 60_000 });
     await shot('06-chat-openai');
+    note('chat', await text('[role="log"]'));
+    note('copy buttons', await page.locator('button[data-copy]').count());
     await box.fill('/');
     await shot('07-slash-commands');
+    note('commands', await text('[role="listbox"] li'));
     await box.fill('');
     await page.getByRole('dialog', { name: `${lead.name}'s file`, exact: true }).getByRole('button', { name: 'Close', exact: true }).click();
   });
@@ -73,16 +85,19 @@ test('pictures', async ({ browser }) => {
     const form = page.getByRole('dialog').filter({ hasText: 'Council' }).last();
     await form.getByRole('textbox').first().fill('Should we ship the new checkout this week?');
     await shot('08-council-form');
+    note('council form', await text('[role="dialog"]'));
     await page.keyboard.press('Control+Enter');
     await form.getByRole('button', { name: /Ask|Start|Call/ }).last().click();
     await page.waitForTimeout(12_000);
     await shot('09-council-answers');
+    note('council window', await text('[role="dialog"]'));
   });
 
   for (const [name, url] of [['10-floor', '/desk/floor'], ['11-sessions', '/desk/sessions'], ['12-settings', '/desk/settings'], ['13-usage', '/desk/usage']] as const) {
     await tryStep(name, async () => {
       await page.goto(url);
       await shot(name);
+      note(name, await text('main, [role="tabpanel"]'));
     });
   }
   await tryStep('search', async () => {
@@ -90,6 +105,7 @@ test('pictures', async ({ browser }) => {
     await page.getByLabel('Find a session').fill('roll this out');
     await page.waitForTimeout(1500);
     await shot('14-search');
+    note('search', await text('[aria-label="Said in conversations"]'));
   });
   await tryStep('portraits', async () => {
     await page.goto('/desk/floor');
