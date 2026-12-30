@@ -54,6 +54,8 @@ export interface Say {
   /** Wait this long before finishing, so a test can interrupt. */
   holdMs?: number;
   status?: number;
+  /** Demo video only: nothing is sent until this is done, so the story waits for the camera. */
+  before?: Promise<unknown>;
 }
 export type Script = (body: any, n: number) => Say;
 
@@ -68,6 +70,7 @@ export function fakeAnthropic(script: Script): Promise<Fake> {
     if (path.includes('/count_tokens')) return json(res, 200, { input_tokens: 100 });
     if (!path.startsWith('/v1/messages')) return json(res, 404, { type: 'error', error: { type: 'not_found_error', message: path } });
     const say = script(body, n++);
+    if (say.before) await say.before;
     if (say.status) return json(res, say.status, { type: 'error', error: { type: 'api_error', message: 'fake failure' } });
     const id = `msg_${n}_${Math.random().toString(36).slice(2, 8)}`;
     const content: any[] = [];

@@ -6,8 +6,8 @@ export function overlay(): void {
     const css = document.createElement('style');
     css.textContent = `
       .demo { position: fixed; margin: 0; padding: 0; border: 0; overflow: visible; background: transparent; pointer-events: none; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
-      #demo-caption { inset: auto 0 auto 0; top: 62px; width: 100vw; display: flex; justify-content: center; }
-      #demo-caption span { max-width: 900px; padding: 11px 22px; border-radius: 14px; background: rgba(13, 20, 34, .9); color: #fff; font-size: 26px; font-weight: 650; line-height: 1.3; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,.3); opacity: 0; transform: translateY(-8px); transition: opacity .25s, transform .25s; }
+      #demo-caption { inset: auto; left: 0; right: 0; bottom: 74px; width: auto; display: flex; justify-content: center; }
+      #demo-caption span { max-width: 820px; padding: 11px 22px; border-radius: 14px; background: rgba(13, 20, 34, .9); color: #fff; font-size: 25px; font-weight: 650; line-height: 1.3; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,.3); opacity: 0; transform: translateY(-8px); transition: opacity .25s, transform .25s; }
       #demo-caption span.on { opacity: 1; transform: none; }
       #demo-card { inset: 0; width: 100vw; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: radial-gradient(120% 120% at 20% 10%, #23457a, #0d1422 65%); color: #fff; opacity: 0; transition: opacity .5s; }
       #demo-card.on { opacity: 1; }
@@ -46,6 +46,15 @@ export function overlay(): void {
     new MutationObserver((list) => {
       if (list.some((m) => (m.type === 'attributes' && m.target instanceof HTMLDialogElement) || [...m.addedNodes].some((n) => n instanceof HTMLDialogElement || (n instanceof Element && n.querySelector('dialog'))))) setTimeout(raise, 0);
     }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
+    // The caption keeps clear of the list on the left and of whatever is open on the right.
+    setInterval(() => {
+      const box = (q: string): DOMRect | undefined => [...document.querySelectorAll(q)].map((e) => e.getBoundingClientRect()).find((r) => r.width > 0 && r.top < innerHeight - 40);
+      const list = box('[aria-label="Employees"]'), side = box('[role="dialog"][aria-label$="file"]') ?? box('[aria-label="Phone"]');
+      const page = !!document.querySelector('iframe');
+      const left = !page && list && list.left < 60 ? list.right + 12 : 0;
+      const right = !page && side && side.left > innerWidth / 2 ? innerWidth - side.left + 12 : 0;
+      Object.assign(caption.style, { left: `${left}px`, right: `${right}px`, bottom: page ? 'auto' : '74px', top: page ? '8px' : 'auto' });
+    }, 120);
     addEventListener('mousemove', (e) => (pointer.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`), true);
     addEventListener('mousedown', () => {
       const i = pointer.querySelector('i')!;

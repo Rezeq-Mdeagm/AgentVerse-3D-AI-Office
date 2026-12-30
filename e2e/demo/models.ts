@@ -15,11 +15,15 @@ export interface Models {
   gemini: Fake;
   /** Tool names Claude Code offered, for the dry run. */
   offered: Set<string>;
+  /** Lets the builder go on: first to talk to the team, later to write the page. */
+  release(step: 'team' | 'write'): void;
   close(): Promise<void>;
 }
 
 export async function demoModels(folder: string): Promise<Models> {
   const offered = new Set<string>();
+  const open: Record<string, () => void> = {};
+  const gates = { team: new Promise<void>((r) => (open.team = r)), write: new Promise<void>((r) => (open.write = r)) };
   const lead: Say[] = [
     { text: "On it. I'm getting you a small team: Maya for the design, Leo for the words, and a builder.", tools: [office('hire_employee', { name: 'Maya', title: 'Designer', instructions: 'Designs the Harbor Beans pages: colours, type and layout. Answers in one or two sentences.', folder, tool: 'gemini' })], holdMs: 1200 },
     { tools: [office('hire_employee', { name: 'Leo', title: 'Copywriter', instructions: 'Writes the words for Harbor Beans. Short and warm. Answers in one or two sentences.', folder, tool: 'openai' })], holdMs: 1200 },
@@ -27,9 +31,9 @@ export async function demoModels(folder: string): Promise<Models> {
     { text: "Your team is in the coffee-shop room. I'll tell you if anything needs you." },
   ];
   const builder = (cwd: string): Say[] => [
-    { thinking: 'The look first, then the words, then the page.', text: 'Maya, I need a look for this.', tools: [office('ask_colleague', { colleague: 'Maya', question: 'What should the page look like?' })], holdMs: 1500 },
-    { text: 'Leo, now the words.', tools: [office('ask_colleague', { colleague: 'Leo', question: 'Can you give me a headline?' })], holdMs: 5000 },
-    { text: 'I have the look and the words. Now I build the page.', tools: [{ name: 'Write', input: { file_path: `${cwd}/index.html`, content: PAGE } }], holdMs: 7000 },
+    { before: gates.team, thinking: 'The look first, then the words, then the page.', text: 'Maya, I need a look for this.', tools: [office('ask_colleague', { colleague: 'Maya', question: 'What should the page look like?' })], holdMs: 800 },
+    { text: 'Leo, now the words.', tools: [office('ask_colleague', { colleague: 'Leo', question: 'Can you give me a headline?' })], holdMs: 800 },
+    { before: gates.write, text: 'I have the look and the words. Now I build the page.', tools: [{ name: 'Write', input: { file_path: `${cwd}/index.html`, content: PAGE } }], holdMs: 600 },
     { tools: [office('submit_deliverable', { path: 'index.html', title: 'Harbor Beans launch page', summary: "Maya's colours, Leo's headline, the opening hours and a button." })], holdMs: 1200 },
     { text: 'The launch page is ready for you to review.' },
   ];
@@ -71,5 +75,5 @@ export async function demoModels(folder: string): Promise<Models> {
     return { text: 'Happy to help.' };
   });
 
-  return { claude, openai, gemini, offered, close: async () => void (await Promise.all([claude.close(), openai.close(), gemini.close()])) };
+  return { claude, openai, gemini, offered, release: (step) => open[step]!(), close: async () => void (await Promise.all([claude.close(), openai.close(), gemini.close()])) };
 }

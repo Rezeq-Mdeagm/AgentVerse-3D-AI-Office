@@ -44,7 +44,7 @@ async function post(url: string, data: unknown, method: 'post' | 'patch' = 'post
 let page: Page;
 let failed = false;
 const frames: { at: number; file: string }[] = [];
-const marks: { at: number; name: string }[] = [];
+const marks: { at: number; name: string; speed: number }[] = [];
 try {
   await post('/api/setup', { username: 'boss', password: 'correct horse battery', displayName: 'Boss', companyName: 'AgentVerse Studio' });
   // Hiring goes ahead without a question, so the one request you see is for the file.
@@ -92,8 +92,8 @@ try {
   const caption = (text: string): Promise<void> => page.evaluate((t) => (window as never as { demo: { caption(t: string): void } }).demo.caption(t), text);
   const card = (title: string, line: string, small = ''): Promise<void> => page.evaluate((a) => (window as never as { demo: { card(...x: string[]): void } }).demo.card(...a), [title, line, small]);
   const uncard = (): Promise<void> => page.evaluate(() => (window as never as { demo: { uncard(): void } }).demo.uncard());
-  const mark = (name: string): void => {
-    marks.push({ at: Date.now() / 1000, name });
+  const mark = (name: string, speed = 1): void => {
+    marks.push({ at: Date.now() / 1000, name, speed });
     log(name);
   };
   let at = { x: WIDTH / 2, y: HEIGHT / 2 };
@@ -166,42 +166,47 @@ try {
   mark('the team');
   await caption('Claude hires a designer and a copywriter, and opens a new room');
   const builder = await until<Employee>('the builder', async () => (await state()).employees.find((e) => e.role === 'session' && /Harbor Beans/.test(e.title)));
+  await sleep(1200);
   await closeFile('Claude');
   await click(onBoard(builder.name));
-  await sleep(900);
+  await sleep(600);
   await closeFile(builder.name);
-  await caption('They walk over and talk it through');
-  await sleep(1500);
+  await sleep(1200);
   await shot('04-team');
-  await page.locator('.tag-says').first().waitFor({ timeout: 45_000 }).catch(() => undefined);
-  await sleep(3500);
+
+  // Sped up a little: walking takes its time.
+  mark('talking', 1.35);
+  await caption('The team walks over and talks it through');
+  world.models.release('team');
+  await sleep(5500);
   await shot('05-talking');
-  await sleep(4500);
+  await sleep(6500);
   await shot('06-talking');
+  await sleep(8500);
 
   mark('screens');
-  await caption('See their screens while they work');
+  await caption('Open their screens to see the work');
   await click(onBoard(builder.name), 300);
   await closeFile(builder.name);
-  await sleep(500);
+  await sleep(600);
   await page.keyboard.press('KeyF');
-  await sleep(2600);
+  await sleep(3600);
   await shot('07-screens');
   await page.keyboard.press('Escape');
-  await sleep(600);
+  await sleep(700);
 
   mark('phone');
-  await until('the write request', async () => (await state()).approvals.some((a) => a.status === 'pending'));
   await caption('Your phone buzzes when they need you');
+  world.models.release('write');
   const buzz = page.getByRole('status', { name: 'Phone' }).getByRole('button', { name: `${builder.name} needs your approval` });
   await buzz.waitFor({ timeout: 30_000 });
-  await sleep(1800);
+  await sleep(1700);
   await shot('08-buzz');
   await click(buzz);
   const phone = page.getByRole('dialog', { name: 'Phone' });
   await phone.getByRole('button', { name: 'Approve', exact: true }).waitFor();
   await caption('Look at what they want to do, then approve');
-  await sleep(2800);
+  await sleep(3000);
   await shot('09-review');
   await click(phone.getByRole('button', { name: 'Approve', exact: true }));
   await sleep(1300);
@@ -269,7 +274,8 @@ try {
 
 /* ---------- the cutting room ---------- */
 if (frames.length > 1) {
-  const list = frames.map((f, i) => `file '${f.file}'\nduration ${Math.max(0.001, (frames[i + 1]?.at ?? f.at + 1) - f.at).toFixed(4)}`).join('\n');
+  const speed = (at: number): number => [...marks].reverse().find((m) => m.at <= at)?.speed ?? 1;
+  const list = frames.map((f, i) => `file '${f.file}'\nduration ${Math.max(0.001, ((frames[i + 1]?.at ?? f.at + 1) - f.at) / speed(f.at)).toFixed(4)}`).join('\n');
   writeFileSync(path.join(FRAMES, 'list.txt'), `${list}\nfile '${frames.at(-1)!.file}'\n`);
   const seconds = frames.at(-1)!.at - frames[0]!.at;
   log(`${frames.length} frames over ${seconds.toFixed(1)}s, ${(frames.length / seconds).toFixed(1)} per second`);
