@@ -1,0 +1,11 @@
+{
+  "name": "AgentVerse",
+  "short_name": "AgentVerse",
+  "description": "A walkable 3D office where every employee is a real AI agent session.",
+  "id": "/",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#eaf0f7",
+  "theme_color": "#1b2233",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

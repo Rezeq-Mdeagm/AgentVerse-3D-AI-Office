@@ -19,7 +19,7 @@ npm install
 npm start
 ```
 
-Open <http://localhost:4300>, create your account and walk in. If you have used Claude Code or Codex on this computer, your sessions are already there.
+Open <http://localhost:4300>, create your account and walk in. If you have used Claude Code or Codex on this computer, your sessions are already there. Chrome and Edge can install the page as an app with its own window, from the address bar.
 
 **On Windows** you can skip all of that. Open [windows/AgentVerse.cmd](windows/AgentVerse.cmd), choose **Download raw file** at the top right and double-click the file. It gets what is missing, starts the office and opens it. Next time it also brings the latest version. Windows may ask first whether you trust the file.
 
