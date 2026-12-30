@@ -26,7 +26,7 @@ test('pictures', async ({ browser }) => {
     try {
       await run();
     } catch (e) {
-      problems.push(`${name}: ${String(e).slice(0, 600)}`);
+      problems.push(`${name}: ${String(e).replace(/\u001b\[[0-9;]*m/g, '').slice(-900)}`);
       await page.screenshot({ path: `e2e/shots/failed-${name}.png` });
     }
   };
@@ -47,6 +47,12 @@ test('pictures', async ({ browser }) => {
   await shot('02-welcome');
   note('welcome card', await text('[aria-label="How to move"]'));
   await page.getByRole('button', { name: 'Look around' }).click();
+  // The office takes the mouse now. It is given back, or no click would reach the lists.
+  await page.evaluate(() => document.exitPointerLock());
+  await page.waitForTimeout(1500);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  if (await page.getByRole('dialog', { name: 'Menu' }).isVisible()) await page.keyboard.press('Escape');
   await shot('03-office');
   note('board', await text('[aria-label="Employees"]'));
   note('name tags', await text('.tag-name'));
@@ -85,12 +91,12 @@ test('pictures', async ({ browser }) => {
     const form = page.getByRole('dialog').filter({ hasText: 'Council' }).last();
     await form.getByRole('textbox').first().fill('Should we ship the new checkout this week?');
     await shot('08-council-form');
-    note('council form', await text('[role="dialog"]'));
+    note('council form', await text('dialog, [role="dialog"]'));
     await page.keyboard.press('Control+Enter');
     await form.getByRole('button', { name: /Ask|Start|Call/ }).last().click();
     await page.waitForTimeout(12_000);
     await shot('09-council-answers');
-    note('council window', await text('[role="dialog"]'));
+    note('council window', await text('dialog, [role="dialog"]'));
   });
 
   for (const [name, url] of [['10-floor', '/desk/floor'], ['11-sessions', '/desk/sessions'], ['12-settings', '/desk/settings'], ['13-usage', '/desk/usage']] as const) {
