@@ -9,6 +9,7 @@ import type { AgentProvider, CheckResult, ProviderSettings } from './types.ts';
 import { AnthropicProvider, CompatibleProvider, GeminiProvider, OpenAiProvider } from './api-providers.ts';
 import { ClaudeAgentProvider } from './claude-agent.ts';
 import { CodexProvider } from './codex/codex.ts';
+import { ACP_PRESETS, AcpProvider } from './acp/provider.ts';
 
 type Field = ProviderInfo['fields'][number]['key'];
 const LABEL: Record<Field, { label: string; placeholder: string }> = {
@@ -51,6 +52,7 @@ export class ProviderRegistry {
       new AnthropicProvider(this.settingsFor('anthropic'), config.env),
       new OpenAiProvider(this.settingsFor('openai'), config.env),
       new GeminiProvider(this.settingsFor('gemini'), config.env),
+      ...ACP_PRESETS.map((preset) => new AcpProvider(preset, config, log, preset.id === 'gemini-cli' ? this.settingsFor('gemini') : null)),
       new CompatibleProvider(this.settingsFor('compatible'), config.env),
     ]) this.register(p);
   }

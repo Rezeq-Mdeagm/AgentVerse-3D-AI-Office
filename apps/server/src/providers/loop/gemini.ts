@@ -44,6 +44,8 @@ interface Chunk {
   error?: { code?: number; message?: string };
 }
 
+type Piece = ModelStep['said'][number];
+
 const RETRY = new Set([429, 500, 502, 503, 504]);
 
 /** The HTTP side: one key, one address, a few patient retries. */
@@ -198,7 +200,7 @@ export class GeminiClient implements ModelClient {
     let usage = noUsage();
     let finish: string | null = null;
     let blocked: string | null = null;
-    let segment: ModelStep['said'][number] | null = null;
+    let segment = null as Piece | null;
 
     for await (const chunk of events(res)) {
       if (chunk.error) throw apiError(chunk.error.code ?? 500, JSON.stringify(chunk));
@@ -233,10 +235,15 @@ export class GeminiClient implements ModelClient {
           req.emit({ kind: 'tool-json', id: callId, name: part.functionCall.name, json: JSON.stringify(input) });
           segment = null;
         } else if (part.text) {
-          const kind = part.thought ? 'reasoning' : 'text';
-          if (segment?.kind !== kind) said.push((segment = { kind, id: `${id}:${said.length}`, text: '' }));
-          segment.text += part.text;
-          req.emit({ kind, id: segment.id, text: part.text });
+          const kind: Piece['kind'] = part.thought ? 'reasoning' : 'text';
+          let open: Piece | null = segment;
+          if (!open || open.kind !== kind) {
+            open = { kind, id: `${id}:${said.length}`, text: '' };
+            said.push(open);
+            segment = open;
+          }
+          open.text += part.text;
+          req.emit({ kind, id: open.id, text: part.text });
         }
       }
     }

@@ -24,7 +24,7 @@ flowchart LR
   orch --> live
   live --> db
   orch --> db
-  prov --> agents[Claude Code, Codex, Claude API, OpenAI, others]
+  prov --> agents[Claude Code, Codex, Claude, OpenAI and Gemini APIs, ACP agents, others]
 ```
 
 Seven parts, and none of them knows how another one works inside.

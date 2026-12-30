@@ -54,9 +54,13 @@ Open **Settings, Tools and keys**. Every tool there shows honestly whether it is
 | **Codex** | Two buttons: one installs it, one signs you in with your ChatGPT account. A Codex you already have is used as it is | All sessions of Codex on this computer |
 | **Claude API** | [Anthropic API key](https://platform.claude.com/settings/keys) | AgentVerse runs the tools itself and keeps the sessions |
 | **OpenAI API** | [OpenAI API key](https://platform.openai.com/api-keys) | The same |
+| **Gemini API** | [Gemini API key](https://aistudio.google.com/apikey) | The same |
+| **Gemini CLI** | Install it and sign in once, or use the Gemini API key | Its conversations go on after a restart |
+| **GitHub Copilot CLI**, **OpenCode** | Install the program and sign in once | The same |
+| **Another agent (ACP)** | The command that starts it, in `ACP_COMMAND` | The same |
 | **Other** | The address of a server that speaks the OpenAI protocol, for example Ollama, LM Studio, vLLM or OpenRouter | The same |
 
-Chats on claude.ai and chatgpt.com, and sessions that run in the cloud, are not stored on your computer. They cannot be shown here. [More about each tool](docs/AGENTS.md)
+ChatGPT is in the office through **Codex**, which signs in with your ChatGPT account, or through the **OpenAI API**. Chats on claude.ai, chatgpt.com and gemini.google.com, and sessions that run in the cloud, are not stored on your computer. They cannot be shown here. [More about each tool](docs/AGENTS.md)
 
 ## Things to do
 

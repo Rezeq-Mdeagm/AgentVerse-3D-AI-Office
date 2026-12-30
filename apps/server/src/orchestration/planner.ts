@@ -152,7 +152,10 @@ function providerFrom(s: string): string | null {
   if (/claude api|anthropic/.test(t)) return 'anthropic';
   if (/claude/.test(t)) return 'claude-agent';
   if (/gpt|openai/.test(t)) return 'openai';
+  if (/gemini cli/.test(t)) return 'gemini-cli';
   if (/gemini|google/.test(t)) return 'gemini';
+  if (/copilot/.test(t)) return 'copilot';
+  if (/opencode/.test(t)) return 'opencode';
   if (/ollama|local|openrouter|groq|compatible/.test(t)) return 'compatible';
   return null;
 }
@@ -165,7 +168,7 @@ const looseAction = z.object({
   room_kind: z.enum(['team', 'project', 'private', 'meeting', 'kitchen', 'recreation', 'lounge']).optional(),
   job_title: z.string().optional(),
   instructions: z.string().optional().describe('For hire: what they are responsible for'),
-  provider: z.enum(['claude-agent', 'codex', 'anthropic', 'openai', 'gemini', 'compatible']).optional(),
+  provider: z.enum(['claude-agent', 'codex', 'anthropic', 'openai', 'gemini', 'gemini-cli', 'copilot', 'opencode', 'acp', 'compatible']).optional(),
   employee: z.string().optional(),
   employees: z.array(z.string()).optional(),
   project: z.string().optional().describe('Name of an existing project, or the ref of one created in this plan'),
