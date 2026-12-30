@@ -130,6 +130,24 @@ describe('the API', () => {
     expect((await call('GET', url.replace(/\/[^/]+\/index/, '/bad-signature/index'))).status).toBe(403);
   });
 
+  it('gives one conversation as a file, and only one that belongs to that person', async () => {
+    const cookie = await setup();
+    const e = (await call('POST', '/api/employees', { name: 'Alex', title: 'Dev', provider: 'scripted', autonomy: 'full' }, cookie)).body;
+    expect((await call('GET', `/api/employees/${e.id}/export`, undefined, cookie)).status).toBe(404);
+    const t = (await call('POST', '/api/tasks', { title: 'Go', employeeId: e.id }, cookie)).body;
+    await o.until('done', async () => (await o.store.tasks.get(t.id))?.status === 'done');
+    await o.live.settled();
+    const file = await call('GET', `/api/employees/${e.id}/export`, undefined, cookie);
+    expect(file.status).toBe(200);
+    expect(file.headers.get('content-type')).toContain('text/markdown');
+    expect(file.headers.get('content-disposition')).toMatch(/^attachment; /);
+    expect(file.body).toContain('Alex, on');
+    const other = (await call('POST', '/api/employees', { name: 'Sarah', title: 'Dev', provider: 'scripted' }, cookie)).body;
+    const session = (await o.store.employees.get(e.id))!.sessionId;
+    expect((await call('GET', `/api/employees/${other.id}/export?session=${session}`, undefined, cookie)).status).toBe(404);
+    expect((await call('GET', `/api/employees/${e.id}/export`)).status).toBe(401);
+  });
+
   it('says plainly when a control cannot work', async () => {
     const cookie = await setup();
     const e = (await call('POST', '/api/employees', { name: 'Alex', title: 'Dev', provider: 'scripted' }, cookie)).body;

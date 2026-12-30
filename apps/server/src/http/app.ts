@@ -24,6 +24,7 @@ import { matchPaths, relativeTo, walk } from '../lib/files.ts';
 import type { Office } from '../office.ts';
 import { classify } from '../orchestration/artifacts.ts';
 import { MAX_ATTACHMENT } from '../orchestration/attachments.ts';
+import { transcriptOf } from '../sessions/transcript.ts';
 import { Voice } from '../voice/voice.ts';
 import { Hub } from './hub.ts';
 
@@ -272,9 +273,25 @@ export async function createApp(office: Office): Promise<App> {
   /** Files of their folder, for naming one with @ in a message. Only those who may send messages see them. */
   route('GET', '/api/employees/:id/files', 'manager', async (req) => {
     const { q } = z.object({ q: z.string().max(200).default('') }).parse(req.query);
-    const dir = await sessions.workspaceFor(await people.employee(id(req)));
+    const e = await people.employee(id(req)), s = e.sessionId ? await store.sessions.get(e.sessionId) : null;
+    // A connected session may work somewhere else than the folder of the office.
+    const dir = s?.cwd ?? (await sessions.workspaceFor(e));
     const all = await walk(dir, { limit: 4000 });
     return matchPaths(all.map((f) => relativeTo(dir, f.path)), q, 12);
+  });
+  /** One conversation as a Markdown file. */
+  route('GET', '/api/employees/:id/export', 'viewer', async (req, reply) => {
+    const e = await people.employee(id(req));
+    const { session } = z.object({ session: z.uuid().optional() }).parse(req.query);
+    const wanted = session ?? e.sessionId, s = wanted ? await store.sessions.get(wanted) : null;
+    if (!s || s.employeeId !== e.id) throw notFound('That conversation');
+    // The newest rows count if a conversation is longer than this.
+    const rows = await office.db.query(`SELECT * FROM events WHERE session_id = $1 AND type IN ('message.sent','message.reply','tool.started','tool.ended','file.changed','approval.decided','turn.ended','notice') ORDER BY seq DESC LIMIT 20000`, [s.id]);
+    const title = s.title || `Conversation with ${e.name}`;
+    const text = transcriptOf(rows.map(eventFromRow).reverse(), { title, name: e.name, tool: office.registry.get(s.provider).label, model: s.model });
+    reply.header('content-type', 'text/markdown; charset=utf-8');
+    reply.header('content-disposition', disposition(`${title.replace(/[^\p{L}\p{N} _-]+/gu, ' ').trim().slice(0, 60) || 'conversation'}.md`, false));
+    return reply.send(text);
   });
   route('POST', '/api/employees/:id/session-title', 'manager', async (req) => sessions.rename(id(req), z.object({ title: z.string().trim().min(1, 'Enter a title').max(120) }).parse(req.body).title));
   route('POST', '/api/employees/:id/past', 'viewer', async (req) => ({ imported: await sessions.loadPast(id(req)) }));

@@ -103,6 +103,7 @@ export const api = {
   /** Reads what was said before the session came into this office. */
   loadPast: (id: string) => post<{ imported: number }>(`/api/employees/${id}/past`),
   compact: (id: string) => post(`/api/employees/${id}/compact`),
+  exportUrl: (id: string, session: string) => `/api/employees/${id}/export?session=${session}`,
   session: (id: string, action: 'reconnect' | 'disconnect' | 'end') => post(`/api/employees/${id}/session/${action}`),
   message: (id: string, b: MessageInput) => post<{ delivery: 'now' | 'queued' | 'aside'; reply?: string }>(`/api/employees/${id}/messages`, b),
   interrupt: (id: string) => post(`/api/employees/${id}/interrupt`),

@@ -68,6 +68,12 @@ ChatGPT is in the office through **Codex**, which signs in with your ChatGPT acc
 
 **Go on with a session.** Whatever began in a terminal continues here with your next message. If it is still open somewhere else, you can watch it, and take it over when you want.
 
+**Ask a council.** Put one question to several AIs at once, for example Claude, Codex and Gemini. Each answers on its own, the answers stand side by side, and one click lets whoever had the best one do it.
+
+**Type as in a terminal.** `/report`, `/stop`, `/compact`, `/model`, `/effort`, `/council` and `/meeting` work in every chat, and `@` names a file of that person's folder. Commands the office does not know go to the agent unchanged.
+
+**Keep a conversation.** Open the line above a chat and save the whole conversation as a Markdown file. Code in a reply has its own Copy button.
+
 **Hire somebody with one sentence.** Write what they should do. A name and a job title are suggested from that. You can also hire the agents you already have in your `.claude/agents` folder.
 
 **Decide how hard they think.** Model and effort can be set for a person, for a session, or for a single task.
