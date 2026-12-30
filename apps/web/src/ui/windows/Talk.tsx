@@ -5,7 +5,7 @@ import { browserCanListen, hush, say, startListening, stopListening, tell, useVo
 import { ApiFailure, api } from '../../net/api.ts';
 import { list, mergeHistory, useCanManage, useLive, useOffice } from '../../state/office.ts';
 import { usePrefs } from '../../state/prefs.ts';
-import { openArtifact, problem, useUi } from '../../state/ui.ts';
+import { attempt, openArtifact, problem, useUi } from '../../state/ui.ts';
 import { AttachButton, AttachList, DropZone, FileChips, onPasteFiles, useAttachments, type Attachments } from '../attach.tsx';
 import { QuickPicks } from '../forms.tsx';
 import { Icon, type IconName } from '../icons.tsx';
@@ -68,6 +68,18 @@ function sumUp(events: AgentEvent[]): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** When a turn broke off, the one thing to press: say it again, or let them go on. Null when neither fits. */
+function nextAfter(items: Item[], events: AgentEvent[]): { label: string; message: Parameters<typeof api.message>[1] } | null {
+  const last = items[items.length - 1];
+  if (last?.kind !== 'line' || last.e.type !== 'turn.ended') return null;
+  if (last.e.outcome === 'limit') return { label: 'Let them go on', message: { text: 'Continue.', mode: 'instruction' } };
+  if (last.e.outcome !== 'error') return null;
+  const sent = events.findLast((x): x is EventOf<'message.sent'> => x.type === 'message.sent' && x.from.kind === 'ceo' && x.seq < last.e.seq);
+  // A task that failed has its own button on the task.
+  if (!sent || (sent.mode !== 'instruction' && sent.mode !== 'question' && sent.mode !== 'feedback')) return null;
+  return { label: 'Try again', message: { text: sent.text, mode: sent.mode, attachments: sent.attachments?.map((a) => a.id) ?? [] } };
+}
+
 /** Brings in what was said in a session before it came into this office, for example in a terminal. */
 function usePast(e: Employee): boolean {
   const [loading, setLoading] = useState(!!e.sessionId);
@@ -98,6 +110,7 @@ function Conversation({ e }: { e: Employee }) {
     return conversation(several && e.sessionId ? events.filter((x) => !x.sessionId || x.sessionId === e.sessionId) : events);
   }, [events, e.sessionId]);
   const { more, end, loading } = useHistory(e.id), reading = usePast(e), files = useAttachments();
+  const may = useCanManage(), next = useMemo(() => nextAfter(items, events), [items, events]);
   const box = useRef<HTMLDivElement>(null), stuck = useRef(true), height = useRef(0);
   const typing = useLive((s) => s.streams[e.id]?.text?.text);
   const asks = useOffice(useShallow((s) => list(s.approvals).filter((a) => a.employeeId === e.id && a.status === 'pending').map((a) => a.id)));
@@ -133,6 +146,7 @@ function Conversation({ e }: { e: Employee }) {
         {!end && items.length > 20 && <Button small look="quiet" className="justify-self-center" disabled={loading} onClick={more}>{loading ? 'Loading…' : 'Show earlier messages'}</Button>}
         {!items.length && (loading || reading ? <p className="py-8 text-center text-ink2" role="status">Reading the conversation…</p> : <Beginning e={e} />)}
         {items.map((i) => (i.kind === 'request' && asks.includes(i.id) ? null : <Row key={i.key} i={i} e={e} />))}
+        {next && may && !isBusy(e.status) && <Button small icon="redo" className="justify-self-center" onClick={() => attempt(() => api.message(e.id, next.message))}>{next.label}</Button>}
         {/* What waits for you stays at the end, whatever subagents do in the meantime. */}
         {asks.map((id) => <Request key={id} id={id} />)}
         <Now e={e} />
