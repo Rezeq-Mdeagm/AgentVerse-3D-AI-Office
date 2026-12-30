@@ -232,6 +232,9 @@ test('whatever is far away happens on the phone', async () => {
   await expect(phone).toContainText(e.name);
   await phone.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(phone.getByRole('log')).toContainText(/Approved: Create .*rate-limiter\.mjs/);
+  // The work goes on to the next request. Asked before that, the question would be answered on the side,
+  // so what comes back would depend on how fast this computer is.
+  await expect(phone.getByRole('button', { name: 'Approve', exact: true })).toBeVisible({ timeout: 60_000 });
   await phone.getByLabel(`Message to ${e.name}`, { exact: true }).fill('What is the weather like?');
   await page.keyboard.press('Enter');
   await expect(phone.getByRole('log')).toContainText('Got it. Tell me when you want me to start.', { timeout: 60_000 });
