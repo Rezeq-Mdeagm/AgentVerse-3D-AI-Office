@@ -1,28 +1,37 @@
-1:22:27 PM  database migrated  (migration: 1)
-1:22:28 PM  database migrated  (migration: 2)
-1:22:28 PM  database migrated  (migration: 3)
-1:22:28 PM  database migrated  (migration: 4)
-1:22:28 PM  provider checked  (provider: acp, state: needs_setup)
-1:22:28 PM  provider checked  (provider: compatible, state: needs_setup)
-1:22:28 PM  provider checked  (provider: anthropic, state: ready)
-1:22:28 PM  Server listening at http://127.0.0.1:4395  (part: http)
-1:22:28 PM  AgentVerse is running at http://localhost:4395  (database: embedded, data: /private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agentverse-demo-IKfFem/data)
-1:22:28 PM  provider checked  (provider: openai, state: ready)
-1:22:28 PM  provider checked  (provider: gemini, state: ready)
-1:22:28 PM  provider checked  (provider: gemini-cli, state: needs_setup)
-1:22:28 PM  provider checked  (provider: copilot, state: needs_setup)
-1:22:28 PM  provider checked  (provider: codex, state: needs_setup)
-1:22:28 PM  provider checked  (provider: opencode, state: needs_setup)
-1:22:28 PM  provider checked  (provider: claude-agent, state: ready)
-[20.5s] renderer: ANGLE (Apple, ANGLE Metal Renderer: Apple Paravirtual device, Unspecified Version)
-page.evaluate: ReferenceError: __name is not defined
-    at eval (eval at evaluate (:311:30), <anonymous>:1:72)
-    at new Promise (<anonymous>)
-    at eval (eval at evaluate (:311:30), <anonymous>:1:5)
-    at UtilityScript.evaluate (<anonymous>:313:16)
-    at UtilityScript.<anonymous> (<anonymous>:1:44)
-    at <anonymous> (/Users/runner/work/AgentVerse-3D-AI-Office/AgentVerse-3D-AI-Office/e2e/demo/record.ts:78:52) {
-  log: []
+1:31:31 PM  database migrated  (migration: 1)
+1:31:31 PM  database migrated  (migration: 2)
+1:31:31 PM  database migrated  (migration: 3)
+1:31:31 PM  database migrated  (migration: 4)
+1:31:31 PM  provider checked  (provider: acp, state: needs_setup)
+1:31:31 PM  provider checked  (provider: anthropic, state: needs_setup)
+1:31:31 PM  provider checked  (provider: compatible, state: needs_setup)
+1:31:31 PM  provider checked  (provider: openai, state: ready)
+1:31:31 PM  provider checked  (provider: gemini, state: ready)
+1:31:31 PM  Server listening at http://127.0.0.1:4395  (part: http)
+1:31:31 PM  AgentVerse is running at http://localhost:4395  (database: embedded, data: /private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agentverse-demo-tj55TS/data)
+1:31:31 PM  provider checked  (provider: gemini-cli, state: needs_setup)
+1:31:31 PM  provider checked  (provider: copilot, state: needs_setup)
+1:31:31 PM  provider checked  (provider: codex, state: needs_setup)
+1:31:31 PM  provider checked  (provider: opencode, state: needs_setup)
+1:31:31 PM  provider checked  (provider: claude-agent, state: ready)
+[19.0s] renderer: ANGLE (Apple, ANGLE Metal Renderer: Apple Paravirtual device, Unspecified Version)
+[26.0s] frames per second on the page: 27
+[26.7s] title
+[29.3s] the office
+[41.4s] asking
+[53.0s] the team
+[111.8s] screens
+[117.1s] phone
+locator.waitFor: Timeout 30000ms exceeded.
+Call log:
+  - waiting for getByRole('status', { name: 'Phone' }).getByRole('button', { name: 'Yasmin needs your approval' }) to be visible
+
+    at <anonymous> (/Users/runner/work/AgentVerse-3D-AI-Office/AgentVerse-3D-AI-Office/e2e/demo/record.ts:197:14) {
+  log: [
+    "  - waiting for getByRole('status', { name: 'Phone' }).getByRole('button', { name: 'Yasmin needs your approval' }) to be visible"
+  ],
+  name: 'TimeoutError'
 }
-[26.1s] errors on the page: ["__name is not defined"]
-1:22:58 PM  closing sessions and stopping  (signal: SIGTERM)
+[147.5s] errors on the page: []
+1:34:03 PM  closing sessions and stopping  (signal: SIGTERM)
+[148.2s] 5154 frames over 120.3s, 42.9 per second
