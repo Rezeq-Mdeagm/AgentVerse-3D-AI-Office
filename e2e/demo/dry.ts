@@ -52,7 +52,7 @@ try {
     for (const x of events) {
       const v = x as unknown as Record<string, unknown>;
       if (['message.sent', 'message.reply', 'colleague.asked', 'tool.ended', 'handoff', 'notice', 'task.steps', 'plan', 'plan.updated'].includes(x.type)) log(`  ${x.type} ${JSON.stringify({ text: v.text, question: v.question, answer: v.answer, name: v.name, ok: v.ok, output: typeof v.output === 'string' ? v.output.slice(0, 200) : undefined, to: v.toName, steps: v.steps })}`);
-      else if (x.type.startsWith('tool') || x.type === 'error' || x.type.startsWith('plan')) log(`  ${x.type} ${String(v.name ?? v.text ?? '')}`);
+      else if (x.type.startsWith('tool') || x.type.startsWith('plan')) log(`  ${x.type} ${String(v.name ?? v.text ?? '')}`);
     }
   }
   log(`tools offered: ${[...world.models.offered].join(' ')}`);
