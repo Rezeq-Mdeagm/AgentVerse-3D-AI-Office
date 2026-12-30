@@ -20,7 +20,7 @@ export async function demoWorld(port = 4393): Promise<DemoWorld> {
   writeFileSync(path.join(folder, 'README.md'), '# Harbor Beans\n\nA new coffee shop by the water.\n');
   const models = await demoModels(folder);
   const env = cleanEnv(home, {
-    ANTHROPIC_BASE_URL: models.claude.url, ANTHROPIC_API_KEY: 'test-key',
+    ANTHROPIC_BASE_URL: models.claude.url, ANTHROPIC_AUTH_TOKEN: 'test-key',
     OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: `${models.openai.url}/v1`,
     GEMINI_API_KEY: 'test-key', GEMINI_BASE_URL: `${models.gemini.url}/v1beta`,
     DATA_DIR: path.join(home, 'data'), PORT: String(port), LOG_FORMAT: 'text',

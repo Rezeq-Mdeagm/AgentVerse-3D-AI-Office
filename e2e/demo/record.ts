@@ -60,6 +60,8 @@ try {
     await post(`/api/employees/${e.id}`, { name: spare.find((n) => !taken.has(n))! }, 'patch');
   }
 
+  // The loader that runs this file names every function with a helper, which the page does not have.
+  await context.addInitScript('globalThis.__name = (f) => f;');
   await context.addInitScript((quality) => {
     if (window.top === window && !localStorage.getItem('agentverse.prefs')) localStorage.setItem('agentverse.prefs', JSON.stringify({ quality, adaptive: false, introSeen: 99, speak: false }));
   }, process.env.QUALITY ?? (angle === 'swiftshader' ? 'medium' : 'high'));
@@ -136,7 +138,7 @@ try {
   await uncard();
 
   mark('the office');
-  await caption('Claude, ChatGPT and Gemini each have a desk at the front');
+  await caption('Claude, OpenAI and Gemini each have a desk at the front');
   await click(onBoard('Claude'));
   await sleep(1200);
   await closeFile('Claude');
@@ -251,7 +253,7 @@ try {
   await sleep(2600);
   await shot('13-slapped');
   await caption('');
-  await card('AgentVerse', 'Claude, ChatGPT and Gemini as your team', 'Demo with scripted AI replies');
+  await card('AgentVerse', 'Claude, OpenAI and Gemini as one team', 'Demo with scripted AI replies');
   mark('end');
   await sleep(3000);
   await client.send('Page.stopScreencast');
