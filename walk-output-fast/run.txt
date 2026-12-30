@@ -1,0 +1,27 @@
+4:07:03 PM  database migrated  (migration: 1)
+4:07:03 PM  database migrated  (migration: 2)
+4:07:03 PM  database migrated  (migration: 3)
+4:07:03 PM  database migrated  (migration: 4)
+4:07:03 PM  provider checked  (provider: acp, state: needs_setup)
+4:07:03 PM  provider checked  (provider: anthropic, state: needs_setup)
+4:07:03 PM  provider checked  (provider: compatible, state: needs_setup)
+4:07:03 PM  Server listening at http://127.0.0.1:4398  (part: http)
+4:07:03 PM  AgentVerse is running at http://localhost:4398  (database: embedded, data: /tmp/agentverse-demo-ES7xXj/data)
+4:07:03 PM  provider checked  (provider: openai, state: ready)
+4:07:03 PM  provider checked  (provider: gemini, state: ready)
+4:07:03 PM  provider checked  (provider: gemini-cli, state: needs_setup)
+4:07:03 PM  provider checked  (provider: copilot, state: needs_setup)
+4:07:03 PM  provider checked  (provider: opencode, state: needs_setup)
+4:07:03 PM  provider checked  (provider: codex, state: needs_setup)
+4:07:03 PM  provider checked  (provider: claude-agent, state: ready)
+[21.0s] the story is done
+[32.8s] the office is drawn
+[42.8s] drawing frame by frame now
+[69.1s] 1 frames, the last one drawn in 2 ms
+[71.0s] 2 frames, the last one drawn in 3 ms
+[72.8s] 3 frames, the last one drawn in 4 ms
+[122.6s] 30 frames, the last one drawn in 3 ms
+[177.2s] 60 frames, the last one drawn in 3 ms
+[231.8s] 90 frames, the last one drawn in 6 ms
+[286.8s] 120 frames, the last one drawn in 3 ms
+[346.4s] 150 frames, the last one drawn in 3 ms
