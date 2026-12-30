@@ -156,6 +156,19 @@ export interface Usage {
 }
 export const EMPTY_USAGE: Usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
 
+/** A message that has the words somebody searched for. */
+export interface SaidFound {
+  seq: number;
+  at: IsoTime;
+  employeeId: Id;
+  sessionId: Id | null;
+  /** The title of the conversation it was said in. */
+  title: string;
+  /** True when you wrote it, false when they did. */
+  mine: boolean;
+  snippet: string;
+}
+
 export interface SessionRecord {
   id: Id;
   employeeId: Id;

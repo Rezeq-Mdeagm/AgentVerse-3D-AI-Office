@@ -80,7 +80,7 @@ ChatGPT is in the office through **Codex**, which signs in with your ChatGPT acc
 
 **Give them files.** Attach them to a message or a task, paste a screenshot, or drop files on somebody in the office.
 
-**See everything in one list.** The page **Sessions** has every session on this computer, sorted by folder, with a search. Which ones get a desk by themselves is up to you.
+**See everything in one list.** The page **Sessions** has every session on this computer, sorted by folder. Its search also finds words that were said in conversations held here. Which ones get a desk by themselves is up to you.
 
 **Move the walls.** Add rooms and floors, move them, give them another colour or name.
 

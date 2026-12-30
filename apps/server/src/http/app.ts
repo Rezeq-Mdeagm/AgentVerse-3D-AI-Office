@@ -14,7 +14,7 @@ import {
   approvalDecisionSchema, baseName, commandSchema, credentialsSchema, departmentSchema, employeeCreateSchema, employeePatchSchema, floorSchema, foundSessionSchema, meetingSchema, messageSchema, planSchema, projectPatchSchema,
   projectSchema, providerConfigSchema, reviewSchema, roomCreateSchema, roomSchema, sessionCreateSchema, sessionStartSchema, settingsPatchSchema, setupSchema, speakSchema, suggestSchema, taskActionSchema, taskCreateSchema,
   taskPatchSchema, userSchema,
-  type AgentFile, type ApiError, type CommandAction, type Role, type Snapshot, type Suggestion, type User,
+  type AgentFile, type ApiError, type CommandAction, type Role, type SaidFound, type Snapshot, type Suggestion, type User,
 } from '@agentverse/shared';
 import { atLeast } from '../auth/auth.ts';
 import { isLoopback } from '../config.ts';
@@ -24,7 +24,7 @@ import { matchPaths, relativeTo, walk } from '../lib/files.ts';
 import type { Office } from '../office.ts';
 import { classify } from '../orchestration/artifacts.ts';
 import { MAX_ATTACHMENT } from '../orchestration/attachments.ts';
-import { transcriptOf } from '../sessions/transcript.ts';
+import { snippetAround, transcriptOf } from '../sessions/transcript.ts';
 import { Voice } from '../voice/voice.ts';
 import { Hub } from './hub.ts';
 
@@ -212,6 +212,19 @@ export async function createApp(office: Office): Promise<App> {
     );
     return rows.map(eventFromRow).reverse();
   });
+
+  /** Looks through everything that was said, newest first. */
+  route('GET', '/api/search', 'viewer', async (req): Promise<SaidFound[]> => {
+    const words = z.object({ q: z.string().max(200).default('') }).parse(req.query).q.trim().split(/\s+/).filter((w) => w.length > 1).slice(0, 6);
+    if (!words.length) return [];
+    const rows = await office.db.query<{ seq: string | number; at: string; type: string; employee_id: string; session_id: string | null; title: string | null; text: string; who: string | null }>(
+      `SELECT e.seq, e.at, e.type, e.employee_id, e.session_id, s.title, e.body->>'text' AS text, e.body->'from'->>'kind' AS who FROM events e LEFT JOIN agent_sessions s ON s.id = e.session_id
+       WHERE e.type IN ('message.sent','message.reply') AND e.employee_id IS NOT NULL AND e.body->>'text' ILIKE ALL($1::text[]) ORDER BY e.seq DESC LIMIT 30`,
+      // What is typed is searched for as it is: % and _ are not wildcards.
+      [words.map((w) => `%${w.replace(/[\\%_]/g, '\\$&')}%`)],
+    );
+    return rows.map((r) => ({ seq: Number(r.seq), at: r.at, employeeId: r.employee_id, sessionId: r.session_id, title: r.title ?? '', mine: r.type === 'message.sent' && r.who === 'ceo', snippet: snippetAround(r.text, words[0]!) }));
+  }, { max: 120 });
 
   route('POST', '/api/rooms', 'manager', async (req) => people.addRoom(roomCreateSchema.parse(req.body)));
   route('PUT', '/api/rooms', 'manager', async (req) => people.savePlan(planSchema.parse(req.body)));

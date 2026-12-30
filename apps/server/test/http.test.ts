@@ -142,6 +142,12 @@ describe('the API', () => {
     expect(file.headers.get('content-type')).toContain('text/markdown');
     expect(file.headers.get('content-disposition')).toMatch(/^attachment; /);
     expect(file.body).toContain('Alex, on');
+    // The same words can be found again, and % is a letter like any other.
+    const found = (await call('GET', '/api/search?q=new%20task', undefined, cookie)).body;
+    expect(found[0]).toMatchObject({ employeeId: e.id, mine: true });
+    expect(found[0].snippet).toContain('New task');
+    expect((await call('GET', '/api/search?q=%25%25', undefined, cookie)).body).toEqual([]);
+    expect((await call('GET', '/api/search?q=new')).status).toBe(401);
     const other = (await call('POST', '/api/employees', { name: 'Sarah', title: 'Dev', provider: 'scripted' }, cookie)).body;
     const session = (await o.store.employees.get(e.id))!.sessionId;
     expect((await call('GET', `/api/employees/${other.id}/export?session=${session}`, undefined, cookie)).status).toBe(404);

@@ -37,3 +37,10 @@ export function transcriptOf(events: AgentEvent[], head: Heading): string {
 
 const oneRow = (s: string): string => s.replace(/\s+/g, ' ').trim();
 const when = (at: string): string => `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+
+/** A little of a long text, around the first place where the word stands. */
+export function snippetAround(text: string, word: string, before = 60, after = 120): string {
+  const flat = oneRow(text), at = Math.max(0, flat.toLowerCase().indexOf(word.toLowerCase()));
+  const from = Math.max(0, at - before), to = Math.min(flat.length, at + word.length + after);
+  return `${from > 0 ? '…' : ''}${flat.slice(from, to)}${to < flat.length ? '…' : ''}`;
+}

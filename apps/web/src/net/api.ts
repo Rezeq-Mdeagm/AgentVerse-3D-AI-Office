@@ -1,6 +1,6 @@
 import type {
   AgentEvent, AgentFile, Approval, ApprovalDecision, Artifact, ArtifactVersion, Attachment, CommandAction, CommandPlan, CommandResult, CompanySettings, Department, Employee, EmployeeCreate, EmployeePatch, Floor, FormerEmployee,
-  FoundSession, Library, Meeting, MessageInput, ModelOption, Project, ProviderInfo, ReviewStatus, Room, RoomInput, RoomKind, SessionCreate, SessionRecord, SessionStart, Suggestion, Task, TaskCreate, TaskPatch, UsageReport, User,
+  FoundSession, Library, Meeting, MessageInput, ModelOption, Project, ProviderInfo, ReviewStatus, Room, RoomInput, RoomKind, SaidFound, SessionCreate, SessionRecord, SessionStart, Suggestion, Task, TaskCreate, TaskPatch, UsageReport, User,
   VoiceOptions,
 } from '@agentverse/shared';
 
@@ -112,6 +112,7 @@ export const api = {
 
   library: () => get<Library>('/api/library'),
   scan: () => post<Library>('/api/library/scan'),
+  search: (q: string) => get<SaidFound[]>(`/api/search?q=${encodeURIComponent(q)}`),
   giveDesk: (s: Pick<FoundSession, 'provider' | 'id'>) => post<Employee>('/api/library/desk', { provider: s.provider, id: s.id }),
   showFolder: (path: string, visible: boolean) => post('/api/library/folder', { path, visible }),
   newSession: (b: SessionCreate) => post<Employee>('/api/sessions', b),
