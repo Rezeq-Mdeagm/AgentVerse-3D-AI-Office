@@ -109,6 +109,25 @@ export async function walk(root: string, opts: { limit: number; since?: number }
   return out;
 }
 
+/** The files whose name fits what was typed, best first: a name that starts with it, then a part of the path, then its letters in order. */
+export function matchPaths(paths: string[], query: string, limit: number): string[] {
+  const q = query.toLowerCase();
+  const inOrder = (s: string): boolean => {
+    let at = 0;
+    for (const c of q) if ((at = s.indexOf(c, at) + 1) === 0) return false;
+    return true;
+  };
+  return paths
+    .flatMap((p) => {
+      const low = p.toLowerCase(), name = low.slice(low.lastIndexOf('/') + 1);
+      const rank = !q || name.startsWith(q) ? 0 : low.includes(q) ? 1 : inOrder(low) ? 2 : null;
+      return rank === null ? [] : [{ p, rank }];
+    })
+    .sort((a, b) => a.rank - b.rank || a.p.split('/').length - b.p.split('/').length || a.p.length - b.p.length || a.p.localeCompare(b.p))
+    .slice(0, limit)
+    .map((x) => x.p);
+}
+
 export function looksBinary(b: Buffer): boolean {
   const n = Math.min(b.length, 8000);
   for (let i = 0; i < n; i++) if (b[i] === 0) return true;

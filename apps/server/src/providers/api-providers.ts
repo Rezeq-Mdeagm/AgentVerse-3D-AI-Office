@@ -1,10 +1,11 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { ModelInfo } from '@anthropic-ai/sdk/resources/models';
 import OpenAI from 'openai';
-import { COMMON_EFFORTS, type ModelOption, type ProviderCapabilities } from '@agentverse/shared';
+import { COMMON_EFFORTS, crestFor, type ModelOption, type ProviderCapabilities } from '@agentverse/shared';
 import type { AgentProvider, AgentSession, CheckResult, ProviderSettings, SessionContext } from './types.ts';
 import { AnthropicClient } from './loop/anthropic.ts';
 import { ChatClient, REASONS, ResponsesClient } from './loop/openai.ts';
+import { GeminiApi, GeminiClient, geminiJson, geminiModels, geminiWindow } from './loop/gemini.ts';
 import { LoopSession, explain } from './loop/session.ts';
 import { AppError } from '../lib/errors.ts';
 
@@ -31,7 +32,7 @@ export class AnthropicProvider implements AgentProvider {
   readonly label = 'Claude API';
   readonly description = 'Claude models through the Anthropic API. AgentVerse runs the tools: files, commands and web search.';
   readonly docsUrl = 'https://platform.claude.com/docs/en/home';
-  readonly lead = { name: 'Claude API', head: 'bulb' as const, color: '#2f8f9d' };
+  readonly lead = { name: 'Claude API', head: 'bulb' as const, color: crestFor('anthropic').color };
   readonly capabilities = LOOP;
   readonly fields: AgentProvider['fields'] = ['apiKey', 'defaultModel'];
   private readonly settings: ProviderSettings;
@@ -101,7 +102,7 @@ export class OpenAiProvider implements AgentProvider {
   readonly label = 'OpenAI API';
   readonly description = 'GPT models through the OpenAI Responses API. AgentVerse runs the tools: files, commands and web search.';
   readonly docsUrl = 'https://developers.openai.com/api/docs';
-  readonly lead = { name: 'OpenAI', head: 'radio' as const, color: '#33618f' };
+  readonly lead = { name: 'OpenAI', head: 'radio' as const, color: crestFor('openai').color };
   readonly capabilities = LOOP;
   readonly fields: AgentProvider['fields'] = ['apiKey', 'defaultModel'];
   private readonly settings: ProviderSettings;
@@ -154,12 +155,77 @@ export class OpenAiProvider implements AgentProvider {
   }
 }
 
+export class GeminiProvider implements AgentProvider {
+  readonly id = 'gemini';
+  readonly label = 'Gemini API';
+  readonly description = 'Gemini models through the Google Gemini API. AgentVerse runs the tools: files, commands and web search.';
+  readonly docsUrl = 'https://ai.google.dev/gemini-api/docs';
+  readonly lead = { name: 'Gemini API', head: 'globe' as const, color: crestFor('gemini').color };
+  readonly capabilities = LOOP;
+  readonly fields: AgentProvider['fields'] = ['apiKey', 'defaultModel'];
+  private readonly settings: ProviderSettings;
+  private readonly env: NodeJS.ProcessEnv;
+  constructor(settings: ProviderSettings, env: NodeJS.ProcessEnv) {
+    this.settings = settings;
+    this.env = env;
+  }
+
+  private async api(): Promise<GeminiApi> {
+    const apiKey = await this.settings.get('apiKey');
+    if (!apiKey) throw new AppError(409, 'No Gemini API key is set.', { hint: 'Add one in the settings, under Tools and keys.' });
+    return new GeminiApi(apiKey, await this.settings.get('baseUrl'));
+  }
+
+  private async model(wanted: string | null): Promise<string> {
+    return (wanted ?? (await this.settings.get('defaultModel')) ?? 'gemini-3.8-flash').replace(/^models\//, '');
+  }
+
+  async check(): Promise<CheckResult> {
+    if (!(await this.settings.get('apiKey'))) {
+      return {
+        state: 'needs_setup',
+        detail: 'No API key yet.',
+        setup: ['Create a key at https://aistudio.google.com/apikey', 'Enter it in the settings under Tools and keys, or put GEMINI_API_KEY in the .env file and restart.'],
+      };
+    }
+    try {
+      await (await this.api()).json('models?pageSize=1', { signal: AbortSignal.timeout(TIMEOUT), retries: 0 });
+      return { state: 'ready', detail: 'The key works.', setup: [] };
+    } catch (e) {
+      return { state: 'error', detail: explain(e), setup: ['Check the key, then test the connection again.'] };
+    }
+  }
+
+  async models(): Promise<ModelOption[]> {
+    return geminiModels(await this.api(), AbortSignal.timeout(TIMEOUT));
+  }
+
+  private async client(wanted: string | null): Promise<GeminiClient> {
+    const api = await this.api();
+    const id = await this.model(wanted);
+    const window = await geminiWindow(api, id, AbortSignal.timeout(TIMEOUT)).catch((e: unknown) => {
+      if ((e as { status?: number }).status === 404) throw new AppError(400, `The model ${id} is not available to this API key.`);
+      if ((e as { status?: number }).status === 401) throw new AppError(409, explain(e));
+      return null;
+    });
+    return new GeminiClient(api, id, window);
+  }
+
+  open(ctx: SessionContext): Promise<AgentSession> {
+    return LoopSession.open(ctx, (m) => this.client(m), this.env);
+  }
+
+  async completeJson(prompt: string, schema: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+    return geminiJson(await this.api(), await this.model(null), prompt, schema, signal);
+  }
+}
+
 export class CompatibleProvider implements AgentProvider {
   readonly id = 'compatible';
   readonly label = 'Other (OpenAI-compatible)';
   readonly description = 'Any server that speaks the Chat Completions protocol, such as Ollama, LM Studio, vLLM, OpenRouter or Groq.';
   readonly docsUrl = null;
-  readonly lead = { name: 'Guest', head: 'crate' as const, color: '#8a6a4f' };
+  readonly lead = { name: 'Guest', head: 'crate' as const, color: crestFor('compatible').color };
   readonly capabilities = { ...LOOP, webSearch: false };
   readonly fields: AgentProvider['fields'] = ['baseUrl', 'apiKey', 'defaultModel'];
   private readonly settings: ProviderSettings;

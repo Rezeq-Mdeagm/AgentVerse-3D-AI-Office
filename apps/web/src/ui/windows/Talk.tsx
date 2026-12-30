@@ -5,13 +5,14 @@ import { browserCanListen, hush, say, startListening, stopListening, tell, useVo
 import { ApiFailure, api } from '../../net/api.ts';
 import { list, mergeHistory, useCanManage, useLive, useOffice } from '../../state/office.ts';
 import { usePrefs } from '../../state/prefs.ts';
-import { openArtifact, problem, useUi } from '../../state/ui.ts';
+import { attempt, openArtifact, problem, useUi } from '../../state/ui.ts';
 import { AttachButton, AttachList, DropZone, FileChips, onPasteFiles, useAttachments, type Attachments } from '../attach.tsx';
 import { QuickPicks } from '../forms.tsx';
 import { Icon, type IconName } from '../icons.tsx';
 import { Ago, Button, Empty, Markdown, NOTE_COLORS, cx } from '../kit.tsx';
 import { Note, PersonLink, useHistory } from '../parts.tsx';
 import { ApprovalCard } from './ApprovalCard.tsx';
+import { SuggestionList, commandsFor, readCommand, runCommand, useSuggestions, type Suggestion } from './commands.tsx';
 import { SessionBar } from './SessionBar.tsx';
 
 type Item =
@@ -67,6 +68,18 @@ function sumUp(events: AgentEvent[]): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** When a turn broke off, the one thing to press: say it again, or let them go on. Null when neither fits. */
+function nextAfter(items: Item[], events: AgentEvent[]): { label: string; message: Parameters<typeof api.message>[1] } | null {
+  const last = items[items.length - 1];
+  if (last?.kind !== 'line' || last.e.type !== 'turn.ended') return null;
+  if (last.e.outcome === 'limit') return { label: 'Let them go on', message: { text: 'Continue.', mode: 'instruction' } };
+  if (last.e.outcome !== 'error') return null;
+  const sent = events.findLast((x): x is EventOf<'message.sent'> => x.type === 'message.sent' && x.from.kind === 'ceo' && x.seq < last.e.seq);
+  // A task that failed has its own button on the task.
+  if (!sent || (sent.mode !== 'instruction' && sent.mode !== 'question' && sent.mode !== 'feedback')) return null;
+  return { label: 'Try again', message: { text: sent.text, mode: sent.mode, attachments: sent.attachments?.map((a) => a.id) ?? [] } };
+}
+
 /** Brings in what was said in a session before it came into this office, for example in a terminal. */
 function usePast(e: Employee): boolean {
   const [loading, setLoading] = useState(!!e.sessionId);
@@ -83,7 +96,13 @@ function usePast(e: Employee): boolean {
 }
 
 const none: AgentEvent[] = [];
-export function Talk({ e }: { e: Employee }) {
+/** One conversation per person. The key keeps a half-written message, its files and its buttons with whoever they were meant for. */
+export const Talk = ({ e }: { e: Employee }) => <Conversation key={e.id} e={e} />;
+
+/** What you were writing to each person when you looked away. It comes back with them. */
+const drafts = new Map<string, string>();
+
+function Conversation({ e }: { e: Employee }) {
   const events = useOffice((s) => s.eventsOf[e.id]) ?? none;
   const items = useMemo(() => {
     // One conversation at a time. The others are in the list above.
@@ -91,6 +110,7 @@ export function Talk({ e }: { e: Employee }) {
     return conversation(several && e.sessionId ? events.filter((x) => !x.sessionId || x.sessionId === e.sessionId) : events);
   }, [events, e.sessionId]);
   const { more, end, loading } = useHistory(e.id), reading = usePast(e), files = useAttachments();
+  const may = useCanManage(), next = useMemo(() => nextAfter(items, events), [items, events]);
   const box = useRef<HTMLDivElement>(null), stuck = useRef(true), height = useRef(0);
   const typing = useLive((s) => s.streams[e.id]?.text?.text);
   const asks = useOffice(useShallow((s) => list(s.approvals).filter((a) => a.employeeId === e.id && a.status === 'pending').map((a) => a.id)));
@@ -126,6 +146,7 @@ export function Talk({ e }: { e: Employee }) {
         {!end && items.length > 20 && <Button small look="quiet" className="justify-self-center" disabled={loading} onClick={more}>{loading ? 'Loading…' : 'Show earlier messages'}</Button>}
         {!items.length && (loading || reading ? <p className="py-8 text-center text-ink2" role="status">Reading the conversation…</p> : <Beginning e={e} />)}
         {items.map((i) => (i.kind === 'request' && asks.includes(i.id) ? null : <Row key={i.key} i={i} e={e} />))}
+        {next && may && !isBusy(e.status) && <Button small icon="redo" className="justify-self-center" onClick={() => attempt(() => api.message(e.id, next.message))}>{next.label}</Button>}
         {/* What waits for you stays at the end, whatever subagents do in the meantime. */}
         {asks.map((id) => <Request key={id} id={id} />)}
         <Now e={e} />
@@ -259,7 +280,12 @@ function Composer({ e, files }: { e: Employee; files: Attachments }) {
   const can = useOffice((s) => s.providers[e.provider]?.capabilities);
   const observed = session?.origin === 'observed' && e.status !== 'offline';
   const working = useOffice((s) => list(s.tasks).some((t) => t.employeeId === e.id && (t.status === 'running' || t.status === 'review')));
-  const [text, setText] = useState(''), [mode, setMode] = useState<Mode | null>(null), [cut, setCut] = useState(false), [busy, setBusy] = useState(false);
+  const [text, setDraft] = useState(() => drafts.get(e.id) ?? ''), [mode, setMode] = useState<Mode | null>(null), [cut, setCut] = useState(false), [busy, setBusy] = useState(false);
+  const setText = (t: string) => {
+    if (t) drafts.set(e.id, t);
+    else drafts.delete(e.id);
+    setDraft(t);
+  };
   /** What could not be sent, because another program has the session open. */
   const [held, setHeld] = useState<{ text: string; as: Mode } | null>(null);
   const v = useVoice();
@@ -269,6 +295,13 @@ function Composer({ e, files }: { e: Employee; files: Attachments }) {
   const active = isBusy(e.status), staff = e.role === 'staff';
   // Until you choose, a question is asked on the side and everything else is an instruction.
   const now: Mode = observed ? 'question' : (mode ?? (isQuestion(text) ? 'question' : 'instruction'));
+  /* Suggestions for "/" and "@", at the cursor. */
+  const [caret, setCaret] = useState(text.length), [picked, setPicked] = useState(0), [dismissed, setDismissed] = useState<string | null>(null);
+  const suggestions = useSuggestions(e, may ? text : '', caret);
+  const shown = dismissed === text ? [] : suggestions;
+  const active_ = Math.min(picked, Math.max(0, shown.length - 1));
+  useEffect(() => setPicked(0), [text]);
+  const listId = `suggest-${e.id}`;
 
   useEffect(() => {
     if (matchMedia('(pointer: fine)').matches) input.current?.focus({ preventScroll: true });
@@ -307,11 +340,50 @@ function Composer({ e, files }: { e: Employee; files: Attachments }) {
     input.current?.focus({ preventScroll: true });
   };
   const ready = (!!text.trim() || files.ids.length > 0) && !files.busy;
+  const command = async (said: string): Promise<boolean> => {
+    const c = readCommand(said, commandsFor(e, { compact: !!can?.compact, model: !!can?.switchModel, effort: !!can?.effort }));
+    if (!c) return false;
+    if (c.name === 'report') {
+      setText('');
+      await send('Give me a short status report.', 'report');
+    } else if (await runCommand(e, c.name, c.argument)) setText('');
+    return true;
+  };
+  const pick = (s: Suggestion) => {
+    if (s.run && s.insert) return void command(s.insert);
+    const after = text.slice(caret), next = `${text.slice(0, s.from)}${s.insert ?? ''}${after}`;
+    setText(next);
+    const at = next.length - after.length;
+    setCaret(at);
+    requestAnimationFrame(() => {
+      input.current?.focus({ preventScroll: true });
+      input.current?.setSelectionRange(at, at);
+    });
+  };
   const submit = (x: FormEvent) => {
     x.preventDefault();
-    if (ready) void send(text.trim(), now);
+    if (!ready) return;
+    void command(text).then((was) => {
+      if (!was) void send(text.trim(), now);
+    });
   };
   const keys = (k: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (shown.length && !k.nativeEvent.isComposing) {
+      const step = k.key === 'ArrowDown' ? 1 : k.key === 'ArrowUp' ? -1 : 0;
+      if (step) {
+        k.preventDefault();
+        return setPicked((active_ + step + shown.length) % shown.length);
+      }
+      if (k.key === 'Tab' || (k.key === 'Enter' && !k.shiftKey)) {
+        k.preventDefault();
+        return pick(shown[active_]!);
+      }
+      if (k.key === 'Escape') {
+        k.preventDefault();
+        k.stopPropagation();
+        return setDismissed(text);
+      }
+    }
     if (k.key === 'Enter' && !k.shiftKey && !k.nativeEvent.isComposing) {
       k.preventDefault();
       k.currentTarget.form?.requestSubmit();
@@ -348,8 +420,12 @@ function Composer({ e, files }: { e: Employee; files: Attachments }) {
         </div>
       )}
       <AttachList a={files} />
-      <div className="flex items-end gap-2">
-        <textarea ref={input} rows={Math.min(8, Math.max(2, text.split('\n').length))} className="field resize-none" value={v.listening && v.heard ? v.heard : text} readOnly={v.listening} aria-label={`Message to ${e.name}`} placeholder={v.listening ? 'Listening…' : wish} maxLength={20_000} onChange={(x) => setText(x.target.value)} onKeyDown={keys} onPaste={onPasteFiles(files)} />
+      <div className="relative flex items-end gap-2">
+        <SuggestionList id={listId} items={shown} active={active_} onPick={pick} />
+        <textarea ref={input} rows={Math.min(8, Math.max(2, text.split('\n').length))} className="field resize-none" value={v.listening && v.heard ? v.heard : text} readOnly={v.listening} aria-label={`Message to ${e.name}`} placeholder={v.listening ? 'Listening…' : `${wish}. / for commands, @ for files`} aria-autocomplete="list" aria-controls={shown.length ? listId : undefined} aria-activedescendant={shown.length ? `${listId}-${active_}` : undefined} maxLength={20_000} onChange={(x) => {
+          setText(x.target.value);
+          setCaret(x.target.selectionStart);
+        }} onSelect={(x) => setCaret(x.currentTarget.selectionStart)} onKeyDown={keys} onPaste={onPasteFiles(files)} />
         <div className="grid shrink-0 grid-cols-[auto_auto] gap-1.5">
           <AttachButton a={files} />
           <HoldToTalk name={e.name} />

@@ -31,7 +31,7 @@ export class Meetings {
     this.log = log;
   }
 
-  async start(m: { topic: string; participantIds: string[]; projectId: string | null; rounds: number }): Promise<Meeting> {
+  async start(m: { topic: string; participantIds: string[]; projectId: string | null; rounds: number; kind?: Meeting['kind'] }): Promise<Meeting> {
     const ids = [...new Set(m.participantIds)];
     if (ids.length < 2) throw badRequest('A meeting needs at least two people.');
     const people = await Promise.all(ids.map((id) => this.people.employee(id)));
@@ -42,7 +42,7 @@ export class Meetings {
     const rooms = await this.store.rooms.where(`WHERE kind = 'meeting' ORDER BY created_at`);
     const busy = new Set((await this.store.meetings.where(`WHERE status IN ('gathering','active')`)).map((x) => x.roomId));
     const room = rooms.find((r) => !busy.has(r.id)) ?? null;
-    const meeting = await this.store.meetings.insert({ topic: m.topic, participantIds: ids, projectId: m.projectId, roomId: room?.id ?? null, status: 'gathering' });
+    const meeting = await this.store.meetings.insert({ kind: m.kind ?? 'talk', topic: m.topic, participantIds: ids, projectId: m.projectId, roomId: room?.id ?? null, status: 'gathering' });
     this.bus.upsert('meetings', meeting);
     const abort = new AbortController();
     this.running.set(meeting.id, abort);
@@ -87,35 +87,59 @@ export class Meetings {
       await this.save(m.id, { status: 'active' });
       for (const p of people) void this.bus.record({ type: 'meeting.started', meetingId: m.id, topic: m.topic, participantIds: m.participantIds }, { employeeId: p.id, sessionId: p.sessionId });
 
-      const speak = async (p: Employee, prompt: string): Promise<string> => {
-        await this.save(m.id, { speakingId: p.id });
-        const { result } = await this.sessions.deliver(p.id, { text: prompt, mode: 'meeting', from: { kind: 'system', name: 'Meeting' } });
+      // In a council several finish at once, so what was said is written down one after the other.
+      let written: Promise<void> = Promise.resolve();
+      const ask = async (p: Employee, prompt: string): Promise<string> => {
+        signal.throwIfAborted();
+        const { result } = await this.sessions.deliver(p.id, { text: prompt, mode: 'meeting', from: { kind: 'system', name: m.kind === 'council' ? 'Council' : 'Meeting' } });
         const stop = () => void this.sessions.interrupt(p.id).catch(() => undefined);
         signal.addEventListener('abort', stop, { once: true });
+        // It may have been ended while the message was on its way.
+        if (signal.aborted) stop();
         const r = await result;
         signal.removeEventListener('abort', stop);
         signal.throwIfAborted();
         if (r.outcome !== 'success') throw new Error(`${p.name} could not take part: ${r.error ?? r.outcome}`);
-        turns.push({ employeeId: p.id, text: r.text, at: new Date().toISOString() });
-        await this.save(m.id, { turns: [...turns] });
-        void this.bus.record({ type: 'meeting.spoke', meetingId: m.id, text: r.text }, { employeeId: p.id, sessionId: p.sessionId });
         return r.text;
+      };
+      const wrote = (p: Employee, text: string): Promise<void> => {
+        turns.push({ employeeId: p.id, text, at: new Date().toISOString() });
+        void this.bus.record({ type: 'meeting.spoke', meetingId: m.id, text }, { employeeId: p.id, sessionId: p.sessionId });
+        const now = [...turns];
+        return (written = written.then(() => this.save(m.id, { turns: now })));
+      };
+      const speak = async (p: Employee, prompt: string): Promise<string> => {
+        await this.save(m.id, { speakingId: p.id });
+        const text = await ask(p, prompt);
+        await wrote(p, text);
+        return text;
       };
       const heard = () => (turns.length ? `Said so far:\n${turns.map((t) => `${people.find((p) => p.id === t.employeeId)?.name}: ${t.text}`).join('\n\n')}` : 'You speak first.');
       const roster = people.map((p) => `${p.name} (${p.title})`).join(', ');
-      for (let r = 0; r < rounds; r++) {
-        for (const p of people) {
-          await speak(p, `You are in a meeting with ${roster}.\nTopic: ${m.topic}\n\n${heard()}\n\nIt is your turn. Speak to your colleagues in at most five sentences: what you know from your own work, what you think, and what you need from them. Do not start new work during the meeting.`);
+      if (m.kind === 'council') {
+        // Everyone at once, and nobody hears the others. One who fails does not stop the rest.
+        const prompt = `The CEO asks several colleagues the same question, to compare what each of you says. You do not see the answers of the others.\nQuestion: ${m.topic}\n\nAnswer it yourself, as well and as clearly as you can. Look at files if you need to, but do not change anything.`;
+        const answers = await Promise.allSettled(people.map(async (p) => wrote(p, await ask(p, prompt))));
+        signal.throwIfAborted();
+        const failed = answers.flatMap((a) => (a.status === 'rejected' ? [errorMessage(a.reason)] : []));
+        if (failed.length === people.length) throw new Error(failed.join(' '));
+        if (failed.length) error = failed.join(' ');
+      } else {
+        for (let r = 0; r < rounds; r++) {
+          for (const p of people) {
+            await speak(p, `You are in a meeting with ${roster}.\nTopic: ${m.topic}\n\n${heard()}\n\nIt is your turn. Speak to your colleagues in at most five sentences: what you know from your own work, what you think, and what you need from them. Do not start new work during the meeting.`);
+          }
         }
+        const chair = people[0]!;
+        summary = await speak(chair, `The meeting about "${m.topic}" is ending.\n\n${heard()}\n\nSum it up for the CEO: the decisions, who does what next, and open questions. Only include what was said.`);
+        turns.pop();
       }
-      const chair = people[0]!;
-      summary = await speak(chair, `The meeting about "${m.topic}" is ending.\n\n${heard()}\n\nSum it up for the CEO: the decisions, who does what next, and open questions. Only include what was said.`);
-      turns.pop();
     } catch (e) {
       error = signal.aborted ? 'You ended the meeting early.' : errorMessage(e);
     } finally {
       this.running.delete(m.id);
-      const ok = error === null;
+      // A council where some could answer and others not has still done its job.
+      const ok = error === null || (m.kind === 'council' && turns.length > 0);
       await this.save(m.id, { status: ok || signal.aborted ? 'ended' : 'failed', speakingId: null, turns, summary, error, endedAt: new Date().toISOString() });
       for (const p of people) {
         if (!joined.has(p.id)) continue;

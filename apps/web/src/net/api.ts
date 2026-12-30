@@ -1,6 +1,6 @@
 import type {
   AgentEvent, AgentFile, Approval, ApprovalDecision, Artifact, ArtifactVersion, Attachment, CommandAction, CommandPlan, CommandResult, CompanySettings, Department, Employee, EmployeeCreate, EmployeePatch, Floor, FormerEmployee,
-  FoundSession, Library, Meeting, MessageInput, ModelOption, Project, ProviderInfo, ReviewStatus, Room, RoomInput, RoomKind, SessionCreate, SessionRecord, SessionStart, Suggestion, Task, TaskCreate, TaskPatch, UsageReport, User,
+  FoundSession, Library, Meeting, MessageInput, ModelOption, Project, ProviderInfo, ReviewStatus, Room, RoomInput, RoomKind, SaidFound, SessionCreate, SessionRecord, SessionStart, Suggestion, Task, TaskCreate, TaskPatch, UsageReport, User,
   VoiceOptions,
 } from '@agentverse/shared';
 
@@ -97,10 +97,13 @@ export const api = {
   startSession: (id: string, b: SessionStart) => post<SessionRecord>(`/api/employees/${id}/session`, b),
   /** Every session this person has had here, newest first. */
   sessionsOf: (id: string) => get<SessionRecord[]>(`/api/employees/${id}/sessions`),
+  /** Files in their folder that fit, for naming one in a message. */
+  files: (id: string, q: string) => get<string[]>(`/api/employees/${id}/files?q=${encodeURIComponent(q)}`),
   renameSession: (id: string, title: string) => post(`/api/employees/${id}/session-title`, { title }),
   /** Reads what was said before the session came into this office. */
   loadPast: (id: string) => post<{ imported: number }>(`/api/employees/${id}/past`),
   compact: (id: string) => post(`/api/employees/${id}/compact`),
+  exportUrl: (id: string, session: string) => `/api/employees/${id}/export?session=${session}`,
   session: (id: string, action: 'reconnect' | 'disconnect' | 'end') => post(`/api/employees/${id}/session/${action}`),
   message: (id: string, b: MessageInput) => post<{ delivery: 'now' | 'queued' | 'aside'; reply?: string }>(`/api/employees/${id}/messages`, b),
   interrupt: (id: string) => post(`/api/employees/${id}/interrupt`),
@@ -109,6 +112,7 @@ export const api = {
 
   library: () => get<Library>('/api/library'),
   scan: () => post<Library>('/api/library/scan'),
+  search: (q: string) => get<SaidFound[]>(`/api/search?q=${encodeURIComponent(q)}`),
   giveDesk: (s: Pick<FoundSession, 'provider' | 'id'>) => post<Employee>('/api/library/desk', { provider: s.provider, id: s.id }),
   showFolder: (path: string, visible: boolean) => post('/api/library/folder', { path, visible }),
   newSession: (b: SessionCreate) => post<Employee>('/api/sessions', b),
@@ -120,7 +124,7 @@ export const api = {
   removeTask: (id: string) => del(`/api/tasks/${id}`),
   taskAction: (id: string, action: 'start' | 'cancel' | 'retry' | 'approve' | 'request_changes' | 'prioritise', note?: string) => post<Task>(`/api/tasks/${id}/action`, { action, ...(note ? { note } : {}) }),
   decide: (id: string, b: ApprovalDecision) => post<Approval>(`/api/approvals/${id}`, b),
-  meeting: (b: { topic: string; participantIds: string[]; projectId?: string | null; rounds?: number }) => post<Meeting>('/api/meetings', b),
+  meeting: (b: { topic: string; participantIds: string[]; projectId?: string | null; rounds?: number; kind?: Meeting['kind'] }) => post<Meeting>('/api/meetings', b),
   endMeeting: (id: string) => post(`/api/meetings/${id}/end`),
   markRead: (ids: string[] | 'all') => post('/api/notifications/read', { ids }),
   interpret: (text: string) => post<CommandPlan>('/api/command/interpret', { text }),

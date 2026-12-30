@@ -364,6 +364,8 @@ export class TaskBoard {
     if (t.status === 'running') throw conflict('This task is being worked on.', 'Cancel it first.');
     await this.store.tasks.remove(id);
     this.bus.remove('tasks', id);
+    // Whatever waited for it would otherwise wait forever.
+    await this.release(t);
   }
 
   /* ---------- waiting for a task, used by handoffs ---------- */
@@ -377,6 +379,8 @@ export class TaskBoard {
     return new Promise((resolve, reject) => {
       this.watchers.set(id, [...(this.watchers.get(id) ?? []), resolve]);
       signal?.addEventListener('abort', () => reject(new AppError(499, 'Stopped waiting.')), { once: true });
+      // It may have ended before anybody waited, for example when the message could not be delivered.
+      void this.store.tasks.get(id).then((t) => t && this.wake(t), reject);
     });
   }
 

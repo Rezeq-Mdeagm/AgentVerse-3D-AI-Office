@@ -2,19 +2,23 @@
 
 Everybody in the office is a profile (name, looks, desk) plus one session in a tool such as Claude Code or Codex. AgentVerse can only show and control what that tool offers, and it says so when something is not possible. **Settings, Tools and keys** lists for each of them what works.
 
-| | Claude Agent | Codex | Claude API | OpenAI API | Other |
-| --- | --- | --- | --- | --- | --- |
-| Shows the sessions on this computer | yes | yes | its own | its own | its own |
-| Files and commands | yes | yes | yes | yes | yes |
-| Asks for permission | yes | yes | yes | yes | yes |
-| Interrupt | yes | yes | yes | yes | yes |
-| Pause between two steps | yes | no | yes | yes | yes |
-| Answers questions while it works | yes | yes | yes | yes | yes |
-| Effort | yes | yes | yes | yes | yes |
-| Continues after a restart | yes | yes | yes | yes | yes |
-| Watch a session that runs elsewhere | yes | no | no | no | no |
-| Subagents | yes | yes | no | no | no |
-| Searches the web | yes | yes | yes | yes | no |
+| | Claude Agent | Codex | Claude API | OpenAI API | Gemini API | Gemini CLI and other ACP agents | Other |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Shows the sessions on this computer | yes | yes | its own | its own | its own | its own | its own |
+| Files and commands | yes | yes | yes | yes | yes | yes | yes |
+| Asks for permission | yes | yes | yes | yes | yes | yes | yes |
+| Interrupt | yes | yes | yes | yes | yes | yes | yes |
+| Pause between two steps | yes | no | yes | yes | yes | no | yes |
+| Answers questions while it works | yes | yes | yes | yes | yes | after its turn | yes |
+| Effort | yes | yes | yes | yes | yes | no | yes |
+| Continues after a restart | yes | yes | yes | yes | yes | where the program can | yes |
+| Watch a session that runs elsewhere | yes | no | no | no | no | no | no |
+| Subagents | yes | yes | no | no | no | its own, unseen | no |
+| Searches the web | yes | yes | yes | yes | yes, Gemini 3 and newer | yes | no |
+
+## Who is who
+
+Every tool has a crest, and its lead at the front desk a head of their own. The colour and outline say which family of models somebody works with: an arch for Claude, a square for GPT, a shield for Gemini. The sign says how it runs: a prompt for a program in a terminal, a bolt for a model called through its API. People wear their crest on their chest, and it shows on their badge photo and name tag. The crests are drawn for this game and are not the logos of the companies.
 
 ## Three kinds of people
 
@@ -74,6 +78,19 @@ The connection was made for version 0.180 and newer.
 Here the model only thinks. AgentVerse runs the agent loop and the tools itself: reading, searching, writing and editing files, running commands, and the provider's own web search. The conversation is stored in the database of your office.
 
 Enter the key under **Settings, Tools and keys**, or put `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in the `.env` file. Every person can use another model.
+
+## Gemini API
+
+The same kind of agent as the two above: the model thinks, AgentVerse runs the tools. Create a key in [Google AI Studio](https://aistudio.google.com/apikey) and enter it under **Settings, Tools and keys**, or put `GEMINI_API_KEY` in the `.env` file. On Gemini 3 and newer, Google Search works beside the office's own tools. If your key may not do that, the office goes on without it.
+
+## Gemini CLI, GitHub Copilot CLI, OpenCode and other agents
+
+These are programs of their own that speak the [Agent Client Protocol](https://agentclientprotocol.com). AgentVerse starts them, shows what they do, puts their questions to you and reads and writes files for them. Your own settings for each program apply.
+
+- Install the program, run it once in a terminal and sign in. It is found on your `PATH`. `GEMINI_CLI_PATH`, `COPILOT_CLI_PATH` and `OPENCODE_PATH` name it when it is somewhere else.
+- A Gemini API key saved in the office also signs Gemini CLI in. Note that Google moved the free tier of Gemini CLI to Antigravity CLI in June 2026; a paid key or plan still works.
+- Any other agent: put its command in the `.env` file, such as `ACP_COMMAND=goose acp`, and restart.
+- The office lends them its own tools (asking a colleague, handing work over) through a small MCP server that only this computer can reach.
 
 ## Other servers
 

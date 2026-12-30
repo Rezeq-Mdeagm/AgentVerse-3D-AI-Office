@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { fakeAnthropic, fakeOpenAi, type Fake, type Script } from './fakes.ts';
+import { fakeAnthropic, fakeGemini, fakeOpenAi, type Fake, type Script } from './fakes.ts';
 import { restart, testOffice, type TestOffice } from './harness.ts';
 
 let o: TestOffice | null = null;
@@ -22,6 +22,7 @@ const build: Script = (_b, n) =>
 const KINDS = [
   { provider: 'anthropic', make: fakeAnthropic, env: (u: string) => ({ ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_API_BASE_URL: u }), model: 'claude-sonnet-5-6' },
   { provider: 'openai', make: fakeOpenAi, env: (u: string) => ({ OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: `${u}/v1` }), model: 'gpt-6.2-sol' },
+  { provider: 'gemini', make: fakeGemini, env: (u: string) => ({ GEMINI_API_KEY: 'test-key', GEMINI_BASE_URL: `${u}/v1beta` }), model: 'gemini-3.8-flash' },
   { provider: 'compatible', make: fakeOpenAi, env: (u: string) => ({ COMPATIBLE_API_KEY: 'test-key', COMPATIBLE_BASE_URL: `${u}/v1`, COMPATIBLE_MODEL_DEFAULT: 'local-model' }), model: null },
 ] as const;
 
@@ -93,7 +94,7 @@ describe.each(KINDS)('$provider adapter over HTTP', ({ provider, make, env, mode
     const next = await o!.sessions.deliver(alex.id, { text: 'Go on', mode: 'instruction', from: { kind: 'ceo', name: 'Me' } });
     expect((await next.result).text).toBe('Seen normal request');
     const aside = fake!.calls.filter((c) => c.body)[1]!.body;
-    expect(JSON.stringify(aside.tool_choice)).toContain('none');
+    expect(JSON.stringify(aside.tool_choice ?? aside.toolConfig).toLowerCase()).toContain('none');
   });
 
   it('interrupts for real and can go on afterwards', async () => {
@@ -136,6 +137,7 @@ describe('provider status', () => {
     expect(await o.registry.check('anthropic')).toMatchObject({ state: 'needs_setup' });
     expect(await o.registry.check('openai')).toMatchObject({ state: 'needs_setup' });
     expect(await o.registry.check('compatible')).toMatchObject({ state: 'needs_setup' });
+    expect(await o.registry.check('gemini')).toMatchObject({ state: 'needs_setup' });
     const alex = await o.hire({ name: 'Alex', provider: 'openai', autonomy: 'full' });
     const t = await o.tasks.create({ title: 'x', employeeId: alex.id });
     await o.until('failed', async () => (await o!.store.tasks.get(t.id))?.status === 'failed');
@@ -163,5 +165,17 @@ describe('provider status', () => {
     const out = o.of('tool.ended')[0]!;
     expect(out.type === 'tool.ended' && out.output).toContain('HARMLESS');
     expect(out.type === 'tool.ended' && out.output).not.toMatch(/API_KEY|TOKEN|PASSWORD|SECRET/);
+  });
+});
+
+describe('gemini', () => {
+  it('lists only the models that can do the work, and says when a key is wrong', async () => {
+    fake = await fakeGemini(() => ({ text: 'x' }));
+    o = await testOffice({ env: { GEMINI_BASE_URL: `${fake.url}/v1beta` } });
+    expect(await o.registry.configure('gemini', { apiKey: 'wrong-key-1234' })).toMatchObject({ state: 'error', detail: expect.stringContaining('API key was not accepted') });
+    expect((await o.registry.configure('gemini', { apiKey: 'test-key' })).state).toBe('ready');
+    expect(await o.registry.models('gemini')).toEqual([{ id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', efforts: ['low', 'medium', 'high'] }]);
+    // The key travels in a header, never in the address.
+    expect(fake.calls.every((c) => !c.path.includes('test-key'))).toBe(true);
   });
 });

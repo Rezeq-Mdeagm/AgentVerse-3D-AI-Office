@@ -75,6 +75,20 @@ describe('work in the office, with scripted employees', () => {
     expect((await o.store.artifacts.where(`WHERE title = 'Test report'`))).toHaveLength(1);
   });
 
+  it('does not leave anything waiting for a task that is over or gone', async () => {
+    const alex = await o.hire({ name: 'Alex' });
+    const first = await o.tasks.create({ title: 'Build it', employeeId: alex.id });
+    await o.until('task done', async () => (await o.store.tasks.get(first.id))?.status === 'done');
+    // Asked only now, after the fact.
+    await expect(o.tasks.waitFor(first.id)).resolves.toMatchObject({ status: 'done' });
+
+    const loose = await o.tasks.create({ title: 'Never started' });
+    const after = await o.tasks.create({ title: 'Comes after', employeeId: alex.id, dependsOn: [loose.id] });
+    await o.tasks.remove(loose.id);
+    await o.until('blocked', async () => (await o.store.tasks.get(after.id))?.status === 'blocked');
+    expect((await o.store.tasks.get(after.id))?.blocker).toContain('was removed');
+  });
+
   it('interrupts, keeps the task open, and continues it with the next instruction', async () => {
     const alex = await o.hire({ name: 'Alex' });
     const t = await o.tasks.create({ title: 'Build it', employeeId: alex.id });
@@ -132,6 +146,21 @@ describe('work in the office, with scripted employees', () => {
     const saved = (await o.store.meetings.get(m.id))!;
     expect(saved.turns.map((t) => t.employeeId)).toEqual(people.map((p) => p.id));
     expect(saved.summary).toMatch(/Scripted reply/);
+    expect(o.sessions.meetingOf(people[0]!.id)).toBeNull();
+  });
+
+  it('asks a council, in which everybody answers on their own', async () => {
+    const people = await Promise.all([o.hire({ name: 'Alex' }), o.hire({ name: 'Sarah', title: 'Frontend Developer' })]);
+    const m = await o.meetings.start({ topic: 'Tabs or spaces?', participantIds: people.map((p) => p.id), projectId: null, rounds: 1, kind: 'council' });
+    await o.until('council over', async () => (await o.store.meetings.get(m.id))?.status === 'ended');
+    const saved = (await o.store.meetings.get(m.id))!;
+    expect(saved).toMatchObject({ kind: 'council', summary: null, error: null });
+    expect(saved.turns.map((t) => t.employeeId).sort()).toEqual(people.map((p) => p.id).sort());
+    // Nobody was given what the others said.
+    await o.live.settled();
+    const asked = o.of('message.sent').flatMap((e) => (e.type === 'message.sent' && e.mode === 'meeting' ? [e.text] : []));
+    expect(asked).toHaveLength(2);
+    expect(asked.join()).not.toContain('Said so far');
     expect(o.sessions.meetingOf(people[0]!.id)).toBeNull();
   });
 

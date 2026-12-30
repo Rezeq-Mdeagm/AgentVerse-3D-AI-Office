@@ -6,9 +6,10 @@ import type { Live } from '../events/live.ts';
 import type { Log } from '../lib/log.ts';
 import { AppError, errorMessage } from '../lib/errors.ts';
 import type { AgentProvider, CheckResult, ProviderSettings } from './types.ts';
-import { AnthropicProvider, CompatibleProvider, OpenAiProvider } from './api-providers.ts';
+import { AnthropicProvider, CompatibleProvider, GeminiProvider, OpenAiProvider } from './api-providers.ts';
 import { ClaudeAgentProvider } from './claude-agent.ts';
 import { CodexProvider } from './codex/codex.ts';
+import { ACP_PRESETS, AcpProvider } from './acp/provider.ts';
 
 type Field = ProviderInfo['fields'][number]['key'];
 const LABEL: Record<Field, { label: string; placeholder: string }> = {
@@ -19,6 +20,7 @@ const LABEL: Record<Field, { label: string; placeholder: string }> = {
 const ENV: Record<string, Partial<Record<Field, string>>> = {
   anthropic: { apiKey: 'ANTHROPIC_API_KEY', baseUrl: 'ANTHROPIC_API_BASE_URL', defaultModel: 'ANTHROPIC_MODEL_DEFAULT' },
   openai: { apiKey: 'OPENAI_API_KEY', baseUrl: 'OPENAI_BASE_URL', defaultModel: 'OPENAI_MODEL_DEFAULT' },
+  gemini: { apiKey: 'GEMINI_API_KEY', baseUrl: 'GEMINI_BASE_URL', defaultModel: 'GEMINI_MODEL_DEFAULT' },
   compatible: { apiKey: 'COMPATIBLE_API_KEY', baseUrl: 'COMPATIBLE_BASE_URL', defaultModel: 'COMPATIBLE_MODEL_DEFAULT' },
   'claude-agent': { defaultModel: 'CLAUDE_AGENT_MODEL_DEFAULT' },
   codex: { defaultModel: 'CODEX_MODEL_DEFAULT' },
@@ -49,6 +51,8 @@ export class ProviderRegistry {
       new CodexProvider(config, this.settingsFor('codex'), log),
       new AnthropicProvider(this.settingsFor('anthropic'), config.env),
       new OpenAiProvider(this.settingsFor('openai'), config.env),
+      new GeminiProvider(this.settingsFor('gemini'), config.env),
+      ...ACP_PRESETS.map((preset) => new AcpProvider(preset, config, log, preset.id === 'gemini-cli' ? this.settingsFor('gemini') : null)),
       new CompatibleProvider(this.settingsFor('compatible'), config.env),
     ]) this.register(p);
   }

@@ -132,7 +132,79 @@ function crateHead(put: Put, tint: string): void {
   face(put, { eyes: 0.13, brows: 0.134, mouth: 0.129, ink: '#33220f', whites: true, gap: 0.052 });
 }
 
-const MAKE: Record<Exclude<Head, 'person'>, (put: Put, tint: string) => void> = { screen: screenHead, book: bookHead, bulb: bulbHead, radio: radioHead, crate: crateHead };
+/** A little desk globe on its stand, for models that can look around the whole web. */
+function globeHead(put: Put, tint: string): void {
+  const sea = lighter(tint, 0.5), R = 0.155, y = 0.03;
+  put(ball(R, { color: sea, rough: 0.38, at: [0, y, 0], detail: 28 }));
+  // Land, kept away from where the face is.
+  for (const d of [[-0.7, 0.55, 0.45], [0.82, 0.42, 0.35], [-0.85, -0.3, 0.4], [0.68, -0.55, 0.48], [0.05, 0.98, 0.18], [0.3, 0.1, -0.95], [-0.8, 0.15, -0.55]] as const) {
+    const dir = new THREE.Vector3(...d).normalize();
+    const g = ball(0.052, { color: tint, rough: 0.75, detail: 12 });
+    g.scale(1, 0.72, 0.28);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir));
+    g.translate(dir.x * (R - 0.006), y + dir.y * (R - 0.006), dir.z * (R - 0.006));
+    put(g);
+  }
+  put(ring(R + 0.019, 0.007, { ...brass, at: [0, y, 0], rot: [0, 0, -Math.PI / 2 + 0.41], arc: Math.PI, seg: 30 }));
+  for (const k of [1, -1]) put(ball(0.012, { ...brass, at: [-Math.sin(0.41) * (R + 0.019) * k, y + Math.cos(0.41) * (R + 0.019) * k, 0], detail: 8 }));
+  put(cyl(0.014, 0.014, 0.05, { ...brass, at: [0, -0.142, 0], sides: 12 }));
+  put(cyl(0.05, 0.07, 0.022, { ...brass, at: [0, -0.162, -0.004], sides: 22 }));
+  face(put, { eyes: 0.147, brows: 0.147, mouth: 0.135, ink: '#10261c', whites: true, gap: 0.05 });
+}
+
+/** A pair of field glasses: two lenses to look closely with. */
+function lensHead(put: Put, tint: string): void {
+  const shell: Look = { color: tint, rough: 0.45 };
+  for (const k of [1, -1]) {
+    put(cyl(0.082, 0.082, 0.17, { ...shell, at: [0.086 * k, 0.02, 0], rot: [Math.PI / 2, 0, 0], sides: 30 }));
+    put(cyl(0.066, 0.066, 0.008, { color: '#18203a', rough: 0.08, at: [0.086 * k, 0.02, 0.086], rot: [Math.PI / 2, 0, 0], sides: 30 }));
+    put(ring(0.07, 0.009, { color: lighter(tint, 0.55), rough: 0.35, at: [0.086 * k, 0.02, 0.089], seg: 30 }));
+    put(cyl(0.05, 0.058, 0.04, { color: darker(tint, 0.35), at: [0.086 * k, 0.02, -0.102], rot: [Math.PI / 2, 0, 0], sides: 20 }));
+  }
+  put(box(0.07, 0.05, 0.09, { color: darker(tint, 0.22), r: 0.012, at: [0, 0.02, -0.01] }));
+  put(cyl(0.022, 0.022, 0.06, { ...brass, at: [0, 0.066, -0.02], rot: [0, 0, Math.PI / 2], sides: 18 }));
+  put(box(0.14, 0.064, 0.05, { color: '#18203a', rough: 0.2, r: 0.022, at: [0, -0.072, 0.058] }));
+  put(cyl(0.048, 0.066, 0.05, { ...dark, at: [0, -0.135, -0.004], sides: 20 }));
+  face(put, { eyes: 0.096, brows: 0.099, mouth: 0.087, ink: '#c9ffd8', glow: 0.9, gap: 0.086 });
+}
+
+/** A flight helmet with its visor down, for the one who flies along. */
+function visorHead(put: Put, tint: string): void {
+  const shell = mix(tint, '#f4f6f8', 0.72);
+  put(ball(0.168, { color: shell, rough: 0.35, at: [0, 0.03, -0.006], scale: [1, 0.98, 0.95], detail: 30 }));
+  put(box(0.27, 0.14, 0.07, { color: '#141b2e', rough: 0.08, r: 0.034, seg: 4, at: [0, 0.028, 0.124] }));
+  put(ring(0.166, 0.009, { color: tint, rough: 0.5, at: [0, 0.075, -0.006], rot: [Math.PI / 2, 0, 0], scale: [1, 0.95, 1], seg: 34 }));
+  for (const k of [1, -1]) {
+    put(cyl(0.05, 0.05, 0.035, { color: tint, rough: 0.5, at: [0.165 * k, 0.01, 0], rot: [0, 0, Math.PI / 2], sides: 22 }));
+    put(ball(0.012, { color: '#8fe3ff', glow: 0.8, at: [0.186 * k, 0.01, 0], detail: 8 }));
+  }
+  put(box(0.15, 0.064, 0.06, { color: '#141b2e', rough: 0.2, r: 0.024, at: [0, -0.074, 0.11] }));
+  put(cyl(0.05, 0.068, 0.04, { ...dark, at: [0, -0.146, -0.004], sides: 20 }));
+  face(put, { eyes: 0.162, brows: 0.162, mouth: 0.142, ink: '#8fe3ff', glow: 0.95, gap: 0.056 });
+}
+
+/** A block of code between two curly braces. */
+function bracesHead(put: Put, tint: string): void {
+  put(box(0.24, 0.25, 0.17, { color: '#1c2233', rough: 0.35, r: 0.032, seg: 4, at: [0, 0.018, 0] }));
+  for (const k of [1, -1]) {
+    const path: Vec3[] = [[0.146, 0.178, 0], [0.176, 0.164, 0], [0.182, 0.076, 0], [0.214, 0.02, 0], [0.182, -0.036, 0], [0.176, -0.124, 0], [0.146, -0.138, 0]];
+    put(pipe(path.map(([x, y, z]): Vec3 => [x * k, y, z]), 0.016, { color: tint, rough: 0.45, glow: 0.18, seg: 30, sides: 8 }));
+  }
+  put(cyl(0.05, 0.066, 0.05, { ...dark, at: [0, -0.133, -0.004], sides: 20 }));
+  face(put, { eyes: 0.092, brows: 0.092, mouth: 0.092, ink: '#ffd9ad', glow: 0.9, gap: 0.052 });
+}
+
+/** A plug: it fits whatever you connect it to. */
+function plugHead(put: Put, tint: string): void {
+  put(box(0.29, 0.26, 0.19, { color: tint, rough: 0.45, r: 0.09, seg: 5, at: [0, 0.018, 0] }));
+  put(box(0.222, 0.196, 0.04, { color: '#f4ecdb', rough: 0.5, r: 0.018, seg: 3, at: [0, 0.018, 0.084] }));
+  for (const k of [1, -1]) put(box(0.034, 0.1, 0.02, { color: '#c3cad4', rough: 0.25, metal: 0.85, r: 0.006, at: [0.056 * k, 0.19, -0.004] }));
+  put(pipe([[0, -0.04, -0.09], [0.02, -0.1, -0.16], [0.09, -0.17, -0.15], [0.12, -0.26, -0.12]], 0.014, { ...dark, seg: 20, sides: 7 }));
+  put(cyl(0.05, 0.066, 0.05, { ...dark, at: [0, -0.135, -0.004], sides: 20 }));
+  face(put, { eyes: 0.106, brows: 0.108, mouth: 0.106, ink: '#33220f', whites: true, gap: 0.05 });
+}
+
+const MAKE: Record<Exclude<Head, 'person'>, (put: Put, tint: string) => void> = { screen: screenHead, book: bookHead, bulb: bulbHead, radio: radioHead, crate: crateHead, globe: globeHead, lens: lensHead, visor: visorHead, braces: bracesHead, plug: plugHead };
 
 export function thingHead(kind: Exclude<Head, 'person'>, tint: string, put: Put): void {
   MAKE[kind](put, tint);

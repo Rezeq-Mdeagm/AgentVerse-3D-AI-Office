@@ -3,7 +3,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as THREE from 'three';
 import { useShallow } from 'zustand/react/shallow';
-import type { Room } from '@agentverse/shared';
+import { crestFor, type Room } from '@agentverse/shared';
 import { live } from '../net/live.ts';
 import { list, useCanManage, useOffice, type OfficeState } from '../state/office.ts';
 import { setPref, usePrefs, type Quality } from '../state/prefs.ts';
@@ -38,7 +38,7 @@ if (import.meta.env.DEV) Object.assign(window, { av: { game, useGame, useUi, use
 /** The leads at the front desk, and one free counter while there is another tool to connect. */
 function countersOf(s: Pick<OfficeState, 'employees' | 'providers'>): CounterUse[] {
   const leads = list(s.employees).filter((e) => e.role === 'lead' && e.desk !== null).sort((a, b) => a.desk! - b.desk!);
-  const out: CounterUse[] = leads.map((e) => ({ index: e.desk!, text: s.providers[e.provider]?.lead.name ?? e.name, color: e.appearance.outfitColor }));
+  const out: CounterUse[] = leads.map((e) => ({ index: e.desk!, text: s.providers[e.provider]?.lead.name ?? e.name, color: crestFor(e.provider).color }));
   const free = Array.from({ length: COUNTERS }, (_, i) => i).find((i) => !leads.some((e) => e.desk === i));
   if (free !== undefined && list(s.providers).some((p) => !leads.some((e) => e.provider === p.id))) out.push({ index: free, text: leads.length ? 'Connect another tool' : 'Connect a tool', color: '#c9d2dd', free: true });
   return out;

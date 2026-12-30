@@ -5,6 +5,7 @@ import { useOffice } from '../../state/office.ts';
 import { attempt, openEmployee, openSettings } from '../../state/ui.ts';
 import { Button, Choice, Empty, cx } from '../kit.tsx';
 import { Note, Section } from '../parts.tsx';
+import { ToolIcon } from '../portrait.tsx';
 
 type Measure = 'cost' | 'tokens';
 const tokensOf = (b: UsageBucket): number => b.usage.inputTokens + b.usage.outputTokens + b.usage.cacheReadTokens + b.usage.cacheWriteTokens;
@@ -41,7 +42,7 @@ export default function UsagePage() {
           <Section title={measure === 'cost' ? 'Estimated cost per day' : 'Tokens per day'}><Columns items={byDay} m={measure} limit={measure === 'cost' && budget ? budget / 30 : null} /></Section>
           <div className="grid items-start gap-8 lg:grid-cols-2">
             <Section title="By employee"><Bars items={r.byEmployee} m={measure} onPick={(id) => useOffice.getState().employees[id] && openEmployee(id, 'work')} /></Section>
-            <Section title="By provider"><Bars items={r.byProvider} m={measure} /></Section>
+            <Section title="By AI"><Bars items={r.byProvider} m={measure} crests /></Section>
           </div>
           {t.longest.length > 0 && <Section title="Longest tasks"><ul className="grid max-w-[44rem]">{t.longest.map((x) => <li key={x.taskId} className="flex justify-between gap-4 border-b border-rule py-1.5 last:border-0"><span className="min-w-0 truncate">{x.title}</span><span className="shrink-0 tabular-nums text-ink2">{formatDuration(x.ms)}</span></li>)}</ul></Section>}
           <details className="max-w-[60rem]">
@@ -117,7 +118,7 @@ function Tip({ x, y, title, b }: { x: number; y: number; title: string; b: Usage
   );
 }
 
-function Bars({ items, m, onPick }: { items: UsageBucket[]; m: Measure; onPick?: (key: string) => void }) {
+function Bars({ items, m, onPick, crests }: { items: UsageBucket[]; m: Measure; onPick?: (key: string) => void; crests?: boolean }) {
   const [all, setAll] = useState(false), [at, setAt] = useState<string | null>(null);
   const ranked = useMemo(() => [...items].sort((a, b) => valueOf(b, m) - valueOf(a, m)), [items, m]);
   const max = valueOf(ranked[0]!, m) || 1, shown = all ? ranked : ranked.slice(0, 8);
@@ -127,7 +128,7 @@ function Bars({ items, m, onPick }: { items: UsageBucket[]; m: Measure; onPick?:
         const v = valueOf(b, m);
         return (
           <div key={b.key} tabIndex={0} aria-label={`${b.label}: ${show(v, m)}`} onPointerEnter={() => setAt(b.key)} onPointerLeave={() => setAt(null)} onFocus={() => setAt(b.key)} onBlur={() => setAt(null)} className="relative grid grid-cols-[minmax(5.5rem,9rem)_1fr] items-center gap-3 rounded py-1 outline-offset-1">
-            {onPick ? <button type="button" className="truncate text-left hover:underline" onClick={() => onPick(b.key)}>{b.label}</button> : <span className="truncate">{b.label}</span>}
+            {onPick ? <button type="button" className="truncate text-left hover:underline" onClick={() => onPick(b.key)}>{b.label}</button> : <span className="flex min-w-0 items-center gap-1.5">{crests && <ToolIcon id={b.key} />}<span className="truncate">{b.label}</span></span>}
             <span className="flex items-center gap-2">
               <span className="h-4 rounded-r-[4px]" style={{ width: `max(2px, calc((100% - 5rem) * ${v / max}))`, background: 'var(--c-chart)', opacity: at === null || at === b.key ? 1 : 0.55 }} />
               <span className="shrink-0 text-[14.5px] tabular-nums">{show(v, m)}{m === 'cost' && b.costIncomplete ? '+' : ''}</span>

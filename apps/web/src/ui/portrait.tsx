@@ -1,6 +1,7 @@
 import { memo } from 'react';
-import type { Appearance, Head } from '@agentverse/shared';
+import { crestFor, randomAppearance, type Appearance, type Head } from '@agentverse/shared';
 import { useOffice } from '../state/office.ts';
+import { Crest, CrestArt } from './crest.tsx';
 
 const shade = (hex: string, k: number): string => {
   const n = parseInt(hex.slice(1), 16);
@@ -74,23 +75,94 @@ function ThingHead({ head, color }: { head: Exclude<Head, 'person'>; color: stri
           {grin('#33220f', 26.4)}
         </>
       );
+    case 'globe':
+      return (
+        <>
+          <path d="M17 36.500h14" stroke="#a9772f" strokeWidth="2.200" strokeLinecap="round" />
+          <path d="M24 32v4" stroke="#a9772f" strokeWidth="1.800" />
+          <path d="M34.500 8.500A15 15 0 0 1 24 33.500" stroke="#d6a24a" strokeWidth="1.500" fill="none" />
+          <circle cx="24" cy="19.500" r="13" fill={shade(color, 0.55)} />
+          <path d="M14 13c3-2 6-1 6.500 1.500S17 17 17.500 19.500 14 23 12 21.500c-1.500-3-.5-6.500 2-8.500zM29 24c2-1.500 5-.5 5 1s-2.500 5-4.500 5-3-4-.5-6zM27 7.500c3 .5 6 3 7 5.500-2 1-4 0-5.500-1s-3-2.5-1.500-4.500z" fill={shade(color, 0.05)} />
+          {wideEyes(19)}
+          {grin('#10261c', 25)}
+        </>
+      );
+    case 'lens':
+      return (
+        <>
+          <rect x="20" y="31" width="8" height="5" fill="#2a3040" />
+          <rect x="18" y="14" width="12" height="7" rx="1.500" fill={shade(color, -0.25)} />
+          {[15, 33].map((x) => (
+            <g key={x}>
+              <circle cx={x} cy="19" r="10.500" fill={color} />
+              <circle cx={x} cy="19" r="7.600" fill="#18203a" />
+              <path d={`M${x - 5.5} 16a6.500 6.500 0 0 1 4-3.500`} stroke="#ffffff" strokeOpacity=".5" strokeWidth="1.200" fill="none" strokeLinecap="round" />
+            </g>
+          ))}
+          {eyes('#c9ffd8', 19.5, 9)}
+          <rect x="15.500" y="28.500" width="17" height="6" rx="3" fill={shade(color, 0.6)} />
+          {grin('#10261c', 30)}
+        </>
+      );
+    case 'visor':
+      return (
+        <>
+          <rect x="20" y="31" width="8" height="5" fill="#2a3040" />
+          <path d="M9.500 22C9.500 11.500 16 6 24 6s14.500 5.500 14.500 16v5c0 3-2 5.500-5 5.500h-19c-3 0-5-2.500-5-5.500z" fill={shade(color, 0.7)} />
+          <path d="M12 17.500c3-3 21-3 24 0 1 2.500 0 8.500-3.500 9.500-3 .8-5.500-1-8.500-1s-5.500 1.800-8.500 1C12 26 11 20 12 17.500z" fill="#141b2e" />
+          <path d="M14.500 18.500c2-1.300 5-1.800 8-1.900" stroke="#ffffff" strokeOpacity=".45" strokeWidth="1.300" fill="none" strokeLinecap="round" />
+          <rect x="6.500" y="17" width="4" height="9" rx="2" fill={color} />
+          <rect x="37.500" y="17" width="4" height="9" rx="2" fill={color} />
+          {eyes('#8fe3ff', 21.5)}
+          {grin('#f2f4f7', 27.500)}
+        </>
+      );
+    case 'braces':
+      return (
+        <>
+          <rect x="20" y="31" width="8" height="5" fill="#2a3040" />
+          <rect x="13" y="9" width="22" height="23" rx="3" fill="#1c2233" />
+          <g fill="none" stroke={color} strokeWidth="2.600" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M11 6.500c-3 0-4 1.500-4 4v6c0 2.500-1.500 4-3.500 4 2 0 3.500 1.500 3.500 4v6c0 2.500 1 4 4 4" />
+            <path d="M37 6.500c3 0 4 1.500 4 4v6c0 2.500 1.500 4 3.500 4-2 0-3.500 1.500-3.500 4v6c0 2.500-1 4-4 4" />
+          </g>
+          {eyes('#ffd9ad', 18.5)}
+          {grin('#ffd9ad', 24.500)}
+        </>
+      );
+    case 'plug':
+      return (
+        <>
+          <path d="M24 33c0 5-8 3-9 8" stroke="#2a3040" strokeWidth="2.400" fill="none" strokeLinecap="round" />
+          <rect x="16" y="3" width="3.600" height="10" rx="1" fill="#c3cad4" />
+          <rect x="28.400" y="3" width="3.600" height="10" rx="1" fill="#c3cad4" />
+          <rect x="11" y="10" width="26" height="24" rx="10" fill={color} />
+          <rect x="14" y="13" width="20" height="18" rx="7.500" fill="#f4ecdb" />
+          {wideEyes(20)}
+          {grin('#33220f', 25.500)}
+        </>
+      );
   }
 }
 
-/** The sign of a tool: the thing its lead at the front desk has for a head. */
-export function ToolIcon({ id, size = 18, className = '' }: { id: string; size?: number; className?: string }) {
-  const p = useOffice((s) => s.providers[id]);
-  if (!p || p.lead.head === 'person') return null;
-  return (
-    <svg viewBox="5 2 38 37" width={size} height={size} className={`shrink-0 ${className}`} role="img" aria-label={p.label}>
-      <title>{p.label}</title>
-      <ThingHead head={p.lead.head} color={p.lead.color} />
-    </svg>
-  );
+/** Who stands for a tool at the front desk: the figure with the thing for a head, wearing its crest. */
+export function LeadPortrait({ id, size = 44, className = '' }: { id: string; size?: number; className?: string }) {
+  const lead = useOffice((s) => s.providers[id]?.lead);
+  if (!lead) return null;
+  return <Portrait look={{ ...randomAppearance(id), head: lead.head, outfitColor: crestFor(id).color }} tool={id} size={size} className={className} />;
 }
 
+/** The crest of a tool, named after the tool itself. */
+export function ToolIcon({ id, size = 18, className = '' }: { id: string; size?: number; className?: string }) {
+  const label = useOffice((s) => s.providers[id]?.label);
+  return label ? <Crest tool={id} size={size} label={label} className={className} /> : null;
+}
+
+/** The crest sits in the lower right corner of a badge photo. */
+const corner = (tool: string | undefined) => tool && <g transform="translate(29 29) scale(0.75)"><CrestArt tool={tool} /></g>;
+
 /** The same person as in the office, as a badge photo. */
-export const Portrait = memo(function Portrait({ look: a, size = 40, className = '' }: { look: Appearance; size?: number; className?: string }) {
+export const Portrait = memo(function Portrait({ look: a, size = 40, className = '', tool }: { look: Appearance; size?: number; className?: string; /** Which tool they run on, shown as a crest. */ tool?: string | undefined }) {
   const hair = a.hairColor, dark = shade(hair, -0.25), skin = a.skin, low = shade(skin, -0.13);
   const long = a.hair === 'long' || a.hair === 'bob';
   if (a.head && a.head !== 'person') return (
@@ -99,6 +171,7 @@ export const Portrait = memo(function Portrait({ look: a, size = 40, className =
       <path d="M6 48c1-8 8-10.500 18-10.500S41 40 42 48z" fill={a.outfitColor} />
       <path d="M18.500 38l5.500 7 5.500-7z" fill="#f2f4f7" />
       <ThingHead head={a.head} color={a.outfitColor} />
+      {corner(tool)}
     </svg>
   );
   return (
@@ -160,6 +233,7 @@ export const Portrait = memo(function Portrait({ look: a, size = 40, className =
           <rect x="32.200" y="18.500" width="4" height="7" rx="1.800" fill="#2a2f3b" />
         </g>
       )}
+      {corner(tool)}
     </svg>
   );
 });

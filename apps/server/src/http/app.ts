@@ -14,15 +14,17 @@ import {
   approvalDecisionSchema, baseName, commandSchema, credentialsSchema, departmentSchema, employeeCreateSchema, employeePatchSchema, floorSchema, foundSessionSchema, meetingSchema, messageSchema, planSchema, projectPatchSchema,
   projectSchema, providerConfigSchema, reviewSchema, roomCreateSchema, roomSchema, sessionCreateSchema, sessionStartSchema, settingsPatchSchema, setupSchema, speakSchema, suggestSchema, taskActionSchema, taskCreateSchema,
   taskPatchSchema, userSchema,
-  type AgentFile, type ApiError, type CommandAction, type Role, type Snapshot, type Suggestion, type User,
+  type AgentFile, type ApiError, type CommandAction, type Role, type SaidFound, type Snapshot, type Suggestion, type User,
 } from '@agentverse/shared';
 import { atLeast } from '../auth/auth.ts';
 import { isLoopback } from '../config.ts';
 import { eventFromRow } from '../events/live.ts';
 import { AppError, badRequest, notFound } from '../lib/errors.ts';
+import { matchPaths, relativeTo, walk } from '../lib/files.ts';
 import type { Office } from '../office.ts';
 import { classify } from '../orchestration/artifacts.ts';
 import { MAX_ATTACHMENT } from '../orchestration/attachments.ts';
+import { snippetAround, transcriptOf } from '../sessions/transcript.ts';
 import { Voice } from '../voice/voice.ts';
 import { Hub } from './hub.ts';
 
@@ -211,6 +213,19 @@ export async function createApp(office: Office): Promise<App> {
     return rows.map(eventFromRow).reverse();
   });
 
+  /** Looks through everything that was said, newest first. */
+  route('GET', '/api/search', 'viewer', async (req): Promise<SaidFound[]> => {
+    const words = z.object({ q: z.string().max(200).default('') }).parse(req.query).q.trim().split(/\s+/).filter((w) => w.length > 1).slice(0, 6);
+    if (!words.length) return [];
+    const rows = await office.db.query<{ seq: string | number; at: string; type: string; employee_id: string; session_id: string | null; title: string | null; text: string; who: string | null }>(
+      `SELECT e.seq, e.at, e.type, e.employee_id, e.session_id, s.title, e.body->>'text' AS text, e.body->'from'->>'kind' AS who FROM events e LEFT JOIN agent_sessions s ON s.id = e.session_id
+       WHERE e.type IN ('message.sent','message.reply') AND e.employee_id IS NOT NULL AND e.body->>'text' ILIKE ALL($1::text[]) ORDER BY e.seq DESC LIMIT 30`,
+      // What is typed is searched for as it is: % and _ are not wildcards.
+      [words.map((w) => `%${w.replace(/[\\%_]/g, '\\$&')}%`)],
+    );
+    return rows.map((r) => ({ seq: Number(r.seq), at: r.at, employeeId: r.employee_id, sessionId: r.session_id, title: r.title ?? '', mine: r.type === 'message.sent' && r.who === 'ceo', snippet: snippetAround(r.text, words[0]!) }));
+  }, { max: 120 });
+
   route('POST', '/api/rooms', 'manager', async (req) => people.addRoom(roomCreateSchema.parse(req.body)));
   route('PUT', '/api/rooms', 'manager', async (req) => people.savePlan(planSchema.parse(req.body)));
   route('PATCH', '/api/rooms/:id', 'manager', async (req) => people.editRoom(id(req), patchOf(roomSchema, req.body) as never));
@@ -268,6 +283,29 @@ export async function createApp(office: Office): Promise<App> {
     return s;
   });
   route('GET', '/api/employees/:id/sessions', 'viewer', async (req) => sessions.sessionsOf(id(req)));
+  /** Files of their folder, for naming one with @ in a message. Only those who may send messages see them. */
+  route('GET', '/api/employees/:id/files', 'manager', async (req) => {
+    const { q } = z.object({ q: z.string().max(200).default('') }).parse(req.query);
+    const e = await people.employee(id(req)), s = e.sessionId ? await store.sessions.get(e.sessionId) : null;
+    // A connected session may work somewhere else than the folder of the office.
+    const dir = s?.cwd ?? (await sessions.workspaceFor(e));
+    const all = await walk(dir, { limit: 4000 });
+    return matchPaths(all.map((f) => relativeTo(dir, f.path)), q, 12);
+  });
+  /** One conversation as a Markdown file. */
+  route('GET', '/api/employees/:id/export', 'viewer', async (req, reply) => {
+    const e = await people.employee(id(req));
+    const { session } = z.object({ session: z.uuid().optional() }).parse(req.query);
+    const wanted = session ?? e.sessionId, s = wanted ? await store.sessions.get(wanted) : null;
+    if (!s || s.employeeId !== e.id) throw notFound('That conversation');
+    // The newest rows count if a conversation is longer than this.
+    const rows = await office.db.query(`SELECT * FROM events WHERE session_id = $1 AND type IN ('message.sent','message.reply','tool.started','tool.ended','file.changed','approval.decided','turn.ended','notice') ORDER BY seq DESC LIMIT 20000`, [s.id]);
+    const title = s.title || `Conversation with ${e.name}`;
+    const text = transcriptOf(rows.map(eventFromRow).reverse(), { title, name: e.name, tool: office.registry.get(s.provider).label, model: s.model });
+    reply.header('content-type', 'text/markdown; charset=utf-8');
+    reply.header('content-disposition', disposition(`${title.replace(/[^\p{L}\p{N} _-]+/gu, ' ').trim().slice(0, 60) || 'conversation'}.md`, false));
+    return reply.send(text);
+  });
   route('POST', '/api/employees/:id/session-title', 'manager', async (req) => sessions.rename(id(req), z.object({ title: z.string().trim().min(1, 'Enter a title').max(120) }).parse(req.body).title));
   route('POST', '/api/employees/:id/past', 'viewer', async (req) => ({ imported: await sessions.loadPast(id(req)) }));
   route('POST', '/api/employees/:id/compact', 'manager', async (req) => sessions.compact(id(req)));

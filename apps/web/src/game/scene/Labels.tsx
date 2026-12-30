@@ -135,7 +135,7 @@ const Tag = memo(function Tag({ id, quip }: { id: string; quip: string }) {
       <p className="tag-name">
         <StatusIcon status={e.status} lead={e.role === 'lead'} />
         <b>{e.name}</b>
-        {e.role !== 'lead' && <ToolIcon id={e.provider} size={15} />}
+        <ToolIcon id={e.provider} size={17} />
         <span>{tone === 'busy' && e.statusDetail ? oneLine(e.statusDetail, 46) : statusLabel(e)}{e.helpers?.length ? `, ${e.helpers.length === 1 ? 'one subagent' : `${e.helpers.length} subagents`}` : ''}</span>
       </p>
     </div>

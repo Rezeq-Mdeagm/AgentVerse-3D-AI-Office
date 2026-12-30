@@ -265,6 +265,32 @@
     border: 0;
     padding: 0;
   }
+  .prose-agent .code-box {
+    position: relative;
+  }
+  .prose-agent .code-copy {
+    position: absolute;
+    top: 0.35em;
+    right: 0.35em;
+    font-size: 12px;
+    line-height: 1;
+    padding: 0.4em 0.6em;
+    border-radius: 4px;
+    color: #dbe4f3;
+    background: #2a3550;
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+  .prose-agent .code-box:hover .code-copy,
+  .prose-agent .code-copy:focus-visible {
+    opacity: 1;
+  }
+  /* A finger cannot hover, so the button is always there for it. */
+  @media (hover: none) {
+    .prose-agent .code-copy {
+      opacity: 0.9;
+    }
+  }
   .prose-agent table {
     display: block;
     overflow-x: auto;
@@ -324,6 +350,17 @@
   }
 }
 
+/* Windows and notes come up softly instead of just appearing. */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+    scale: 0.985;
+  }
+}
+.rise-in {
+  animation: rise-in 0.18s ease-out;
+}
 @keyframes busy {
   50% {
     opacity: 0.35;

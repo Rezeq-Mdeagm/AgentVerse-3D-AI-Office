@@ -19,7 +19,7 @@ npm install
 npm start
 ```
 
-Open <http://localhost:4300>, create your account and walk in. If you have used Claude Code or Codex on this computer, your sessions are already there.
+Open <http://localhost:4300>, create your account and walk in. If you have used Claude Code or Codex on this computer, your sessions are already there. Chrome and Edge can install the page as an app with its own window, from the address bar.
 
 **On Windows** you can skip all of that. Open [windows/AgentVerse.cmd](windows/AgentVerse.cmd), choose **Download raw file** at the top right and double-click the file. It gets what is missing, starts the office and opens it. Next time it also brings the latest version. Windows may ask first whether you trust the file.
 
@@ -54,9 +54,13 @@ Open **Settings, Tools and keys**. Every tool there shows honestly whether it is
 | **Codex** | Two buttons: one installs it, one signs you in with your ChatGPT account. A Codex you already have is used as it is | All sessions of Codex on this computer |
 | **Claude API** | [Anthropic API key](https://platform.claude.com/settings/keys) | AgentVerse runs the tools itself and keeps the sessions |
 | **OpenAI API** | [OpenAI API key](https://platform.openai.com/api-keys) | The same |
+| **Gemini API** | [Gemini API key](https://aistudio.google.com/apikey) | The same |
+| **Gemini CLI** | Install it and sign in once, or use the Gemini API key | Its conversations go on after a restart |
+| **GitHub Copilot CLI**, **OpenCode** | Install the program and sign in once | The same |
+| **Another agent (ACP)** | The command that starts it, in `ACP_COMMAND` | The same |
 | **Other** | The address of a server that speaks the OpenAI protocol, for example Ollama, LM Studio, vLLM or OpenRouter | The same |
 
-Chats on claude.ai and chatgpt.com, and sessions that run in the cloud, are not stored on your computer. They cannot be shown here. [More about each tool](docs/AGENTS.md)
+ChatGPT is in the office through **Codex**, which signs in with your ChatGPT account, or through the **OpenAI API**. Chats on claude.ai, chatgpt.com and gemini.google.com, and sessions that run in the cloud, are not stored on your computer. They cannot be shown here. [More about each tool](docs/AGENTS.md)
 
 ## Things to do
 
@@ -64,13 +68,19 @@ Chats on claude.ai and chatgpt.com, and sessions that run in the cloud, are not 
 
 **Go on with a session.** Whatever began in a terminal continues here with your next message. If it is still open somewhere else, you can watch it, and take it over when you want.
 
+**Ask a council.** Put one question to several AIs at once, for example Claude, Codex and Gemini. Each answers on its own, the answers stand side by side, and one click lets whoever had the best one do it.
+
+**Type as in a terminal.** `/report`, `/stop`, `/compact`, `/model`, `/effort`, `/council` and `/meeting` work in every chat, and `@` names a file of that person's folder. Commands the office does not know go to the agent unchanged.
+
+**Keep a conversation.** Open the line above a chat and save the whole conversation as a Markdown file. Code in a reply has its own Copy button.
+
 **Hire somebody with one sentence.** Write what they should do. A name and a job title are suggested from that. You can also hire the agents you already have in your `.claude/agents` folder.
 
 **Decide how hard they think.** Model and effort can be set for a person, for a session, or for a single task.
 
 **Give them files.** Attach them to a message or a task, paste a screenshot, or drop files on somebody in the office.
 
-**See everything in one list.** The page **Sessions** has every session on this computer, sorted by folder, with a search. Which ones get a desk by themselves is up to you.
+**See everything in one list.** The page **Sessions** has every session on this computer, sorted by folder. Its search also finds words that were said in conversations held here. Which ones get a desk by themselves is up to you.
 
 **Move the walls.** Add rooms and floors, move them, give them another colour or name.
 

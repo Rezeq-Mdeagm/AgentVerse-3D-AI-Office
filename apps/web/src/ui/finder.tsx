@@ -25,7 +25,7 @@ export function useFinder(text: string, max = 8): Found[] {
     const q = text.trim().toLowerCase(), places = { rooms, floors, meetings }, many = Object.keys(floors).length > 1;
     const start = (n: string) => (q && n.toLowerCase().startsWith(q) ? 0 : 1);
     const people = list(s).filter((e) => has(q, e.name, e.title, placeText(e, places))).sort((a, b) => start(a.name) - start(b.name) || byNeed(tone)(a, b))
-      .map((e): Found => ({ key: e.id, picture: <Portrait look={e.appearance} size={30} />, label: e.name, note: `${placeText(e, places)}: ${e.title}`, run: () => visit(e.id) }));
+      .map((e): Found => ({ key: e.id, picture: <Portrait tool={e.provider} look={e.appearance} size={30} />, label: e.name, note: `${placeText(e, places)}: ${e.title}`, run: () => visit(e.id) }));
     const where = list(rooms).filter((r) => has(q, r.name)).sort((a, b) => start(a.name) - start(b.name) || a.name.localeCompare(b.name))
       .map((r): Found => ({ key: r.id, picture: <span className="grid size-[30px] shrink-0 place-items-center rounded-md text-white" style={{ background: r.color }}><Icon name="building" size={18} /></span>, label: r.name, note: many ? (floors[r.floorId]?.name ?? 'Room') : 'Room', run: () => visitRoom(r.id) }));
     const up = many ? floorsOf({ floors }).filter((f) => has(q, f.name)).map((f): Found => ({ key: f.id, picture: <span className="grid size-[30px] shrink-0 place-items-center rounded-md bg-pen text-on-pen"><Icon name="floors" size={18} /></span>, label: f.name, note: 'Floor', run: () => ride(f.id) })) : [];

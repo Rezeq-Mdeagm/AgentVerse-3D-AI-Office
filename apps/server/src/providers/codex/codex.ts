@@ -1,4 +1,4 @@
-import type { ModelOption, ProviderCapabilities, ProviderInfo } from '@agentverse/shared';
+import { crestFor, type ModelOption, type ProviderCapabilities, type ProviderInfo } from '@agentverse/shared';
 import { isLoopback, type Config } from '../../config.ts';
 import { AppError, errorMessage } from '../../lib/errors.ts';
 import type { Log } from '../../lib/log.ts';
@@ -23,7 +23,7 @@ export class CodexProvider implements AgentProvider {
   readonly label = 'Codex';
   readonly description = 'Runs OpenAI’s Codex on this computer, with your ChatGPT plan, your own settings and your AGENTS.md files.';
   readonly docsUrl = 'https://developers.openai.com/codex';
-  readonly lead = { name: 'Codex', head: 'book' as const, color: '#94405c' };
+  readonly lead = { name: 'Codex', head: 'book' as const, color: crestFor('codex').color };
   readonly fields: AgentProvider['fields'] = ['defaultModel'];
   readonly capabilities: ProviderCapabilities = { tools: true, interrupt: true, pause: false, resumeSessions: true, attachExisting: true, observe: false, switchModel: true, effort: true, rename: true, compact: true, approvals: true, asides: true, webSearch: true };
   private readonly config: Config;

@@ -130,6 +130,30 @@ describe('the API', () => {
     expect((await call('GET', url.replace(/\/[^/]+\/index/, '/bad-signature/index'))).status).toBe(403);
   });
 
+  it('gives one conversation as a file, and only one that belongs to that person', async () => {
+    const cookie = await setup();
+    const e = (await call('POST', '/api/employees', { name: 'Alex', title: 'Dev', provider: 'scripted', autonomy: 'full' }, cookie)).body;
+    expect((await call('GET', `/api/employees/${e.id}/export`, undefined, cookie)).status).toBe(404);
+    const t = (await call('POST', '/api/tasks', { title: 'Go', employeeId: e.id }, cookie)).body;
+    await o.until('done', async () => (await o.store.tasks.get(t.id))?.status === 'done');
+    await o.live.settled();
+    const file = await call('GET', `/api/employees/${e.id}/export`, undefined, cookie);
+    expect(file.status).toBe(200);
+    expect(file.headers.get('content-type')).toContain('text/markdown');
+    expect(file.headers.get('content-disposition')).toMatch(/^attachment; /);
+    expect(file.body).toContain('Alex, on');
+    // The same words can be found again, and % is a letter like any other.
+    const found = (await call('GET', '/api/search?q=new%20task', undefined, cookie)).body;
+    expect(found[0]).toMatchObject({ employeeId: e.id, mine: true });
+    expect(found[0].snippet).toContain('New task');
+    expect((await call('GET', '/api/search?q=%25%25', undefined, cookie)).body).toEqual([]);
+    expect((await call('GET', '/api/search?q=new')).status).toBe(401);
+    const other = (await call('POST', '/api/employees', { name: 'Sarah', title: 'Dev', provider: 'scripted' }, cookie)).body;
+    const session = (await o.store.employees.get(e.id))!.sessionId;
+    expect((await call('GET', `/api/employees/${other.id}/export?session=${session}`, undefined, cookie)).status).toBe(404);
+    expect((await call('GET', `/api/employees/${e.id}/export`)).status).toBe(401);
+  });
+
   it('says plainly when a control cannot work', async () => {
     const cookie = await setup();
     const e = (await call('POST', '/api/employees', { name: 'Alex', title: 'Dev', provider: 'scripted' }, cookie)).body;
@@ -166,7 +190,7 @@ describe('the live connection', () => {
     const s = (snap as { snapshot: Snapshot }).snapshot;
     expect(s.rooms.map((r) => r.kind)).toEqual(['lobby', 'ceo', 'meeting', 'kitchen', 'recreation']);
     expect(s.floors).toMatchObject([{ name: 'Ground floor', level: 0 }]);
-    expect(s.providers.map((p) => p.id)).toEqual(['claude-agent', 'codex', 'anthropic', 'openai', 'compatible', 'scripted']);
+    expect(s.providers.map((p) => p.id)).toEqual(['claude-agent', 'codex', 'anthropic', 'openai', 'gemini', 'gemini-cli', 'copilot', 'opencode', 'acp', 'compatible', 'scripted']);
     const e = (await call('POST', '/api/employees', { name: 'Alex', title: 'Dev', provider: 'scripted', autonomy: 'full' }, cookie)).body;
     a.ws.send(JSON.stringify({ t: 'watch', employeeIds: [e.id] }));
     await call('POST', '/api/tasks', { title: 'Go', employeeId: e.id }, cookie);

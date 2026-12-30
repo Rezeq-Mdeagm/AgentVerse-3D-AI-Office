@@ -35,7 +35,7 @@ export type Dialog =
   | { kind: 'room'; floorId?: string }
   | { kind: 'task'; employeeId?: string; projectId?: string; taskId?: string; files?: File[] }
   | { kind: 'project'; id?: string }
-  | { kind: 'meeting'; ids?: string[]; topic?: string }
+  | { kind: 'meeting'; ids?: string[]; topic?: string; council?: boolean }
   | { kind: 'connect'; employeeId: string }
   | { kind: 'letgo'; employeeId: string };
 
@@ -127,7 +127,7 @@ export const openSettings = (tab: string): void => {
 
 let top = 10;
 let seq = 1;
-const SIZE: Record<WindowKind, [number, number]> = { employee: [460, 640], monitor: [760, 520], artifact: [860, 640], meeting: [520, 600] };
+const SIZE: Record<WindowKind, [number, number]> = { employee: [460, 640], monitor: [760, 520], artifact: [860, 640], meeting: [660, 640] };
 const same = (a: Win, k: WindowKind, ref: string, m?: MonitorId) => a.kind === k && a.ref === ref && (k !== 'monitor' || a.monitor === m);
 
 /** Opens a window, or brings it to the front when it is open already. */

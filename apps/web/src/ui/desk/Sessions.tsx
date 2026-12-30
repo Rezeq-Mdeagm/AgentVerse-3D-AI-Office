@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { oneLine, type Employee, type FolderSessions, type FoundSession, type Library } from '@agentverse/shared';
+import { oneLine, type Employee, type FolderSessions, type FoundSession, type Library, type SaidFound } from '@agentverse/shared';
 import { api } from '../../net/api.ts';
 import { useCanManage, useOffice } from '../../state/office.ts';
 import { visit, visitRoom } from '../../state/stage.ts';
-import { attempt, openEmployee, openSettings, problem, useUi } from '../../state/ui.ts';
+import { attempt, openEmployee, openSettings, problem, toast, useUi } from '../../state/ui.ts';
 import { Ago, Button, Empty, IconButton, StatusIcon, cx, useNow } from '../kit.tsx';
 import { Portrait, ToolIcon } from '../portrait.tsx';
 
@@ -33,11 +33,12 @@ export default function SessionsPage() {
   }, [first]);
   const q = find.trim().toLowerCase();
   const folders = useMemo(() => (lib?.folders ?? []).map((f) => ({ f, shown: f.sessions.filter((s) => (!tool || s.provider === tool) && (!q || q.split(/\s+/).every((w) => `${s.title} ${s.cwd ?? ''} ${s.gitBranch ?? ''} ${s.id}`.toLowerCase().includes(w)))) })).filter((x) => x.shown.length || (!q && !tool && x.f.roomId)), [lib, q, tool]);
+  const said = useSaid(q);
   const total = lib?.folders.reduce((n, f) => n + f.sessions.length, 0) ?? 0, tools = [...new Set(lib?.folders.flatMap((f) => f.sessions.map((s) => s.provider)) ?? [])];
   return (
     <div className="grid max-w-[74rem] gap-4">
       <div className="flex flex-wrap items-center gap-2" role="search">
-        <input type="search" aria-label="Find a session" placeholder="Title, folder, branch or ID" className="field w-72!" value={find} onChange={(e) => setFind(e.target.value)} />
+        <input type="search" aria-label="Find a session" placeholder="Title, folder, branch, ID or words said" className="field w-80! max-w-full!" value={find} onChange={(e) => setFind(e.target.value)} />
         {tools.length > 1 && <select aria-label="Tool" className={cx('field w-auto!', tool && 'border-pen!')} value={tool} onChange={(e) => setTool(e.target.value)}><option value="">All tools</option>{tools.map((t) => <option key={t} value={t}>{providers[t]?.label ?? t}</option>)}</select>}
         <span className="text-ink2">{lib ? `${total} ${total === 1 ? 'session' : 'sessions'} in ${lib.folders.length} ${lib.folders.length === 1 ? 'folder' : 'folders'}` : ''}</span>
         {may && (
@@ -50,9 +51,54 @@ export default function SessionsPage() {
       <p className="text-[14.5px] text-ink2">{settings.showSessions ? `The latest ${settings.sessionsPerRoom} sessions of every folder sit at a desk in its room, when they are not older than ${settings.sessionDays} days. The others are here, one click away from a desk. ` : 'Sessions only get a desk when you give them one. '}{may && <button type="button" className="text-pen underline" onClick={() => openSettings('sessions')}>Change that</button>}</p>
       {!lib && <p className="text-ink2" role="status">Looking for sessions…</p>}
       {lib && !lib.folders.length && <Empty title="No sessions on this computer yet">Work with Claude Code or Codex in a folder, or start a session here. It appears by itself.</Empty>}
-      {lib && lib.folders.length > 0 && !folders.length && <Empty title="No session fits"><Button small onClick={() => (setFind(''), setTool(''))}>Show all</Button></Empty>}
+      {lib && lib.folders.length > 0 && !folders.length && !said.length && <Empty title="No session fits"><Button small onClick={() => (setFind(''), setTool(''))}>Show all</Button></Empty>}
+      {said.length > 0 && <Said found={said} />}
       {folders.map(({ f, shown }) => <Folder key={f.path ?? 'none'} f={f} shown={shown} all={!!q} may={may} />)}
     </div>
+  );
+}
+
+/** What was said with these words, in any conversation. Asked a moment after you stop typing. */
+function useSaid(q: string): SaidFound[] {
+  const [found, setFound] = useState<SaidFound[]>([]);
+  useEffect(() => {
+    if (q.length < 3) return setFound([]);
+    let on = true;
+    const t = setTimeout(() => void api.search(q).then((r) => on && setFound(r), () => on && setFound([])), 250);
+    return () => {
+      on = false;
+      clearTimeout(t);
+    };
+  }, [q]);
+  return found;
+}
+
+function Said({ found }: { found: SaidFound[] }) {
+  const people = useOffice((s) => s.employees);
+  const open = (f: SaidFound, e: Employee) => {
+    openEmployee(e.id, 'talk');
+    if (f.sessionId && f.sessionId !== e.sessionId) toast({ tone: 'plain', title: 'That was in an earlier conversation', body: `${f.title || 'Without a title'}. Open the line above the chat to go back to it.`, employeeId: e.id }, 8000);
+  };
+  return (
+    <section aria-label="Said in conversations" className="overflow-hidden rounded-lg border border-rule bg-sheet">
+      <h2 className="border-b border-rule bg-well px-4 py-2 text-[17px]">Said in conversations</h2>
+      <ul className="divide-y divide-rule">
+        {found.map((f) => {
+          const e = people[f.employeeId];
+          return (
+            <li key={f.seq}>
+              <button type="button" disabled={!e} onClick={() => e && open(f, e)} className="flex w-full items-start gap-3 px-4 py-2 text-left enabled:hover:bg-pen-soft">
+                {e ? <Portrait tool={e.provider} look={e.appearance} size={30} /> : <span className="size-[30px] shrink-0" />}
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline justify-between gap-3 text-[13.5px] text-ink2"><span className="truncate">{f.mine ? `You, to ${e?.name ?? 'someone who left'}` : (e?.name ?? 'Someone who left')}{f.title ? ` in ${f.title}` : ''}</span><Ago at={f.at} /></span>
+                  <span className="line-clamp-2 break-words">{f.snippet}</span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -98,7 +144,7 @@ function Who({ e }: { e: Employee }) {
   return (
     <div className="flex items-center gap-1">
       <button type="button" onClick={() => openEmployee(e.id)} title={oneLine(e.statusDetail || e.title, 160)} className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-well">
-        <span className="relative"><Portrait look={e.appearance} size={30} /><span className="absolute -bottom-1 -right-1 rounded-full ring-2 ring-sheet"><StatusIcon status={e.status} size={16} /></span></span>
+        <span className="relative"><Portrait tool={e.provider} look={e.appearance} size={30} /><span className="absolute -right-1 -top-1 rounded-full ring-2 ring-sheet"><StatusIcon status={e.status} size={16} /></span></span>
         <b className="font-head font-medium">{e.name}</b>
       </button>
       <IconButton icon="walk" label={`Go to ${e.name}`} onClick={() => visit(e.id)} />

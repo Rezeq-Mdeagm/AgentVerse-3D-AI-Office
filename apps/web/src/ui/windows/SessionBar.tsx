@@ -64,6 +64,7 @@ function Conversations({ e, s, may, sumUp }: { e: Employee; s: SessionRecord | u
           {sumUp && <Button small icon="squeeze" title="Sums up the conversation, so there is room again" onClick={sumUp}>Sum up</Button>}
         </div>
       )}
+      {s && <a className="inline-flex items-center gap-1 justify-self-start text-[14px] text-pen underline" href={api.exportUrl(e.id, s.id)} download><Icon name="download" size={16} />Save this conversation as a file</a>}
       {others.length > 0 && (
         <div className="grid gap-1">
           <h3 className="text-[15px]">Earlier conversations</h3>

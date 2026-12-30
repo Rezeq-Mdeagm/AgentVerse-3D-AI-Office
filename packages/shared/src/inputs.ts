@@ -198,6 +198,8 @@ export const meetingSchema = z.object({
   participantIds: z.array(id).min(2, 'Pick at least two people').max(8),
   projectId: id.nullable().default(null),
   rounds: z.number().int().min(1).max(4).default(2),
+  /** In a council everybody answers on their own, so you can compare what different agents say. */
+  kind: z.enum(['talk', 'council']).default('talk'),
 });
 
 export const providerConfigSchema = z.object({
