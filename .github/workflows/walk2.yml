@@ -1,0 +1,37 @@
+# Temporary: records the short walk for the demo video and keeps it on this branch.
+name: Demo walk, lighter (temporary)
+on:
+  push:
+    branches: [claude/agentverse-shots]
+    paths: [.github/workflows/walk2.yml]
+permissions:
+  contents: write
+concurrency:
+  group: demo-walk-2
+  cancel-in-progress: true
+jobs:
+  walk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - name: Record
+        shell: bash
+        run: |
+          set -o pipefail
+          rm -rf walk-output-fast && mkdir walk-output-fast
+          node --import tsx e2e/demo/walk-fast.ts 2>&1 | tee walk-output-fast/run.txt
+      - name: Keep it on this branch
+        if: always()
+        shell: bash
+        run: |
+          git config user.name Claude && git config user.email noreply@anthropic.com
+          git add -f walk-output-fast || exit 0
+          git commit -q -m "Temporary: the recorded walk" || exit 0
+          git pull -q --rebase && git push -q

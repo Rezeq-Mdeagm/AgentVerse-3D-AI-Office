@@ -21,3 +21,6 @@ export const QUALITY: Record<Quality, QualitySettings> = {
   high: { dpr: 1.5, shadow: 2048, ao: true, bloom: true, screens: 12, screenScale: 1, detail: 1, outside: 1, antialias: true },
   ultra: { dpr: 2, shadow: 4096, ao: true, bloom: true, screens: 24, screenScale: 1.5, detail: 1.5, outside: 1, antialias: true },
 };
+
+// Temporary, on the recording branch only: a lighter picture for machines without a graphics card.
+if ((globalThis as { avFast?: boolean }).avFast) QUALITY.high = { ...QUALITY.high, ao: false, bloom: false };
