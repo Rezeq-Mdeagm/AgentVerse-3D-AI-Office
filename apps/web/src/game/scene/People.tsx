@@ -11,7 +11,7 @@ import { ball, box, cyl, join, ring } from '../kit/geo.ts';
 import { surfaceMaterial } from '../kit/materials.ts';
 import { toLocal, updateActors } from '../engine/actors.ts';
 import { rig } from '../engine/camera.ts';
-import { balls, bursts, confetti, flecks, moveBalls, movePlanes, planes } from '../engine/fun.ts';
+import { balls, bursts, confetti, flecks, moveBalls, movePlanes, planes, react } from '../engine/fun.ts';
 import { input } from '../engine/input.ts';
 import { findTarget, sameTarget } from '../engine/interact.ts';
 import { Player } from '../engine/player.ts';
@@ -92,6 +92,25 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
       }
     }
   }), []);
+
+  // A badge is for you. A party is for somebody who did well, such as the one with the best answer of a council.
+  useEffect(() => {
+    const badge = () => game.player && confetti(new THREE.Vector3(game.player.pos.x, game.player.pos.y + 2, game.player.pos.z), 60, 0.8);
+    const party = (ev: Event) => {
+      const id = (ev as CustomEvent<string>).detail, a = game.actors.get(id);
+      if (!a) return;
+      const at = new THREE.Vector3(a.pos.x, a.headY + 0.3, a.pos.z);
+      confetti(at, 140);
+      sound('cheer', at, id);
+      react(id, 'praise');
+    };
+    window.addEventListener('agentverse:badge', badge);
+    window.addEventListener('agentverse:party', party);
+    return () => {
+      window.removeEventListener('agentverse:badge', badge);
+      window.removeEventListener('agentverse:party', party);
+    };
+  }, []);
 
   useFrame(({ camera }, raw) => {
     const dt = Math.min(raw, 0.08) * game.pace, p = game.player;

@@ -359,12 +359,12 @@ const firstOfEach = (people: Employee[]): string[] => people.filter((e) => e.rol
 
 function MeetingForm({ ids, about, council }: { ids: string[]; about: string; council: boolean }) {
   const all = useOffice((s) => s.employees), projects = useNamed('projects');
-  const [v, set] = useState(() => ({ topic: about, who: ids.length || !council ? ids : firstOfEach(list(useOffice.getState().employees)), projectId: null as string | null, rounds: 2, council }));
+  const [v, set] = useState(() => ({ topic: about, who: ids.length || !council ? ids : firstOfEach(list(useOffice.getState().employees)), projectId: null as string | null, rounds: 2, council, blind: false }));
   const people = useMemo(() => list(all).sort((a, b) => a.name.localeCompare(b.name)), [all]);
   const n = v.who.length;
   return (
     <DialogForm title={v.council ? 'Ask a council' : 'Call a meeting'} action={v.council ? 'Ask them all' : 'Start the meeting'} disabled={n < 2} onSubmit={async () => {
-      const m = await api.meeting({ topic: v.topic, participantIds: v.who, projectId: v.projectId, rounds: v.rounds, kind: v.council ? 'council' : 'talk' });
+      const m = await api.meeting({ topic: v.topic, participantIds: v.who, projectId: v.projectId, rounds: v.rounds, kind: v.council ? 'council' : 'talk', blind: v.council && v.blind });
       openWindow('meeting', m.id);
     }}>
       <div role="radiogroup" aria-label="How they answer" className="grid grid-cols-2 gap-2">
@@ -378,6 +378,7 @@ function MeetingForm({ ids, about, council }: { ids: string[]; about: string; co
       </div>
       <p className="text-[14.5px] text-ink2">{v.council ? 'Everyone answers the same question from their own session. Every answer is a real request, so it uses tokens.' : 'Each person speaks from their own session and hears what the others said. Every turn is a real request, so it uses tokens.'}</p>
       <Field label={v.council ? 'What is the question?' : 'What is it about?'}>{(id) => <textarea id={id} className="field min-h-18" autoFocus required maxLength={500} value={v.topic} onChange={(e) => set({ ...v, topic: e.target.value })} />}</Field>
+      {v.council && <Switch checked={v.blind} onChange={(blind) => set({ ...v, blind })} label="Blind comparison" hint="Hides who wrote which answer until you have chosen the best one." />}
       <fieldset className="grid gap-1.5">
         <legend className="mb-1 font-head text-[15px] font-medium">Who takes part? {n < 2 ? 'Pick at least two.' : `${n} of 8`}</legend>
         <div className="grid max-h-60 gap-1 overflow-y-auto">

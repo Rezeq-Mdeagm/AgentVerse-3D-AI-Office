@@ -1,6 +1,6 @@
 import type {
   AgentEvent, AgentFile, Approval, ApprovalDecision, Artifact, ArtifactVersion, Attachment, CommandAction, CommandPlan, CommandResult, CompanySettings, Department, Employee, EmployeeCreate, EmployeePatch, Floor, FormerEmployee,
-  FoundSession, Library, Meeting, MessageInput, ModelOption, Project, ProviderInfo, ReviewStatus, Room, RoomInput, RoomKind, SaidFound, SessionCreate, SessionRecord, SessionStart, Suggestion, SwitchInput, Task, TaskCreate, TaskPatch, UsageReport, User,
+  FoundSession, Library, Meeting, MessageInput, ModelOption, Project, ProviderInfo, ReviewStatus, Room, RoomInput, RoomKind, SaidFound, Score, SessionCreate, SessionRecord, SessionStart, Suggestion, SwitchInput, Task, TaskCreate, TaskPatch, UsageReport, User,
   VoiceOptions,
 } from '@agentverse/shared';
 
@@ -126,8 +126,10 @@ export const api = {
   removeTask: (id: string) => del(`/api/tasks/${id}`),
   taskAction: (id: string, action: 'start' | 'cancel' | 'retry' | 'approve' | 'request_changes' | 'prioritise', note?: string) => post<Task>(`/api/tasks/${id}/action`, { action, ...(note ? { note } : {}) }),
   decide: (id: string, b: ApprovalDecision) => post<Approval>(`/api/approvals/${id}`, b),
-  meeting: (b: { topic: string; participantIds: string[]; projectId?: string | null; rounds?: number; kind?: Meeting['kind'] }) => post<Meeting>('/api/meetings', b),
+  meeting: (b: { topic: string; participantIds: string[]; projectId?: string | null; rounds?: number; kind?: Meeting['kind']; blind?: boolean }) => post<Meeting>('/api/meetings', b),
   endMeeting: (id: string) => post(`/api/meetings/${id}/end`),
+  bestAnswer: (id: string, employeeId: string | null) => post<Meeting>(`/api/meetings/${id}/best`, { employeeId }),
+  scores: () => get<Score[]>('/api/scores'),
   markRead: (ids: string[] | 'all') => post('/api/notifications/read', { ids }),
   interpret: (text: string) => post<CommandPlan>('/api/command/interpret', { text }),
   execute: (actions: CommandAction[]) => post<CommandResult[]>('/api/command/execute', { actions }),

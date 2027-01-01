@@ -94,6 +94,10 @@ function use(u: Usable): void {
       input.release();
       go('desk', 'floor');
       return;
+    case 'scores':
+      input.release();
+      go('desk', 'meetings');
+      return;
     case 'meeting':
       input.release();
       useUi.setState({ dialog: { kind: 'meeting' } });

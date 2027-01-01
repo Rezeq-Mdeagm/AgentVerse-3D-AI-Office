@@ -10,6 +10,32 @@ const eye = new THREE.Vector3(), look = new THREE.Vector3(), dir = new THREE.Vec
 const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
 
+/** How far back the view can go before a wall, or a big piece of furniture, is in the way. Plants and lamps do not count: the view would jump at each of them. */
+function free(from: THREE.Vector3, d: THREE.Vector3, far: number, walls: boolean): number {
+  let best = far;
+  for (const s of game.world!.solids) {
+    if (walls !== s.h > 2.5 || (!walls && (s.h < 0.5 || s.h > 1.2 || (s.x1 - s.x0 < 0.7 && s.z1 - s.z0 < 0.7)))) continue;
+    // Where the way back enters and leaves it. First its height, because most of the time the view passes above.
+    const top = (walls ? 2.95 : s.h + 0.12) - from.y, rise = -d.y, gap = walls ? 0.14 : 0.08;
+    let a = 0.4, b = best;
+    if (Math.abs(rise) < 1e-5) {
+      if (top < 0) continue;
+    } else if (rise > 0) b = Math.min(b, top / rise);
+    else a = Math.max(a, top / rise);
+    for (const [at, step, lo, hi] of [[from.x, -d.x, s.x0 - gap, s.x1 + gap], [from.z, -d.z, s.z0 - gap, s.z1 + gap]] as const) {
+      if (Math.abs(step) < 1e-5) {
+        if (at < lo || at > hi) a = Infinity;
+        continue;
+      }
+      const t0 = (lo - at) / step, t1 = (hi - at) / step;
+      a = Math.max(a, Math.min(t0, t1));
+      b = Math.min(b, Math.max(t0, t1));
+    }
+    if (a < b) best = Math.max(0.5, a - 0.16);
+  }
+  return best;
+}
+
 /** Follows the player, looks through their eyes, over the whole office, or at one desk. */
 export class CameraRig {
   yaw = Math.PI / 2;
@@ -148,9 +174,10 @@ export class CameraRig {
         right.crossVectors(dir, up).normalize();
         look.copy(this.smooth).addScaledVector(right, -0.42);
         look.y += p.seat ? 1.12 : 1.42;
-        // In front of a wall at once, and back again without haste.
-        const room = usePrefs.getState().walls === 'up' ? this.free(look, dir, this.near) : this.near;
-        this.arm = room < this.arm ? room : Math.min(this.near, this.arm + (room - this.arm) * (1 - Math.exp(-4.5 * dt)));
+        // In front of a wall at once, in front of furniture quickly, and back again without haste.
+        const wall = usePrefs.getState().walls === 'up' ? free(look, dir, this.near, true) : this.near, room = free(look, dir, wall, false);
+        if (wall < this.arm) this.arm = Math.min(wall, this.arm === Infinity ? room : wall);
+        this.arm = Math.min(this.near, this.arm + (room - this.arm) * (1 - Math.exp(-(room < this.arm ? 15 : 4.5) * dt)));
         eye.copy(look).addScaledVector(dir, -this.arm);
         eye.y = Math.max(0.35, eye.y);
         fov = 52 + hurry * 4.5;
@@ -171,26 +198,6 @@ export class CameraRig {
     }
   }
 
-  /** With full-height walls the camera must stay on this side of them: how far back it can go. */
-  private free(from: THREE.Vector3, d: THREE.Vector3, far: number): number {
-    let best = far;
-    for (const s of game.world!.solids) {
-      if (s.h <= 2) continue;
-      // Where the way back enters and leaves this stretch of wall.
-      let a = 0.4, b = best;
-      for (const [at, step, lo, hi] of [[from.x, -d.x, s.x0 - 0.14, s.x1 + 0.14], [from.z, -d.z, s.z0 - 0.14, s.z1 + 0.14]] as const) {
-        if (Math.abs(step) < 1e-5) {
-          if (at < lo || at > hi) a = Infinity;
-          continue;
-        }
-        const t0 = (lo - at) / step, t1 = (hi - at) / step;
-        a = Math.max(a, Math.min(t0, t1));
-        b = Math.min(b, Math.max(t0, t1));
-      }
-      if (a < b && from.y - d.y * a < 2.95) best = Math.max(0.5, a - 0.16);
-    }
-    return best;
-  }
   /** Swings to the side of you and somebody else, so both can be seen. `screens` is the way a desk faces, `y` the height where it happens. */
   watch(x: number, y: number, z: number, seconds = 0, screens: number | null = null): void {
     const mode = useGame.getState().mode, p = game.player!.pos, to = Math.atan2(x - p.x, z - p.z);

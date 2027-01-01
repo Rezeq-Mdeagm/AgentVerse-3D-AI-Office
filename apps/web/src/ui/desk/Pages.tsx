@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { PRIORITY_LABEL, describeEvent, isStory, oneLine, type AgentEvent, type EventType, type Project, type Task, type TaskStatus } from '@agentverse/shared';
+import { PRIORITY_LABEL, describeEvent, isStory, oneLine, wayName, type AgentEvent, type EventType, type Project, type Task, type TaskStatus } from '@agentverse/shared';
 import { api } from '../../net/api.ts';
 import { list, useCanManage, useOffice } from '../../state/office.ts';
+import { useScores } from '../../state/scores.ts';
 import { ask, attempt, openEmployee, openWindow, toast, useUi } from '../../state/ui.ts';
+import { Crest } from '../crest.tsx';
 import { Ago, Button, Choice, Empty, IconButton, cx, useNow } from '../kit.tsx';
 import { Fact, PersonLink, Section, useNamed } from '../parts.tsx';
 import { Portrait } from '../portrait.tsx';
@@ -190,12 +192,35 @@ export function ActivityPage() {
 
 /* ---------- meetings ---------- */
 
+/** Which AI gave the answers you liked best. */
+function Scoreboard({ judged }: { judged: boolean }) {
+  const scores = useScores((s) => s.scores), max = scores[0]?.wins ?? 0;
+  if (!scores.length) return judged ? <p className="text-ink2">Open a council and choose the best answer. This page then shows which AI you like best.</p> : null;
+  return (
+    <Section title="Whose answers you liked best">
+      <table className="w-full max-w-[40rem]">
+        <thead className="sr-only"><tr><th>AI</th><th>Best answers</th><th>Councils</th></tr></thead>
+        <tbody>
+          {scores.map((s) => (
+            <tr key={s.provider} title={`${wayName(s.provider)}: ${s.wins} of ${s.councils} ${s.councils === 1 ? 'council' : 'councils'}`}>
+              <th scope="row" className="w-[12rem] py-1 pr-3 text-left font-normal"><span className="flex min-w-0 items-center gap-2"><Crest tool={s.provider} size={22} /><span className="truncate">{wayName(s.provider)}</span></span></th>
+              <td className="py-1"><span className="flex items-center gap-2"><span className="h-4 rounded-r-[4px]" style={{ width: max && s.wins ? `calc((100% - 2rem) * ${s.wins / max})` : 2, background: 'var(--c-chart)' }} /><span className="text-[15px] tabular-nums">{s.wins}</span></span></td>
+              <td className="w-[7.5rem] py-1 pl-2 text-right text-[14px] text-ink2">of {s.councils} {s.councils === 1 ? 'council' : 'councils'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Section>
+  );
+}
+
 export function MeetingsPage() {
   const all = useOffice((s) => s.meetings), people = useOffice((s) => s.employees), may = useCanManage();
   const items = useMemo(() => list(all).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [all]);
   return (
     <div className="grid max-w-[60rem] gap-4">
       {may && <div className="flex justify-end gap-2"><Button small icon="people" onClick={() => useUi.setState({ dialog: { kind: 'meeting', council: true } })}>Ask a council</Button><Button small look="primary" icon="plus" onClick={() => useUi.setState({ dialog: { kind: 'meeting' } })}>Call a meeting</Button></div>}
+      <Scoreboard judged={items.some((m) => m.kind === 'council' && m.status === 'ended')} />
       {!items.length && <Empty title="No meetings yet">In a meeting, agents hear each other. Each one speaks from its own session, and the first one sums up. A council asks them all the same question and puts the answers side by side.</Empty>}
       <ul className="grid gap-3">
         {items.map((m) => (

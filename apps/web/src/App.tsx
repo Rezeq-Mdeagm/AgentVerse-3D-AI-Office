@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { audio } from './audio/engine.ts';
 import { watchBadges } from './state/badges.ts';
 import { usePrefs } from './state/prefs.ts';
+import { watchScores } from './state/scores.ts';
 import { useUi } from './state/ui.ts';
 import { useNoStrayFiles } from './ui/attach.tsx';
 import { Desk } from './ui/desk/Desk.tsx';
@@ -53,6 +54,7 @@ function Inside() {
   useNoStrayFiles();
   useNews();
   useEffect(() => watchBadges(), []);
+  useEffect(() => watchScores(), []);
   return (
     <>
       {visited && (

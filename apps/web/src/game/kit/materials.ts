@@ -60,7 +60,8 @@ const cutaway = (low: number) => (shader: THREE.WebGLProgramParametersWithUnifor
   float limitY = ${low.toFixed(3)};
   float fullY = mvPosition.y;
   mvPosition.y = min( fullY, mix( fullY, limitY, aCut ) );
-  vTop = step( 0.5, normal.y );
+  // The edge that is left when a wall sinks is dark. Skirting boards keep their colour.
+  vTop = step( 0.5, normal.y ) * step( 0.25, fullY );
   mvPosition = modelViewMatrix * mvPosition;
   gl_Position = projectionMatrix * mvPosition;
 #ifdef USE_INSTANCING

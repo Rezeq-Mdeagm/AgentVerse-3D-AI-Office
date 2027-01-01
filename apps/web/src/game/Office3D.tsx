@@ -26,6 +26,7 @@ import { LabelMover, Labels } from './scene/Labels.tsx';
 import { Lights, MOODS, moodFor } from './scene/Lights.tsx';
 import { Outside } from './scene/Outside.tsx';
 import { Life } from './scene/People.tsx';
+import { Murals } from './scene/Mural.tsx';
 import { DeskScreens, WallScreens, ownScreenAt, screenAt } from './scene/Screens.tsx';
 import { LEVELS, QUALITY, drawnQuality, worthATry } from './scene/quality.ts';
 import { holdsFiles } from '../ui/attach.tsx';
@@ -181,6 +182,7 @@ function Stage() {
       <Lights mood={mood} quality={quality} plan={plan} />
       <Outside plan={plan} amount={quality.outside} mood={mood} level={floor?.level ?? 0} />
       <Building plan={plan} company={company} fonts={fonts} />
+      <Murals plan={plan} company={company} fonts={fonts} />
       <Furniture plan={plan} />
       <Desks plan={plan} detail={quality.detail} />
       <DeskScreens plan={plan} quality={quality} />

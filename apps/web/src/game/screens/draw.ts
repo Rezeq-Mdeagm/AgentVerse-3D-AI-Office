@@ -1,9 +1,11 @@
 import {
-  STATUS_TONE, baseName, describeEvent, isStory, formatDuration, formatTokens, formatUsd, languageOf, oneLine, statusLabel,
+  STATUS_TONE, baseName, crestFor, describeEvent, isStory, formatDuration, formatTokens, formatUsd, languageOf, oneLine, statusLabel, wayName,
   type AgentEvent, type Approval, type Artifact, type Employee, type StatusTone, type Task,
 } from '@agentverse/shared';
 import { api } from '../../net/api.ts';
 import { proposalOf, streamOf, useOffice, type Stream } from '../../state/office.ts';
+import { useScores } from '../../state/scores.ts';
+import { drawCrest } from '../kit/crest.ts';
 import type { WallScreen } from '../world/plan.ts';
 
 /* Paints the monitors. Everything on them comes from stored events, the live
@@ -345,7 +347,7 @@ function wrapTurns(turns: [string, string][], max: number): [string, string][] {
 
 export function paintWall(c: Ctx, screen: WallScreen, width: number, height: number): void {
   // Your own monitors are small, so everything on them is larger.
-  const zoom = screen.bare ? 1.42 : 1, w = width / zoom, h = height / zoom;
+  const zoom = screen.bare ? 1.42 : screen.kind === 'lobby' ? 1.3 : 1, w = width / zoom, h = height / zoom;
   const s = useOffice.getState();
   const meeting = screen.kind === 'meeting' ? Object.values(s.meetings).find((m) => m.roomId === screen.roomId && (m.status === 'active' || m.status === 'gathering')) : undefined;
   // An empty meeting room shows the task board.
@@ -372,6 +374,38 @@ export function paintWall(c: Ctx, screen: WallScreen, width: number, height: num
     });
     const usd = people.reduce((n, e) => n + e.stats.costUsd, 0), tok = people.reduce((n, e) => n + e.stats.inputTokens + e.stats.outputTokens, 0);
     text(c, `${formatTokens(tok)} tokens, about ${formatUsd(usd)}`, b.x, b.y + b.h - 2, { size: 16, color: FAINT });
+  } else if (kind === 'lobby') {
+    const b = frame(c, all, 'Today in the office', '#ffd23f', new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    const half = b.w * 0.52, row = 34, rows = Math.floor((b.h - 64) / row), right = b.x + half + 34;
+    // On the left who is busy or needs you. On the right whose answers you liked best.
+    const order: StatusTone[] = ['needs-you', 'trouble', 'busy'], now = people.filter((e) => order.includes(STATUS_TONE[e.status])).sort((p, q) => order.indexOf(STATUS_TONE[p.status]) - order.indexOf(STATUS_TONE[q.status]));
+    const today = new Date().toDateString(), done = tasks.filter((t) => t.status === 'done' && t.finishedAt && new Date(t.finishedAt).toDateString() === today).length;
+    text(c, now.length ? 'Busy right now' : 'Everybody is free', b.x, b.y + 20, { size: 22, weight: 700, font: HEADING });
+    now.slice(0, rows).forEach((e, i) => {
+      const y = b.y + 62 + i * row;
+      drawCrest(c, crestFor(e.provider), b.x, y - 20, 26);
+      pill(c, b.x + 36, y - 13, 12, 12, TONE[STATUS_TONE[e.status]]);
+      text(c, e.name, b.x + 56, y, { size: 19, weight: 600, max: 104 });
+      text(c, e.statusDetail || statusLabel(e), b.x + 168, y, { size: 17, color: DIM, max: half - 168 });
+    });
+    const say = (s: string, x: number, wide: number) => {
+      c.font = `400 19px ${SANS}`;
+      wrap(c, s, wide, 5).forEach((l, i) => text(c, l, x, b.y + 58 + i * 26, { size: 19, color: DIM }));
+    };
+    if (!now.length) say('Walk up to somebody, say hello and give them something to do.', b.x, half - 10);
+    text(c, `${done} ${done === 1 ? 'task' : 'tasks'} finished today`, b.x, b.y + b.h - 4, { size: 17, color: done ? TONE.done : FAINT });
+    c.fillStyle = LINE;
+    c.fillRect(b.x + half + 14, b.y, 1.5, b.h);
+    const { scores } = useScores.getState(), max = scores[0]?.wins || 1, wide = b.w - half - 34;
+    text(c, 'Best answers', right, b.y + 20, { size: 22, weight: 700, font: HEADING });
+    scores.slice(0, rows + 1).forEach((x, i) => {
+      const y = b.y + 62 + i * row, from = right + 166, room = wide - 166 - 28;
+      drawCrest(c, crestFor(x.provider), right, y - 20, 26);
+      text(c, wayName(x.provider), right + 36, y, { size: 19, weight: 600, max: 124 });
+      pill(c, from, y - 14, x.wins ? Math.max(6, (room * x.wins) / max) : 3, 14, '#6fb3ff', 3);
+      text(c, String(x.wins), from + (x.wins ? Math.max(6, (room * x.wins) / max) : 3) + 9, y, { size: 18, weight: 600 });
+    });
+    if (!scores.length) say('Ask several AIs the same question and choose the best answer. Their scores appear here.', right, wide);
   } else if (kind === 'projects') {
     const b = frame(c, all, 'Projects and tasks', '#6fb3ff', `${tasks.filter((t) => t.status === 'running').length} running`);
     const cols: [string, Task['status'][], string][] = [['Waiting', ['queued', 'backlog', 'blocked'], DIM], ['Running', ['running'], TONE.busy], ['Review', ['review'], TONE['needs-you']], ['Done', ['done'], TONE.done]];

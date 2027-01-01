@@ -27,7 +27,7 @@ export interface Mood {
 }
 
 export const MOODS: Record<'day' | 'evening' | 'night', Mood> = {
-  day: { sun: '#fff1da', sunPower: 2.7, sunAt: [-9, 17, 10], fill: '#dbe9ff', ground: '#c8b8a4', fillPower: 0.85, env: 0.42, skyTop: '#6fb0ea', skyLow: '#dcecf8', grey: '#a9b7c5', fog: '#d6e7f4', grass: '#93b87a', lamps: 0, exposure: 0.92 },
+  day: { sun: '#fff1da', sunPower: 2.7, sunAt: [-9, 17, 10], fill: '#dbe9ff', ground: '#c8b8a4', fillPower: 0.85, env: 0.42, skyTop: '#4a9cf0', skyLow: '#cfe6f8', grey: '#a9b7c5', fog: '#d6e7f4', grass: '#93b87a', lamps: 0, exposure: 0.92 },
   evening: { sun: '#ffb070', sunPower: 2.3, sunAt: [-17, 8, 7], fill: '#c9c6ef', ground: '#b98a72', fillPower: 0.7, env: 0.34, skyTop: '#5b6cb4', skyLow: '#ffc9a0', grey: '#9a93a6', fog: '#f0c3a6', grass: '#8a9d6e', lamps: 0.55, exposure: 0.95 },
   night: { sun: '#8fa9e8', sunPower: 0.5, sunAt: [8, 18, -9], fill: '#5a6ea6', ground: '#3a3f57', fillPower: 0.55, env: 0.2, skyTop: '#0b1330', skyLow: '#2b3a68', grey: '#232c42', fog: '#1d2949', grass: '#31473f', lamps: 1, exposure: 1.05 },
 };

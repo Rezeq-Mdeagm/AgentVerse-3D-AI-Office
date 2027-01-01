@@ -63,6 +63,9 @@ export const WAYS: Record<string, Way> = {
   compatible: { name: 'Another server', by: 'with its address', kind: 'local' },
 };
 
+/** What a connection is called in lists and on boards. */
+export const wayName = (providerId: string): string => WAYS[providerId]?.name ?? providerId;
+
 export const familyOf = (providerId: string): Family | null => FAMILIES.find((f) => f.ids.includes(providerId)) ?? null;
 
 /** Names that mean one connection and no other. */

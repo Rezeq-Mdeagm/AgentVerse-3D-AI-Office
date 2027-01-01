@@ -8,6 +8,7 @@ import { CELL_H, CELL_W, deskData, paintDesk, paintWall } from '../screens/draw.
 import { SCREENS, SCREEN_H, SCREEN_W } from '../world/props.ts';
 import type { DeskPlace, WallScreen, WorldPlan } from '../world/plan.ts';
 import { game, useGame } from '../engine/state.ts';
+import { cuts } from './Building.tsx';
 import type { QualitySettings } from './quality.ts';
 
 const W = CELL_W * 2, H = CELL_H * 3;
@@ -204,7 +205,7 @@ export function WallScreens({ plan }: { plan: WorldPlan }) {
     const p = game.camera?.position;
     if (p) items.forEach(({ s }, i) => {
       const g = groups.current[i];
-      if (g) g.visible = p.y > 6 || (p.x - s.x) * Math.sin(s.yaw) + (p.z - s.z) * Math.cos(s.yaw) > 0;
+      if (g) g.visible = (s.group === undefined || (cuts.now[s.group] ?? 0) < 0.1) && (p.y > 6 || (p.x - s.x) * Math.sin(s.yaw) + (p.z - s.z) * Math.cos(s.yaw) > 0);
     });
   });
   return items.map((i, k) => (
