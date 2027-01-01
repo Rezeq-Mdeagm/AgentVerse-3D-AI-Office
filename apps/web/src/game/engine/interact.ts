@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { useOffice } from '../../state/office.ts';
 import { usePrefs } from '../../state/prefs.ts';
 import { floorIdOf, placeText } from '../../state/where.ts';
-import { go, openSettings, toast, useUi } from '../../state/ui.ts';
+import { connectAi, go, toast, useUi } from '../../state/ui.ts';
 import type { Usable } from '../world/plan.ts';
 import { rig } from './camera.ts';
 import { prank, throwPaper } from './fun.ts';
@@ -104,7 +104,7 @@ function use(u: Usable): void {
       return;
     case 'connect':
       input.release();
-      openSettings('agents');
+      connectAi();
       return;
     case 'printer':
       sound('paper', at);

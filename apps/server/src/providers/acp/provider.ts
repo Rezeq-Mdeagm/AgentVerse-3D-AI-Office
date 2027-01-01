@@ -155,7 +155,7 @@ export class AcpProvider implements AgentProvider {
 
   async open(ctx: SessionContext): Promise<AgentSession> {
     const found = await this.program();
-    if (!found) throw new AppError(409, `${this.label} was not found on this computer.`, { hint: 'Install it in the settings, under Tools and keys.' });
+    if (!found) throw new AppError(409, `${this.label} was not found on this computer.`, { hint: 'Install it in the settings, under Your AIs.' });
     const flag = this.preset.modelFlag;
     const launch = ctx.model && flag && SAFE_MODEL.test(ctx.model) ? { ...found, args: [...found.args, flag, ctx.model] } : found;
     const { env, hasKey } = await this.env();

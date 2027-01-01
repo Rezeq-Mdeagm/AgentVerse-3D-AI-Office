@@ -117,3 +117,29 @@ describe('another AI goes on with a conversation', () => {
     expect(told.gpt()).toContain('Remember the number seven.');
   });
 });
+
+describe('leads from an older version of the office', () => {
+  it('get the look and the name of today, unless you changed them yourself', async () => {
+    const gpt = await fakeOpenAi(() => ({ text: 'Hello.' })), env = { OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: `${gpt.url}/v1` };
+    const o = await testOffice({ env });
+    await o.registry.checkAll();
+    await o.seed({ companyName: 'Test Co' });
+    const lead = (await o.people.employees()).find((e) => e.role === 'lead' && e.provider === 'openai')!, now = o.registry.get('openai').lead;
+    expect(lead).toMatchObject({ name: now.name, appearance: { head: now.head, outfitColor: now.color } });
+
+    const old = { ...lead.appearance, outfitColor: '#1c82b8' };
+    await o.store.employees.update(lead.id, { name: 'OpenAI', title: 'OpenAI API lead', appearance: old });
+    await o.people.freshenLeads();
+    expect(await o.now(lead.id)).toMatchObject({ name: now.name, title: 'OpenAI API lead', appearance: { head: now.head, outfitColor: now.color } });
+
+    // A name of your own stays, and so does a colour of your own.
+    await o.store.employees.update(lead.id, { name: 'Ada', appearance: old });
+    await o.people.freshenLeads();
+    expect(await o.now(lead.id)).toMatchObject({ name: 'Ada', appearance: { outfitColor: now.color } });
+    await o.store.employees.update(lead.id, { appearance: { ...old, outfitColor: '#123456' } });
+    await o.people.freshenLeads();
+    expect(await o.now(lead.id)).toMatchObject({ name: 'Ada', appearance: { outfitColor: '#123456' } });
+    await o.close();
+    await gpt.close();
+  });
+});

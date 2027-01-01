@@ -693,7 +693,7 @@ const WINDOWS = process.platform === 'win32';
 const SIGN_IN = WINDOWS ? 'Open "Claude sign-in" in the folder AgentVerse\\windows' : 'Run "npm run claude" in the AgentVerse folder and type /login';
 
 function hintFor(text: string): string | undefined {
-  if (/not logged in|please run \/login|invalid api key|authentication|oauth|401/i.test(text)) return `${SIGN_IN}, or add an API key in the settings, under Tools and keys.`;
+  if (/not logged in|please run \/login|invalid api key|authentication|oauth|401/i.test(text)) return `${SIGN_IN}, or add an API key in the settings, under Your AIs.`;
   if (/ENOENT|not found|native binary/i.test(text)) return 'Claude Code could not be started. Run "npm install" again, or set CLAUDE_CODE_PATH.';
   if (/no conversation found/i.test(text)) return 'The stored conversation is gone. Start a new session.';
   return undefined;

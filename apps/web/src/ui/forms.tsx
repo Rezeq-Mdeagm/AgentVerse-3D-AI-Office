@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
 import {
-  AUTONOMY_LABEL, CLOTH_COLORS, COMMON_EFFORTS, FACIAL_HAIR, GLASSES, HAIR_COLORS, HAIR_STYLES, OUTFITS, SKIN_TONES, effortLabel, randomAppearance,
-  type Appearance, type Autonomy, type Employee, type ModelOption, type ProviderInfo, type VoiceProfile,
+  AUTONOMY_LABEL, CLOTH_COLORS, FACIAL_HAIR, GLASSES, HAIR_COLORS, HAIR_STYLES, OUTFITS, SKIN_TONES, effortLabel, randomAppearance,
+  type Appearance, type Autonomy, type Employee, type VoiceProfile,
 } from '@agentverse/shared';
 import { loadVoiceOptions, useVoice } from '../audio/voice.ts';
 import { api } from '../net/api.ts';
-import { list, useOffice } from '../state/office.ts';
+import { useOffice } from '../state/office.ts';
 import { usePrefs } from '../state/prefs.ts';
-import { attempt, openSettings } from '../state/ui.ts';
+import { attempt } from '../state/ui.ts';
+import { AiChip } from './ais.tsx';
 import { Button, Choice, Field, Slider, Switch, cx } from './kit.tsx';
-import { LeadPortrait, Portrait } from './portrait.tsx';
+import { effortsFor, useModels } from './models.ts';
 import { Note } from './parts.tsx';
+import { Portrait } from './portrait.tsx';
 
 /* ---------- how someone looks ---------- */
 
@@ -64,76 +66,35 @@ export function LookEditor({ value: a, onChange }: { value: Appearance; onChange
   );
 }
 
-/* ---------- which agent is behind someone ---------- */
+/* ---------- which model somebody uses ---------- */
 
-export const PROVIDER_STATE: Record<ProviderInfo['state'], string> = { ready: 'Ready', needs_setup: 'Needs setup', unavailable: 'Not available', error: 'Problem', checking: 'Checking' };
-export const stateColor = (p: ProviderInfo): string => (p.state === 'ready' ? 'text-marker' : p.state === 'checking' ? 'text-ink2' : 'text-stamp');
-
-/** Tools that work, first those that are ready. */
-export const useTools = (): ProviderInfo[] => {
-  const all = useOffice((s) => s.providers);
-  return list(all).sort((a, b) => Number(b.state === 'ready') - Number(a.state === 'ready'));
-};
-
-export function ProviderPick({ value, onChange, need }: { value: string; onChange: (id: string) => void; need?: (p: ProviderInfo) => boolean }) {
-  const all = useTools().filter((p) => p.id === value || !need || need(p)), ready = all.filter((p) => p.state === 'ready' || p.id === value), rest = all.filter((p) => !ready.includes(p));
-  const one = (p: ProviderInfo) => (
-    <label key={p.id} className={cx('flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2', p.id === value ? 'border-pen bg-pen-soft' : 'border-rule hover:bg-well')}>
-      <input type="radio" name="provider" className="mt-1.5 accent-pen" checked={p.id === value} onChange={() => onChange(p.id)} />
-      <LeadPortrait id={p.id} size={36} className="mt-0.5" />
-      <span className="min-w-0 flex-1">
-        <span className="flex flex-wrap items-baseline justify-between gap-x-3"><b className="font-head text-[15.5px] font-medium">{p.label}</b><span className={cx('text-[13.5px]', stateColor(p))}>{PROVIDER_STATE[p.state]}</span></span>
-        <span className="block text-[14px] text-ink2">{p.description}</span>
-        {p.id === value && p.state !== 'ready' && p.state !== 'checking' && <span className="mt-1 block text-[14px]">{p.detail} <button type="button" className="text-pen underline" onClick={() => openSettings('agents')}>Set it up</button></span>}
-      </span>
-    </label>
-  );
-  return (
-    <div role="radiogroup" aria-label="Runs on" className="grid gap-1.5">
-      {ready.map(one)}
-      {!ready.length && <Note tone="needs-you">No tool is connected yet. <button type="button" className="text-pen underline" onClick={() => openSettings('agents')}>Connect one</button></Note>}
-      {rest.length > 0 && <details><summary className="cursor-pointer text-[14.5px] text-ink2">Not connected yet: {rest.map((p) => p.label).join(', ')}</summary><div className="mt-1.5 grid gap-1.5">{rest.map(one)}</div></details>}
-    </div>
-  );
-}
-
-const models = new Map<string, ModelOption[]>();
-/** The models of a tool. Asked for once, and again when the tool has been set up. */
-export function useModels(provider: string): ModelOption[] | null {
-  const state = useOffice((s) => s.providers[provider]?.state);
-  const [all, setAll] = useState<ModelOption[] | null>(models.get(provider) ?? null);
-  useEffect(() => {
-    setAll(models.get(provider) ?? null);
-    if (state !== 'ready') return;
-    let on = true;
-    // Without the list everything still works, with the default model. So a failure here is no news.
-    api.models(provider).then((m) => (models.set(provider, m), on && setAll(m)), () => undefined);
-    return () => void (on = false);
-  }, [provider, state]);
-  return all;
-}
-/** The effort levels that fit a model. None at all when the model does not have them. */
-export function effortsFor(p: ProviderInfo | undefined, all: ModelOption[] | null, model: string | null): string[] {
-  if (!p?.capabilities.effort) return [];
-  const m = all?.find((x) => x.id === (model ?? p.defaultModel ?? 'default')) ?? (model ? undefined : all?.[0]);
-  return m ? (m.efforts ?? []) : COMMON_EFFORTS;
-}
-
+/** A list this long is looked through by typing, not by scrolling. */
+const LONG = 30;
 export function ModelPick({ provider, value, onChange }: { provider: string; value: string | null; onChange: (m: string | null) => void }) {
-  const p = useOffice((s) => s.providers[provider]), all = useModels(provider), [own, setOwn] = useState(false);
-  useEffect(() => setOwn(false), [provider]);
-  const known = !value || !all || all.some((m) => m.id === value);
-  const note = all?.find((m) => m.id === value)?.note;
+  const p = useOffice((s) => s.providers[provider]), all = useModels(provider), [own, setOwn] = useState(false), [find, setFind] = useState('');
+  useEffect(() => (setOwn(false), setFind('')), [provider]);
+  const known = !value || !all || all.some((m) => m.id === value), chosen = all?.find((m) => m.id === value);
+  const standard = p?.defaultModel ? `Default (${all?.find((m) => m.id === p.defaultModel)?.label ?? p.defaultModel})` : 'Default';
+  const back = <Button small onClick={() => (setOwn(false), onChange(null))}>Back to the list</Button>;
   return (
-    <Field label="Model" hint={note ?? (p?.state === 'ready' ? undefined : 'The list appears once the tool is set up.')}>
+    <Field label="Model" hint={chosen?.note ?? (p?.state === 'ready' ? undefined : 'The list appears once the AI is connected.')}>
       {(id) => (own || !known) ? (
         <div className="flex gap-2">
           <input id={id} className="field font-mono text-[14px]!" value={value ?? ''} placeholder="Model name, as the provider writes it" maxLength={120} onChange={(e) => onChange(e.target.value.trim() || null)} />
-          <Button small onClick={() => (setOwn(false), onChange(null))}>Back to the list</Button>
+          {back}
+        </div>
+      ) : all && all.length > LONG ? (
+        <div className="grid gap-1.5">
+          <p className="flex items-center gap-2 text-[15px]"><b className="min-w-0 truncate font-medium">{chosen?.label ?? standard}</b>{value && <button type="button" className="shrink-0 text-[14px] text-pen underline" onClick={() => onChange(null)}>Use the default</button>}</p>
+          <input id={id} type="search" className="field py-1.5!" placeholder={`Search in ${all.length} models`} value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} />
+          <ul className="max-h-44 overflow-y-auto rounded-md border border-rule py-1">
+            {all.filter((m) => find.toLowerCase().split(/\s+/).every((w) => `${m.label} ${m.id} ${m.note ?? ''}`.toLowerCase().includes(w))).slice(0, 120).map((m) => <li key={m.id}><button type="button" aria-pressed={m.id === value} className={cx('flex w-full items-baseline gap-3 px-3 py-1 text-left', m.id === value ? 'bg-pen-soft' : 'hover:bg-well')} onClick={() => onChange(m.id)}><span className="min-w-0 truncate">{m.label}</span>{m.note && <span className="ml-auto shrink-0 text-[13px] text-ink2">{m.note.length > 42 ? `${m.note.slice(0, 40)}…` : m.note}</span>}</button></li>)}
+          </ul>
+          <button type="button" className="justify-self-start text-[14px] text-pen underline" onClick={() => setOwn(true)}>Type the name of another model</button>
         </div>
       ) : (
         <select id={id} className="field" value={value ?? ''} onChange={(e) => (e.target.value === '…' ? setOwn(true) : onChange(e.target.value || null))}>
-          <option value="">{p?.defaultModel ? `Default (${p.defaultModel})` : 'Default'}</option>
+          <option value="">{standard}</option>
           {value && !all?.some((m) => m.id === value) && <option value={value}>{value}</option>}
           {all?.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
           <option value="…">Another model…</option>
@@ -165,7 +126,8 @@ export function QuickPicks({ e }: { e: Employee }) {
   const look = 'h-7.5 min-w-0 max-w-40 cursor-pointer truncate rounded-md border border-transparent bg-transparent pl-1.5 pr-1 font-head text-[14px] text-ink2 hover:border-rule hover:bg-sheet hover:text-ink';
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5" role="group" aria-label="How this conversation runs">
-      {p?.capabilities.switchModel && (
+      <AiChip e={e} small />
+      {p?.capabilities.switchModel && (all?.length ?? 0) <= LONG && (
         <select className={look} aria-label="Model" title="Model" value={e.model ?? ''} onChange={(x) => save({ model: x.target.value || null })}>
           <option value="">{p.defaultModel ? `Default model (${p.defaultModel})` : 'Default model'}</option>
           {e.model && !all?.some((m) => m.id === e.model) && <option value={e.model}>{e.model}</option>}

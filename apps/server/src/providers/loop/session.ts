@@ -277,7 +277,7 @@ export class LoopSession implements AgentSession {
 export function explain(e: unknown): string {
   const status = (e as { status?: number }).status;
   const msg = errorMessage(e).replace(/^\d{3}\s*/, '');
-  if (status === 401) return 'The API key was not accepted. Check it in the settings, under Tools and keys.';
+  if (status === 401) return 'The API key was not accepted. Check it in the settings, under Your AIs.';
   if (status === 403) return `The provider refused access: ${msg}`;
   if (status === 404) return `The model or address was not found: ${msg}`;
   if (status === 429) return `The provider's rate or spending limit was reached: ${msg}`;

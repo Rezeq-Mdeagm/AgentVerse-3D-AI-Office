@@ -47,7 +47,7 @@ export class AnthropicProvider implements AgentProvider {
 
   private async sdk(): Promise<Anthropic> {
     const apiKey = await this.settings.get('apiKey');
-    if (!apiKey) throw new AppError(409, 'No Anthropic API key is set.', { hint: 'Add one in the settings, under Tools and keys.' });
+    if (!apiKey) throw new AppError(409, 'No Anthropic API key is set.', { hint: 'Add one in the settings, under Your AIs.' });
     return new Anthropic({ apiKey, authToken: null, baseURL: (await this.settings.get('baseUrl')) ?? undefined, maxRetries: 3 });
   }
 
@@ -56,7 +56,7 @@ export class AnthropicProvider implements AgentProvider {
       return {
         state: 'needs_setup',
         detail: 'No API key yet.',
-        setup: ['Create a key at https://platform.claude.com/settings/keys', 'Enter it in the settings under Tools and keys, or put ANTHROPIC_API_KEY in the .env file and restart.'],
+        setup: ['Create a key at https://platform.claude.com/settings/keys', 'Enter it in the settings under Your AIs, or put ANTHROPIC_API_KEY in the .env file and restart.'],
       };
     }
     try {
@@ -105,7 +105,7 @@ export class OpenAiProvider implements AgentProvider {
   readonly label = 'OpenAI API';
   readonly description = 'GPT models through the OpenAI Responses API. AgentVerse runs the tools: files, commands and web search.';
   readonly docsUrl = 'https://developers.openai.com/api/docs';
-  readonly lead = { name: 'OpenAI', head: 'radio' as const, color: crestFor('openai').color };
+  readonly lead = { name: 'GPT API', head: 'radio' as const, color: crestFor('openai').color };
   readonly capabilities = LOOP;
   readonly fields: AgentProvider['fields'] = ['apiKey', 'defaultModel'];
   private readonly settings: ProviderSettings;
@@ -117,7 +117,7 @@ export class OpenAiProvider implements AgentProvider {
 
   async sdk(): Promise<OpenAI> {
     const apiKey = await this.settings.get('apiKey');
-    if (!apiKey) throw new AppError(409, 'No OpenAI API key is set.', { hint: 'Add one in the settings, under Tools and keys.' });
+    if (!apiKey) throw new AppError(409, 'No OpenAI API key is set.', { hint: 'Add one in the settings, under Your AIs.' });
     return new OpenAI({ apiKey, baseURL: (await this.settings.get('baseUrl')) ?? undefined, maxRetries: 3 });
   }
 
@@ -126,7 +126,7 @@ export class OpenAiProvider implements AgentProvider {
       return {
         state: 'needs_setup',
         detail: 'No API key yet.',
-        setup: ['Create a key at https://platform.openai.com/api-keys', 'Enter it in the settings under Tools and keys, or put OPENAI_API_KEY in the .env file and restart.'],
+        setup: ['Create a key at https://platform.openai.com/api-keys', 'Enter it in the settings under Your AIs, or put OPENAI_API_KEY in the .env file and restart.'],
       };
     }
     try {
@@ -175,7 +175,7 @@ export class GeminiProvider implements AgentProvider {
 
   private async api(): Promise<GeminiApi> {
     const apiKey = await this.settings.get('apiKey');
-    if (!apiKey) throw new AppError(409, 'No Gemini API key is set.', { hint: 'Add one in the settings, under Tools and keys.' });
+    if (!apiKey) throw new AppError(409, 'No Gemini API key is set.', { hint: 'Add one in the settings, under Your AIs.' });
     return new GeminiApi(apiKey, await this.settings.get('baseUrl'));
   }
 
@@ -188,7 +188,7 @@ export class GeminiProvider implements AgentProvider {
       return {
         state: 'needs_setup',
         detail: 'No API key yet.',
-        setup: ['Create a key at https://aistudio.google.com/apikey', 'Enter it in the settings under Tools and keys, or put GEMINI_API_KEY in the .env file and restart.'],
+        setup: ['Create a key at https://aistudio.google.com/apikey', 'Enter it in the settings under Your AIs, or put GEMINI_API_KEY in the .env file and restart.'],
       };
     }
     try {

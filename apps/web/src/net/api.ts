@@ -1,6 +1,6 @@
 import type {
   AgentEvent, AgentFile, Approval, ApprovalDecision, Artifact, ArtifactVersion, Attachment, CommandAction, CommandPlan, CommandResult, CompanySettings, Department, Employee, EmployeeCreate, EmployeePatch, Floor, FormerEmployee,
-  FoundSession, Library, Meeting, MessageInput, ModelOption, Project, ProviderInfo, ReviewStatus, Room, RoomInput, RoomKind, SaidFound, SessionCreate, SessionRecord, SessionStart, Suggestion, Task, TaskCreate, TaskPatch, UsageReport, User,
+  FoundSession, Library, Meeting, MessageInput, ModelOption, Project, ProviderInfo, ReviewStatus, Room, RoomInput, RoomKind, SaidFound, SessionCreate, SessionRecord, SessionStart, Suggestion, SwitchInput, Task, TaskCreate, TaskPatch, UsageReport, User,
   VoiceOptions,
 } from '@agentverse/shared';
 
@@ -99,6 +99,8 @@ export const api = {
   sessionsOf: (id: string) => get<SessionRecord[]>(`/api/employees/${id}/sessions`),
   /** Files in their folder that fit, for naming one in a message. */
   files: (id: string, q: string) => get<string[]>(`/api/employees/${id}/files?q=${encodeURIComponent(q)}`),
+  /** Another AI, or another model of the same one. Answers with whoever talks to you from now on. */
+  switchAi: (id: string, b: SwitchInput) => post<Employee>(`/api/employees/${id}/switch`, b),
   renameSession: (id: string, title: string) => post(`/api/employees/${id}/session-title`, { title }),
   /** Reads what was said before the session came into this office. */
   loadPast: (id: string) => post<{ imported: number }>(`/api/employees/${id}/past`),

@@ -34,6 +34,35 @@ export const FAMILIES: Family[] = [
 /** Every connection, in the same order. */
 export const PROVIDER_IDS: string[] = FAMILIES.flatMap((f) => f.ids);
 
+/** What sets a connection apart from the others of its family. */
+export interface Way {
+  name: string;
+  /** What you use it with, to be read after the name. */
+  by: string;
+  /** An account is a plan or a free sign-in. A key is paid by what you use. Local means: on your own computer. */
+  kind: 'account' | 'key' | 'local';
+}
+export const WAYS: Record<string, Way> = {
+  'claude-agent': { name: 'Claude Code', by: 'with your Claude plan', kind: 'account' },
+  anthropic: { name: 'Claude API', by: 'with an API key', kind: 'key' },
+  codex: { name: 'Codex', by: 'with your ChatGPT plan', kind: 'account' },
+  openai: { name: 'OpenAI API', by: 'with an API key', kind: 'key' },
+  antigravity: { name: 'Antigravity', by: 'with your Google account', kind: 'account' },
+  gemini: { name: 'Gemini API', by: 'with an API key', kind: 'key' },
+  'gemini-cli': { name: 'Gemini CLI', by: 'with an API key or a company licence', kind: 'account' },
+  copilot: { name: 'GitHub Copilot', by: 'with your Copilot plan', kind: 'account' },
+  opencode: { name: 'OpenCode', by: 'with the models it brings along', kind: 'account' },
+  'grok-cli': { name: 'Grok Build', by: 'with your Grok plan', kind: 'account' },
+  grok: { name: 'Grok API', by: 'with an API key', kind: 'key' },
+  deepseek: { name: 'DeepSeek API', by: 'with an API key', kind: 'key' },
+  mistral: { name: 'Mistral API', by: 'with an API key', kind: 'key' },
+  ollama: { name: 'Ollama', by: 'on your own computer', kind: 'local' },
+  openrouter: { name: 'OpenRouter', by: 'with one API key for all', kind: 'key' },
+  qwen: { name: 'Qwen Code', by: 'with the models you connect to it', kind: 'account' },
+  acp: { name: 'Another agent', by: 'with the command you set', kind: 'account' },
+  compatible: { name: 'Another server', by: 'with its address', kind: 'local' },
+};
+
 export const familyOf = (providerId: string): Family | null => FAMILIES.find((f) => f.ids.includes(providerId)) ?? null;
 
 /** Names that mean one connection and no other. */

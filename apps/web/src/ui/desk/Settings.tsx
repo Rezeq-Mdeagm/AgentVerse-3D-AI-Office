@@ -1,17 +1,18 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import type { CompanySettings, ProviderInfo, Role, User } from '@agentverse/shared';
+import { useEffect, useState } from 'react';
+import type { CompanySettings, Role, User } from '@agentverse/shared';
 import { browserCanListen, loadVoiceOptions, useVoice } from '../../audio/voice.ts';
 import { api } from '../../net/api.ts';
 import { isOwner, list, useCanManage, useOffice } from '../../state/office.ts';
 import { DEFAULT_KEYS, KEY_LABEL, keyName, setPref, usePrefs, type ActionKey, type Quality } from '../../state/prefs.ts';
 import { ask, attempt, toast, useUi } from '../../state/ui.ts';
 import { visit } from '../../state/stage.ts';
-import { LookEditor, PROVIDER_STATE, stateColor, useTools } from '../forms.tsx';
+import { AiBoard } from '../ais.tsx';
+import { LookEditor } from '../forms.tsx';
 import { Button, Choice, Field, IconButton, Meter, Slider, Switch, cx } from '../kit.tsx';
 import { Note, Section } from '../parts.tsx';
 import { LeadPortrait } from '../portrait.tsx';
 
-const TABS = [['agents', 'Tools and keys'], ['sessions', 'Sessions'], ['company', 'Company'], ['graphics', 'Graphics'], ['sound', 'Sound and voice'], ['controls', 'Controls'], ['people', 'Accounts'], ['me', 'You']] as const;
+const TABS = [['agents', 'Your AIs'], ['sessions', 'Sessions'], ['company', 'Company'], ['graphics', 'Graphics'], ['sound', 'Sound and voice'], ['controls', 'Controls'], ['people', 'Accounts'], ['me', 'You']] as const;
 
 export default function SettingsPage() {
   const tab = useUi((s) => s.settingsTab), owner = useOffice((s) => isOwner(s.user));
@@ -22,92 +23,18 @@ export default function SettingsPage() {
         {TABS.filter(([id]) => id !== 'people' || owner).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={id === now} onClick={() => useUi.setState({ settingsTab: id })} className={cx('min-h-9 shrink-0 whitespace-nowrap rounded-md px-3 text-left font-head text-[15.5px] font-medium', id === now ? 'bg-sheet text-ink shadow-[0_1px_2px_rgb(29_39_64/0.2)]' : 'text-ink2 hover:text-ink')}>{label}</button>)}
       </div>
       <div role="tabpanel" className="grid gap-7">
-        {now === 'agents' ? <Agents owner={owner} /> : now === 'sessions' ? <Sessions owner={owner} /> : now === 'company' ? <Company owner={owner} /> : now === 'graphics' ? <Graphics /> : now === 'sound' ? <Sounds /> : now === 'controls' ? <Controls /> : now === 'people' ? <People /> : <Me />}
+        {now === 'agents' ? <Agents /> : now === 'sessions' ? <Sessions owner={owner} /> : now === 'company' ? <Company owner={owner} /> : now === 'graphics' ? <Graphics /> : now === 'sound' ? <Sounds /> : now === 'controls' ? <Controls /> : now === 'people' ? <People /> : <Me />}
       </div>
     </div>
   );
 }
 
-/* ---------- providers ---------- */
+/* ---------- the AIs ---------- */
 
-function Agents({ owner }: { owner: boolean }) {
-  const all = useTools();
-  return (
-    <>
-      <p className="text-ink2">Every tool you connect gets its own lead at the front desk. You chat with them there, and they can call your employees. Sign-ins stay with the tools themselves. Keys are stored encrypted on your server and never sent to the browser.</p>
-      {all.map((p) => <Provider key={p.id} p={p} owner={owner} />)}
-    </>
-  );
+function Agents() {
+  const [family, setFamily] = useState<string | null>(null);
+  return <AiBoard family={family} onFamily={setFamily} />;
 }
-
-const CAN: [keyof ProviderInfo['capabilities'], string][] = [['tools', 'Files and commands'], ['approvals', 'Asks for permission'], ['effort', 'Can be told how hard to think'], ['interrupt', 'Can be interrupted'], ['pause', 'Can be paused between steps'], ['asides', 'Answers questions while working'], ['resumeSessions', 'Continues after a restart'], ['attachExisting', 'Brings its sessions into the office'], ['observe', 'Can watch sessions elsewhere'], ['switchModel', 'Changes the model while running'], ['compact', 'Sums up long conversations'], ['webSearch', 'Searches the web']];
-
-function Provider({ p, owner }: { p: ProviderInfo; owner: boolean }) {
-  const [v, setV] = useState<Record<string, string>>({}), may = useCanManage(), lead = useOffice((s) => list(s.employees).find((e) => e.role === 'lead' && e.provider === p.id));
-  /** The page where you sign in, when the browser did not let us open it. */
-  const [page, setPage] = useState<{ url: string | null; text: string } | null>(null);
-  useEffect(() => {
-    if (p.state === 'ready') setPage(null);
-  }, [p.state]);
-  const changed = p.fields.filter((f) => v[f.key] !== undefined && v[f.key] !== (f.secret ? '' : (f.value ?? '')));
-  const save = async (e: FormEvent) => {
-    e.preventDefault();
-    const r = await attempt(() => api.setProvider(p.id, Object.fromEntries(changed.map((f) => [f.key, v[f.key]!.trim()]))));
-    if (!r) return;
-    setV({});
-    toast(r.state === 'ready' ? { tone: 'done', title: `${r.label} is ready` } : { tone: 'trouble', title: `Saved, but ${r.label} is not ready`, body: r.detail }, 7000);
-  };
-  const prepare = async () => {
-    // The window has to be opened by the click itself. Later the browser would block it.
-    const win = p.action!.kind === 'signIn' ? window.open('about:blank', '_blank') : null;
-    const r = await attempt(() => api.prepare(p.id, p.action!.kind));
-    if (!r?.url || !win) win?.close();
-    else {
-      win.opener = null;
-      win.location.replace(r.url);
-    }
-    if (r) setPage(r);
-  };
-  const ready = p.state === 'ready';
-  return (
-    <section aria-label={p.label} className="grid gap-3 rounded-lg border border-rule bg-sheet p-4">
-      <header className="flex items-start gap-3">
-        <LeadPortrait id={p.id} size={52} />
-        <div className="min-w-0 flex-1"><h2 className="text-[19px]">{p.label}</h2><p className="text-ink2">{p.description}</p></div>
-        <span className={cx('font-head font-medium', stateColor(p))}>{PROVIDER_STATE[p.state]}</span>
-      </header>
-      <p className={ready || p.state === 'checking' ? '' : 'text-stamp'}>{p.detail}</p>
-      {p.limits.length > 0 && (
-        <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2" aria-label="How much of your plan is used">
-          {p.limits.map((l) => <li key={l.label} className="grid gap-1 text-[14.5px]"><span className="flex justify-between gap-2"><span>{l.label}</span><span className="tabular-nums text-ink2">{Math.round(l.usedPercent)}% used</span></span><Meter value={l.usedPercent} max={100} label={`${l.label}, used`} />{l.resetsAt && <span className="text-[13.5px] text-ink2">Starts over {new Date(l.resetsAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span>}</li>)}
-        </ul>
-      )}
-      {!ready && p.setup.length > 0 && <ol className="grid list-decimal gap-1 pl-5">{p.setup.map((s) => <li key={s}><Linked text={s} /></li>)}</ol>}
-      {!ready && p.action && owner && <div className="flex flex-wrap items-center gap-3"><Button look="primary" icon={p.action.kind === 'install' ? 'download' : 'link'} onClick={prepare}>{p.action.label}</Button><span className="min-w-0 flex-1 text-[14.5px] text-ink2">{p.action.note}</span></div>}
-      {page && !ready && <Note icon="link">{page.text}{page.url && <> <a className="break-all text-pen underline" href={page.url} target="_blank" rel="noreferrer">Open the page</a></>}</Note>}
-      {p.fields.length > 0 && owner && (
-        <form onSubmit={save} className="grid gap-3">
-          {p.fields.map((f) => (
-            <Field key={f.key} label={f.label} hint={f.secret && f.value ? <>A key is stored: {f.value}. <button type="button" className="underline" onClick={() => ask({ title: `Remove the key of ${p.label}?`, body: 'Employees on this tool stop working until there is a new key.', action: 'Remove key', danger: true, run: () => attempt(() => api.setProvider(p.id, { apiKey: null }), 'The key was removed').then(() => undefined) })}>Remove it</button></> : undefined}>
-              {(id) => <input id={id} className="field font-mono text-[14px]!" type={f.secret ? 'password' : 'text'} autoComplete="off" spellCheck={false} placeholder={f.secret && f.value ? 'Enter a new key to replace it' : f.placeholder} value={v[f.key] ?? (f.secret ? '' : (f.value ?? ''))} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} />}
-            </Field>
-          ))}
-          {changed.length > 0 && <Button look="primary" type="submit" className="justify-self-start">Save and check</Button>}
-        </form>
-      )}
-      <details>
-        <summary className="cursor-pointer text-[14.5px] text-ink2">What it can do</summary>
-        <ul className="mt-2 grid gap-x-6 gap-y-0.5 text-[14.5px] sm:grid-cols-2">{CAN.map(([k, label]) => <li key={k} className={p.capabilities[k] ? '' : 'text-ink3 line-through'}>{label}</li>)}</ul>
-      </details>
-      <div className="flex flex-wrap gap-2">
-        {lead && <Button small icon="walk" onClick={() => visit(lead.id)}>Go to {lead.name}</Button>}
-        {may && <Button small icon="redo" onClick={() => attempt(() => api.checkProvider(p.id), (r) => (r.state === 'ready' ? `${r.label} is ready` : null))}>Check again</Button>}
-        {p.docsUrl && <a className="inline-flex min-h-8 items-center px-1 text-[14.5px] text-pen underline" href={p.docsUrl} target="_blank" rel="noreferrer">Documentation</a>}
-      </div>
-    </section>
-  );
-}
-const Linked = ({ text }: { text: string }): ReactNode => text.split(/(https?:\/\/[^\s,)]+)/).map((x, i) => (i % 2 ? <a key={i} className="break-all text-pen underline" href={x} target="_blank" rel="noreferrer">{x}</a> : x));
 
 /* ---------- sessions ---------- */
 

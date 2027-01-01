@@ -47,7 +47,7 @@ export class CodexProvider implements AgentProvider {
   }
   private async launch(): Promise<CodexServer> {
     const program = await findCodex(this.config);
-    if (!program) throw new AppError(409, 'Codex is not installed on this computer.', { hint: 'Install it in the settings, under Tools and keys.' });
+    if (!program) throw new AppError(409, 'Codex is not installed on this computer.', { hint: 'Install it in the settings, under Your AIs.' });
     const env = { ...this.config.shellEnv, ...(this.config.env.CODEX_HOME ? { CODEX_HOME: this.config.env.CODEX_HOME } : {}) };
     const s = await CodexServer.start(program, env, this.config.dataDir, this.log);
     s.listen((method, p) => {

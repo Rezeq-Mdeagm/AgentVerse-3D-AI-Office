@@ -1,5 +1,6 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { audio } from './audio/engine.ts';
+import { watchBadges } from './state/badges.ts';
 import { usePrefs } from './state/prefs.ts';
 import { useUi } from './state/ui.ts';
 import { useNoStrayFiles } from './ui/attach.tsx';
@@ -12,11 +13,12 @@ import { Elevator } from './ui/hud/Elevator.tsx';
 import { Menu } from './ui/hud/Menu.tsx';
 import { TopBar } from './ui/hud/TopBar.tsx';
 import { useGlobalKeys } from './ui/keys.ts';
+import { soon } from './ui/soon.tsx';
 import { Windows } from './ui/windows/Windows.tsx';
 
-const Office3D = lazy(() => import('./game/Office3D.tsx'));
-const Hud = lazy(() => import('./ui/hud/Hud.tsx'));
-const Dialogs = lazy(() => import('./ui/dialogs/Dialogs.tsx'));
+const Office3D = soon(() => import('./game/Office3D.tsx'));
+const Hud = soon(() => import('./ui/hud/Hud.tsx'));
+const Dialogs = soon(() => import('./ui/dialogs/Dialogs.tsx'));
 
 function useTheme(): void {
   const theme = usePrefs((s) => s.theme);
@@ -35,7 +37,7 @@ export function App() {
 }
 
 function Inside() {
-  const view = useUi((s) => s.view), dialog = useUi((s) => !!s.dialog || !!s.confirm);
+  const view = useUi((s) => s.view), dialog = useUi((s) => !!s.dialog || !!s.ais || !!s.confirm);
   // The 3D office is only loaded when somebody goes there, and then kept for quick returns.
   const [visited, setVisited] = useState(view === 'office');
   useEffect(() => {
@@ -44,27 +46,28 @@ function Inside() {
   }, [view]);
   // Fetched while nothing else is going on, so the first dialog opens at once.
   useEffect(() => {
-    const t = setTimeout(() => void import('./ui/dialogs/Dialogs.tsx'), 2500);
+    const t = setTimeout(() => void Dialogs.ready(), 2500);
     return () => clearTimeout(t);
   }, []);
   useGlobalKeys();
   useNoStrayFiles();
   useNews();
+  useEffect(() => watchBadges(), []);
   return (
     <>
       {visited && (
         <div className={view === 'office' ? 'fixed inset-0' : 'invisible fixed inset-0'} inert={view !== 'office'}>
-          <Suspense fallback={<div className="grid h-full place-items-center bg-paper text-ink2" role="status">Turning on the lights…</div>}><Office3D /></Suspense>
+          <Office3D meanwhile={<div className="grid h-full place-items-center bg-paper text-ink2" role="status">Turning on the lights…</div>} />
         </div>
       )}
-      {view === 'office' ? <><Suspense fallback={null}><Hud /></Suspense><div className="pointer-events-none fixed right-3 top-3 z-20"><TopBar /></div></> : <Desk />}
+      {view === 'office' ? <><Hud /><div className="pointer-events-none fixed right-3 top-3 z-20"><TopBar /></div></> : <Desk />}
       <Windows />
       <Phone />
       <Command />
       <Menu />
       <Elevator />
       <Toasts />
-      {dialog && <Suspense fallback={null}><Dialogs /></Suspense>}
+      {dialog && <Dialogs />}
     </>
   );
 }

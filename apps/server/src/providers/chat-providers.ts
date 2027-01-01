@@ -164,8 +164,8 @@ export class ChatProvider implements AgentProvider {
   }
   private async sdk(): Promise<OpenAI> {
     const baseURL = await this.address(), apiKey = await this.settings.get('apiKey');
-    if (!baseURL) throw new AppError(409, 'No server address is set.', { hint: 'Add one in the settings, under Tools and keys.' });
-    if (this.preset.keys && !apiKey) throw new AppError(409, `No key for ${this.label} is set.`, { hint: 'Add one in the settings, under Tools and keys.' });
+    if (!baseURL) throw new AppError(409, 'No server address is set.', { hint: 'Add one in the settings, under Your AIs.' });
+    if (this.preset.keys && !apiKey) throw new AppError(409, `No key for ${this.label} is set.`, { hint: 'Add one in the settings, under Your AIs.' });
     return new OpenAI({ baseURL, apiKey: apiKey ?? 'not-needed', maxRetries: 2 });
   }
 

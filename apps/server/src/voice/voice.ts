@@ -32,12 +32,12 @@ export class Voice {
     const key = await this.settings.get('apiKey').catch(() => null);
     return key
       ? { speech: true, transcription: true, voices: SPEECH_VOICES, detail: 'Server voices use your OpenAI key and are billed by OpenAI.' }
-      : { speech: false, transcription: false, voices: [], detail: 'Add an OpenAI key in the settings, under Tools and keys, to use server voices. The browser voices work without one.' };
+      : { speech: false, transcription: false, voices: [], detail: 'Add an OpenAI key in the settings, under Your AIs, to use server voices. The browser voices work without one.' };
   }
 
   private async key(): Promise<{ apiKey: string; baseURL: string }> {
     const apiKey = await this.settings.get('apiKey');
-    if (!apiKey) throw new AppError(409, 'Server voices need an OpenAI key.', { hint: 'Add one in the settings, under Tools and keys, or use the browser voices.' });
+    if (!apiKey) throw new AppError(409, 'Server voices need an OpenAI key.', { hint: 'Add one in the settings, under Your AIs, or use the browser voices.' });
     return { apiKey, baseURL: (await this.settings.get('baseUrl')) ?? 'https://api.openai.com/v1' };
   }
 

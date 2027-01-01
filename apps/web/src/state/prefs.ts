@@ -39,10 +39,14 @@ export interface Prefs {
   introSeen: number;
   /** System messages while the tab is in the background. */
   alerts: boolean;
+  /** Badges you have, with the time you got them. */
+  badges: Record<string, string>;
+  /** The list of first steps was put away. */
+  stepsDone: boolean;
 }
 
 const KEY = 'agentverse.prefs';
-export const INTRO = 3;
+export const INTRO = 4;
 const defaults: Prefs = {
   quality: 'high',
   adaptive: true,
@@ -65,6 +69,8 @@ const defaults: Prefs = {
   me: { ...DEFAULT_APPEARANCE, outfit: 'suit', outfitColor: '#24324d', accentColor: '#c94f4a', trousers: '#24324d', hair: 'side-part' },
   introSeen: 0,
   alerts: false,
+  badges: {},
+  stepsDone: false,
 };
 
 function load(): Prefs {

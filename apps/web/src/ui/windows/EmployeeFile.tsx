@@ -1,11 +1,13 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { live } from '../../net/live.ts';
 import { api } from '../../net/api.ts';
 import { list, useCanManage, useOffice } from '../../state/office.ts';
 import { ask, attempt, changeWindow, closeWindow, useUi, type FileTab, type Win } from '../../state/ui.ts';
+import { AiChip } from '../ais.tsx';
 import { Button, StatusText, cx, useNow } from '../kit.tsx';
 import { Portrait } from '../portrait.tsx';
 import { GoButton, useEmployee } from '../parts.tsx';
+import { soon } from '../soon.tsx';
 import { usePlace } from '../../state/where.ts';
 import { formatDuration, isBusy, type Employee } from '@agentverse/shared';
 import { useGame } from '../../game/engine/state.ts';
@@ -15,7 +17,7 @@ import { ScreensTab } from './Monitors.tsx';
 import { WorkTab } from './WorkTab.tsx';
 import { ReviewTab, needsReview } from './ReviewTab.tsx';
 
-const Profile = lazy(() => import('./Profile.tsx'));
+const Profile = soon(() => import('./Profile.tsx'));
 const TABS: { id: FileTab; label: string }[] = [{ id: 'talk', label: 'Talk' }, { id: 'screens', label: 'Screens' }, { id: 'work', label: 'Work' }, { id: 'review', label: 'Review' }, { id: 'profile', label: 'Profile' }];
 
 /** A personnel folder: who they are on the cover, everything else behind five tabs. */
@@ -56,7 +58,7 @@ export function EmployeeFile({ w, narrow }: { w: Win; narrow: boolean }) {
       <div role="tabpanel" id={`${w.id}-panel`} aria-labelledby={`${w.id}-${tab}`} className="min-h-0 flex-1 bg-sheet">
         {tab === 'talk' ? <Talk e={e} /> : (
           <div className="h-full overflow-y-auto p-4">
-            {tab === 'screens' ? <ScreensTab e={e} wide={wide} /> : tab === 'work' ? <WorkTab e={e} /> : tab === 'review' ? <ReviewTab e={e} /> : <Suspense fallback={null}><Profile e={e} wide={wide} /></Suspense>}
+            {tab === 'screens' ? <ScreensTab e={e} wide={wide} /> : tab === 'work' ? <WorkTab e={e} /> : tab === 'review' ? <ReviewTab e={e} /> : <Profile e={e} wide={wide} />}
           </div>
         )}
       </div>
@@ -65,7 +67,7 @@ export function EmployeeFile({ w, narrow }: { w: Win; narrow: boolean }) {
 }
 
 function Cover({ e }: { e: Employee }) {
-  const provider = useOffice((s) => s.providers[e.provider]), place = usePlace(e);
+  const place = usePlace(e);
   const now = useNow();
   return (
     <div className="grid gap-2.5 px-3">
@@ -74,8 +76,11 @@ function Cover({ e }: { e: Employee }) {
         <div className="min-w-0 flex-1">
           <h2 className="flex items-center gap-2 text-[21px] leading-6"><span className="truncate">{e.name}</span></h2>
           <p className="truncate text-[14.5px]" title={e.title}>{e.title}</p>
-          <p className="truncate text-[13.5px] opacity-85">{place}{provider ? `, runs on ${provider.label}` : ''}</p>
-          <p className="mt-0.5 flex items-center gap-2 text-[14.5px]"><StatusText e={e} />{e.status !== 'offline' && e.status !== 'idle' && <span className="tabular-nums opacity-80">{formatDuration(Math.max(1000, now - Date.parse(e.statusSince)))}</span>}</p>
+          <p className="truncate text-[13.5px] opacity-85">{place}</p>
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[14.5px]">
+            <AiChip e={e} />
+            <span className="flex items-center gap-2"><StatusText e={e} />{e.status !== 'offline' && e.status !== 'idle' && <span className="tabular-nums opacity-80">{formatDuration(Math.max(1000, now - Date.parse(e.statusSince)))}</span>}</span>
+          </div>
         </div>
       </div>
       <Controls e={e} />

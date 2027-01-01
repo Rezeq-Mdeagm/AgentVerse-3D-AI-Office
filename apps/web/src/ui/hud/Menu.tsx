@@ -3,7 +3,7 @@ import { input } from '../../game/engine/input.ts';
 import { api } from '../../net/api.ts';
 import { useCanManage, useOffice } from '../../state/office.ts';
 import { KEY_LABEL, keyName, setPref, usePrefs, type ActionKey } from '../../state/prefs.ts';
-import { attempt, go, openPhone, openSettings, useUi } from '../../state/ui.ts';
+import { attempt, connectAi, go, openPhone, openSettings, useUi } from '../../state/ui.ts';
 import { FoundList, openSessions, useFinder } from '../finder.tsx';
 import { Icon, type IconName } from '../icons.tsx';
 import { Key, Slider } from '../kit.tsx';
@@ -28,7 +28,9 @@ function Open() {
     { icon: 'terminal', label: 'All sessions', run: () => openSessions() },
     ...(may ? [{ icon: 'person' as const, label: 'Hire someone', run: () => (close(), useUi.setState({ dialog: { kind: 'hire' } })) }] : []),
     ...(may ? [{ icon: 'people' as const, label: 'Ask a council', run: () => (close(), useUi.setState({ dialog: { kind: 'meeting', council: true } })) }] : []),
+    { icon: 'link', label: 'Your AIs', run: () => connectAi() },
     { icon: 'map', label: 'Rooms and floors', run: () => go('desk', 'office') },
+    { icon: 'star', label: 'Badges', run: () => (close(), useUi.setState({ dialog: { kind: 'badges' } })) },
     { icon: 'gear', label: 'Settings', run: () => openSettings('agents') },
     { icon: 'leave', label: 'Sign out', run: () => void attempt(() => api.logout()).then(() => location.assign('/')) },
   ];

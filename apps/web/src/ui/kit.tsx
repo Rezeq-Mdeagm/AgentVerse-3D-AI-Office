@@ -207,6 +207,25 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
+/** A command to type somewhere else. One click copies it. */
+export function Code({ text }: { text: string }) {
+  const [copied, set] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => set(false), 1800);
+    return () => clearTimeout(t);
+  }, [copied]);
+  return (
+    <button type="button" title="Copy" aria-label={`Copy: ${text}`} onClick={(e) => (e.preventDefault(), e.stopPropagation(), void copyText(text).then(set))} className="inline-flex max-w-full items-center gap-1.5 rounded border border-rule bg-well px-1.5 py-px align-baseline font-mono text-[13px] leading-5 text-ink hover:border-pen">
+      <span className="min-w-0 break-all text-left">{text}</span>
+      <span className="shrink-0 font-head text-[12.5px] text-pen" aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
+    </button>
+  );
+}
+/** A line of help. Commands between `backticks` can be copied, and addresses can be opened. */
+export const Rich = ({ text }: { text: string }): ReactNode =>
+  text.split(/(`[^`]+`|https?:\/\/[^\s,)`]+)/).map((x, i) => (i % 2 === 0 ? x : x.startsWith('`') ? <Code key={i} text={x.slice(1, -1)} /> : <a key={i} className="break-all text-pen underline" href={x} target="_blank" rel="noreferrer">{x}</a>));
+
 export const Key = ({ children }: { children: ReactNode }) => <kbd className="inline-grid min-w-6 place-items-center align-middle rounded border border-b-2 border-rule bg-sheet px-1.5 font-head text-[13px] font-medium leading-5 text-ink">{children}</kbd>;
 
 /** How much of something is used up. Past `warn` it asks for attention. */

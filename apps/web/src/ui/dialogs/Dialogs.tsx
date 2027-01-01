@@ -6,19 +6,24 @@ import { visit, visitRoom } from '../../state/stage.ts';
 import { attempt, go, openEmployee, openWindow, toast, useUi, type Dialog } from '../../state/ui.ts';
 import { floorsOf } from '../../state/where.ts';
 import { AttachButton, AttachList, DropZone, onPasteFiles, useAttachments } from '../attach.tsx';
-import { AutonomyPick, EffortPick, LookEditor, ModelPick, ProviderPick, useTools } from '../forms.tsx';
+import { AiPick, useAis } from '../ais.tsx';
+import { Badges } from '../badges.tsx';
+import { AutonomyPick, EffortPick, LookEditor, ModelPick } from '../forms.tsx';
 import { HUMOR } from '../windows/Profile.tsx';
 import { Icon } from '../icons.tsx';
 import { Ago, Button, Choice, Field, Switch, cx } from '../kit.tsx';
 import { Note, Pick, useEmployee, useNamed } from '../parts.tsx';
 import { Portrait } from '../portrait.tsx';
+import { ConnectAi } from './ConnectAi.tsx';
 import { DialogForm, Modal, closeDialog } from './Modal.tsx';
+import { SwitchAi } from './SwitchAi.tsx';
 
 export default function Dialogs() {
-  const d = useUi((s) => s.dialog), c = useUi((s) => s.confirm);
+  const d = useUi((s) => s.dialog), ais = useUi((s) => s.ais), c = useUi((s) => s.confirm);
   return (
     <>
       {d && <One key={JSON.stringify({ ...d, files: undefined })} d={d} />}
+      {ais && <ConnectAi family={ais.family} />}
       {c && <Confirm key={c.title} c={c} />}
     </>
   );
@@ -41,6 +46,10 @@ function One({ d }: { d: Dialog }) {
       return <Connect id={d.employeeId} />;
     case 'letgo':
       return <LetGo id={d.employeeId} />;
+    case 'ai':
+      return <SwitchAi id={d.employeeId} to={d.to} />;
+    case 'badges':
+      return <Badges />;
   }
 }
 
@@ -71,10 +80,10 @@ const JOBS: { title: string; duties: string }[] = [
   { title: 'Technical Writer', duties: 'Writes and updates documentation so that new people can follow it.' },
 ];
 
-/** The first tool that is ready and can work with files. */
+/** The first AI that is ready and can work with files. */
 function useBestTool(wish?: string): string {
-  const tools = useTools();
-  const [best] = useState(() => wish ?? tools.find((p) => p.state === 'ready' && p.capabilities.tools)?.id ?? tools[0]?.id ?? 'claude-agent');
+  const ais = useAis();
+  const [best] = useState(() => wish ?? ais.flatMap((a) => a.ready).find((p) => p.capabilities.tools)?.id ?? ais[0]?.ways[0]?.id ?? 'claude-agent');
   return best;
 }
 
@@ -161,7 +170,7 @@ function Hire({ roomId, provider }: { roomId: string | null; provider: string | 
         {text.length >= 6 && p?.state === 'ready' && <Button small icon="star" className="justify-self-start sm:col-span-2" disabled={asking} onClick={better}>{asking ? 'Thinking…' : `Ask ${p.lead.name} for a better name and title`}</Button>}
       </div>
 
-      <div className="grid gap-1.5"><h3 className="text-[17px]">Runs on</h3><ProviderPick value={v.provider} onChange={(x) => set((s) => ({ ...s, provider: x, model: null, effort: null }))} /></div>
+      <div className="grid gap-1.5"><h3 className="text-[17px]">Which AI</h3><AiPick value={v.provider} onChange={(x) => set((s) => ({ ...s, provider: x, model: null, effort: null }))} /></div>
       <ModelPick provider={v.provider} value={v.model} onChange={put('model')} />
       <EffortPick provider={v.provider} model={v.model} value={v.effort} onChange={put('effort')} />
       <div className="grid gap-1.5"><h3 className="text-[17px]">What needs your permission</h3><AutonomyPick value={v.autonomy} onChange={put('autonomy')} /></div>
@@ -204,7 +213,7 @@ function NewSession({ projectId, provider }: { projectId: string | null; provide
         <AttachButton a={files} label="Attach files" className="justify-self-start" />
       </DropZone>
       <WherePick value={v.projectId} path={v.path} onChange={(x, path) => set((s) => ({ ...s, projectId: x, path }))} />
-      <div className="grid gap-1.5"><h3 className="text-[17px]">Runs on</h3><ProviderPick value={v.provider} need={(x) => x.capabilities.tools} onChange={(x) => set((s) => ({ ...s, provider: x, model: null, effort: null }))} /></div>
+      <div className="grid gap-1.5"><h3 className="text-[17px]">Which AI</h3><AiPick value={v.provider} need={(x) => x.capabilities.tools} onChange={(x) => set((s) => ({ ...s, provider: x, model: null, effort: null }))} /></div>
       <ModelPick provider={v.provider} value={v.model} onChange={put('model')} />
       <EffortPick provider={v.provider} model={v.model} value={v.effort} onChange={put('effort')} />
       <div className="grid gap-1.5"><h3 className="text-[17px]">What needs your permission</h3><AutonomyPick value={v.autonomy} onChange={put('autonomy')} /></div>

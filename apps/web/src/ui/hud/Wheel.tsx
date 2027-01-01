@@ -29,6 +29,7 @@ export function Wheel({ id }: { id: string }) {
     lead ? { label: 'New session', icon: 'terminal', run: () => useUi.setState({ dialog: { kind: 'session', provider: e.provider } }) } : { label: 'Screens', icon: 'expand', run: () => lookAtScreens(id) },
     ...(may ? [lead ? { label: 'Hire', icon: 'person', run: () => useUi.setState({ dialog: { kind: 'hire', provider: e.provider } }) } as Option : { label: 'Give a task', icon: 'plus', run: () => useUi.setState({ dialog: { kind: 'task', employeeId: id } }) } as Option] : []),
     { label: 'Review', icon: 'check', run: () => openEmployee(id, 'review') },
+    ...(may ? [{ label: 'Switch AI', icon: 'swap', run: () => useUi.setState({ dialog: { kind: 'ai', employeeId: id } }) } as Option] : []),
   ].filter((o) => may || o.label !== 'New session') as Option[];
   const fun = (k: Prank): Option => ({ label: GESTURE_NAME[k], icon: GESTURE_ICON[k], run: () => prank(k, id) });
   const kind = KIND.map(fun), cheeky = CHEEKY.filter((k) => !lead || k !== 'spin').map(fun);
@@ -86,7 +87,7 @@ export function Wheel({ id }: { id: string }) {
   return (
     <div className="pointer-events-auto absolute inset-0 bg-[#0f1522]/35" onPointerDown={(x) => x.target === x.currentTarget && close()}>
       <div ref={box} role="menu" aria-label={`What to do with ${e.name}`} style={{ transform: `translate(-50%, -50%) translateY(-46px) scale(${scale})` }} className="absolute left-1/2 top-1/2 size-[440px]" onPointerDown={(x) => x.target === x.currentTarget && close()}>
-        {work.map((o, i) => item(o, place(i, work.length, true, 176, 122), true))}
+        {work.map((o, i) => item(o, place(i, work.length, true, 204, 32 * (work.length - 1)), true))}
         <div className="absolute left-1/2 top-1/2 grid w-52 -translate-x-1/2 -translate-y-1/2 justify-items-center gap-0.5 rounded-xl bg-sheet px-3 py-3 text-center shadow-win">
           <Portrait tool={e.provider} look={e.appearance} size={60} />
           <b className="font-head text-[18px] font-semibold leading-6">{e.name}</b>

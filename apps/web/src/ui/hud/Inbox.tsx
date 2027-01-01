@@ -8,6 +8,7 @@ import { usePrefs } from '../../state/prefs.ts';
 import { dismissToast, openPhone, toast, useUi, type FileTab, type Toast } from '../../state/ui.ts';
 import { Icon, type IconName } from '../icons.tsx';
 import { Ago, Empty, cx } from '../kit.tsx';
+import { BadgeMark } from '../badges.tsx';
 import { useEmployee } from '../parts.tsx';
 import { Portrait } from '../portrait.tsx';
 
@@ -124,6 +125,7 @@ function Sticky({ t }: { t: Toast }) {
   return (
     <div className={cx('rise-in pointer-events-auto flex w-full items-start gap-2.5 rounded-sm px-3.5 py-3 shadow-[0_1px_1px_rgb(15_21_34/0.18),0_10px_18px_-10px_rgb(15_21_34/0.6)]', PAPER[t.tone])}>
       {e && <Portrait tool={e.provider} look={e.appearance} size={34} />}
+      {t.badge && <BadgeMark icon={t.badge} size={36} />}
       <div className="min-w-0 flex-1">
         <p className="break-words font-head text-[15.5px] font-semibold leading-5">{t.title}</p>
         {t.body && <p className="mt-0.5 line-clamp-3 break-words text-[14px] leading-4.5">{t.body}</p>}

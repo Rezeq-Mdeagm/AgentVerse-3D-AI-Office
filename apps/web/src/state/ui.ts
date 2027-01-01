@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { IconName } from '../ui/icons.tsx';
 
 export type FileTab = 'talk' | 'screens' | 'work' | 'review' | 'profile';
 export type MonitorId = 'activity' | 'code' | 'timeline' | 'deliverables' | 'progress';
@@ -37,7 +38,10 @@ export type Dialog =
   | { kind: 'project'; id?: string }
   | { kind: 'meeting'; ids?: string[]; topic?: string; council?: boolean }
   | { kind: 'connect'; employeeId: string }
-  | { kind: 'letgo'; employeeId: string };
+  | { kind: 'letgo'; employeeId: string }
+  /** Another AI or another model for somebody, also in the middle of a conversation. `to` is the one you have in mind. */
+  | { kind: 'ai'; employeeId: string; to?: string }
+  | { kind: 'badges' };
 
 export interface Toast {
   id: number;
@@ -49,6 +53,8 @@ export interface Toast {
   tab?: FileTab;
   /** The message on your phone behind it. */
   noteId?: string;
+  /** The sign of a badge you just got. */
+  badge?: IconName;
 }
 
 /** What your phone shows. `ref` is the person or the file that an app is about. */
@@ -83,6 +89,8 @@ interface UiState {
   handed: { id: string; files: File[] } | null;
   /** What the sessions page should look for when it opens. */
   findSession: string;
+  /** Where you connect your AIs. It lies over other dialogs, so a half-filled form is still there afterwards. */
+  ais: { family: string | null } | null;
   confirm: { title: string; body: string; action: string; danger: boolean; run: () => void | Promise<void> } | null;
 }
 
@@ -101,6 +109,7 @@ export const useUi = create<UiState>(() => ({
   settingsTab: 'agents',
   handed: null,
   findSession: '',
+  ais: null,
   confirm: null,
 }));
 const set = useUi.setState;
@@ -205,9 +214,11 @@ export async function attempt<T>(run: () => Promise<T>, done?: string | ((r: T) 
   }
 }
 export const ask = (c: NonNullable<UiState['confirm']>): void => set({ confirm: c });
+/** Opens the place where AIs are connected, on the whole team or on one of them. */
+export const connectAi = (family: string | null = null): void => set({ ais: { family }, menu: false, wheel: null });
 
 /** True while typing or choosing in an overlay, so the game must not react to keys. */
 export const isBusyUi = (): boolean => {
   const s = get();
-  return s.menu || s.elevator || s.command.open || !!s.dialog || !!s.confirm || !!s.wheel;
+  return s.menu || s.elevator || s.command.open || !!s.dialog || !!s.ais || !!s.confirm || !!s.wheel;
 };
