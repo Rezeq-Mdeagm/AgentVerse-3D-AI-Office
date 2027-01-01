@@ -25,6 +25,8 @@ export interface Prefs {
   /** The view turns with you when you walk to the side without the mouse. */
   follow: boolean;
   daylight: 'clock' | 'day' | 'evening' | 'night';
+  /** 'work' shows how the work goes: rain when something went wrong, clouds when somebody waits for you. */
+  weather: 'work' | 'clear' | 'rain' | 'snow';
   sensitivity: number;
   invertY: boolean;
   names: boolean;
@@ -62,6 +64,7 @@ const defaults: Prefs = {
   camera: 'third',
   follow: true,
   daylight: 'day',
+  weather: 'work',
   sensitivity: 1,
   invertY: false,
   names: true,

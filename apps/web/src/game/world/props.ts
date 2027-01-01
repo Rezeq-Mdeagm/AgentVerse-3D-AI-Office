@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { DESK_DEPTH, DESK_WIDTH, seededRandom } from '@agentverse/shared';
-import { ball, box, capsule, cyl, darker, join, lathe, lighter, mix, move, pipe, ring, withDetail, type Look, type Vec3 } from '../kit/geo.ts';
+import { ball, box, capsule, cyl, darker, finish, join, lathe, lighter, mix, move, pipe, ring, withDetail, type Look, type Vec3 } from '../kit/geo.ts';
 
 /* Furniture. Each piece stands on y = 0 at the origin; its front faces +z. */
 
@@ -444,11 +444,38 @@ const rug = (w: number, d: number) => (): THREE.BufferGeometry => join([box(w, 0
 
 /* ---------- outside ---------- */
 
-const tree = (): THREE.BufferGeometry => join([cyl(0.09, 0.14, 1.7, { color: '#6b513a', rough: 0.95, at: [0, 0.85, 0], sides: 8 }), ...[[0, 2.6, 0, 1.05], [0.6, 2.2, 0.2, 0.72], [-0.5, 2.3, -0.35, 0.76], [0.1, 3.3, -0.1, 0.7]].map(([x, y, z, r], i) => ball(r!, { color: mix('#4f9a5a', '#86b85c', i * 0.22), rough: 0.95, at: [x!, y!, z!], detail: 10 }))]);
+const tree = (): THREE.BufferGeometry => join([cyl(0.09, 0.14, 1.7, { color: '#6b513a', rough: 0.95, at: [0, 0.85, 0], sides: 8 }), ...[[0, 2.6, 0, 1.05], [0.6, 2.2, 0.2, 0.72], [-0.5, 2.3, -0.35, 0.76], [0.1, 3.3, -0.1, 0.7]].map(([x, y, z, r], i) => ball(r!, { color: mix('#4f9a5a', '#86b85c', i * 0.22), tint: 1, rough: 0.95, at: [x!, y!, z!], detail: 10 }))]);
+/** A tree of the other kind: three green skirts. */
+const fir = (): THREE.BufferGeometry => join([cyl(0.08, 0.12, 0.9, { color: '#5f4733', rough: 0.95, at: [0, 0.45, 0], sides: 7 }), ...[[1.35, 1.5, 0.98, 0], [2.3, 1.35, 0.76, 0.35], [3.15, 1.15, 0.52, 0.7]].map(([y, h, r, t]) => cyl(0.02, r!, h!, { color: mix('#3c7f58', '#6fa86a', t!), tint: 1, rough: 0.95, at: [0, y!, 0], sides: 9 }))]);
+const flowers = (): THREE.BufferGeometry => {
+  const r = seededRandom(3);
+  return join(Array.from({ length: 9 }, (_, i) => {
+    const a = (i / 9) * 6.28, d = 0.12 + r() * 0.34, x = Math.cos(a) * d, z = Math.sin(a) * d, h = 0.16 + r() * 0.14;
+    return [cyl(0.008, 0.01, h, { color: '#4f8f52', at: [x, h / 2, z], sides: 4 }), ball(0.05, { color: '#ffffff', tint: 1, rough: 0.9, at: [x, h + 0.02, z], scale: [1, 0.6, 1], detail: 6 }), ball(0.02, { color: '#ffd76a', at: [x, h + 0.046, z], detail: 5 })];
+  }).flat());
+};
+const parkLamp = (): THREE.BufferGeometry => join([cyl(0.09, 0.12, 0.12, { color: '#2f3a50', rough: 0.5, metal: 0.4, at: [0, 0.06, 0], sides: 10 }), cyl(0.032, 0.045, 2.7, { color: '#2f3a50', rough: 0.5, metal: 0.4, at: [0, 1.4, 0], sides: 8 }), cyl(0.13, 0.05, 0.05, { color: '#2f3a50', rough: 0.5, metal: 0.4, at: [0, 2.76, 0], sides: 12 }), cyl(0.05, 0.19, 0.08, { color: '#2f3a50', rough: 0.5, metal: 0.4, at: [0, 3.1, 0], sides: 12 })]);
+/** A car that looks along +z. Its windows are dark, its lamps always on. */
+const car = (): THREE.BufferGeometry => join([
+  box(1.62, 0.5, 3.7, { color: '#ffffff', tint: 1, rough: 0.35, metal: 0.15, r: 0.16, seg: 2, at: [0, 0.56, 0] }),
+  box(1.42, 0.46, 1.95, { color: '#26344a', rough: 0.12, metal: 0.3, r: 0.14, seg: 2, at: [0, 0.98, -0.18] }),
+  box(1.3, 0.06, 1.5, { color: '#ffffff', tint: 1, rough: 0.35, r: 0.03, at: [0, 1.215, -0.18] }),
+  ...[1, -1].flatMap((k) => [...[1.14, -1.16].map((z) => cyl(0.31, 0.31, 0.2, { color: '#171b24', rough: 0.9, at: [k * 0.74, 0.31, z], rot: [0, 0, Math.PI / 2], sides: 12 })), box(0.3, 0.12, 0.04, { color: '#fff3cf', glow: 1, at: [k * 0.52, 0.62, 1.85] }), box(0.3, 0.1, 0.04, { color: '#e2382f', glow: 0.8, at: [k * 0.52, 0.64, -1.85] })]),
+]);
 const bush = (): THREE.BufferGeometry => join([[0, 0.3, 0, 0.42], [0.4, 0.25, 0.1, 0.34], [-0.38, 0.24, -0.06, 0.32]].map(([x, y, z, r], i) => ball(r!, { color: mix('#4a8a50', '#7fb05e', i * 0.3), rough: 0.95, at: [x!, y!, z!], detail: 8 })));
 const tower = (): THREE.BufferGeometry => {
   const out = [box(1, 1, 1, { color: '#ffffff', tint: 1, rough: 0.8, at: [0, 0.5, 0] })];
   for (let y = 0; y < 9; y++) out.push(box(1.004, 0.045, 0.86, { color: '#8fb0c8', rough: 0.2, metal: 0.2, at: [0, 0.1 + y * 0.095, 0] }), box(0.86, 0.045, 1.004, { color: '#8fb0c8', rough: 0.2, metal: 0.2, at: [0, 0.1 + y * 0.095, 0] }));
+  return join(out);
+};
+/** The same tower after sunset, when people are still working in some of its rooms. */
+const towerLit = (): THREE.BufferGeometry => {
+  const r = seededRandom(19), out = [tower()];
+  for (let side = 0; side < 4; side++) for (let y = 0; y < 9; y++) for (let x = 0; x < 6; x++) {
+    if (r() > 0.34) continue;
+    const g = finish(new THREE.PlaneGeometry(0.1, 0.034), { color: r() < 0.75 ? '#ffd48a' : '#cfe4ff', glow: 0.75 + r() * 0.5, at: [-0.36 + x * 0.144, 0.1 + y * 0.095, 0.504] });
+    out.push(g.rotateY((side * Math.PI) / 2));
+  }
   return join(out);
 };
 
@@ -494,7 +521,12 @@ export const PROPS = {
   rug: { build: rug(3.2, 2.2), shadow: false },
   tree: { build: tree },
   bush: { build: bush },
+  fir: { build: fir },
+  flowers: { build: flowers },
+  parkLamp: { build: parkLamp },
+  car: { build: car },
   tower: { build: tower, shadow: false },
+  towerLit: { build: towerLit, shadow: false },
 } satisfies Record<string, PropDef>;
 export type PropType = keyof typeof PROPS;
 
