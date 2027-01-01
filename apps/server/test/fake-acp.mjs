@@ -1,7 +1,31 @@
 /* A stand-in for an agent that speaks the Agent Client Protocol, started the way Gemini CLI is.
- * What it asks of the office is real: permission, file writes and the office tools over MCP. */
+ * What it asks of the office is real: permission, file writes and the office tools over MCP.
+ * FAKE_ACP_SIGNED_OUT names a file that exists once somebody has signed in. FAKE_ACP_OPTIONS says
+ * how it tells which models it has: "options" like new programs, "models" like older ones. */
+import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
+
+const { FAKE_ACP_SIGNED_OUT: door, FAKE_ACP_OPTIONS: kind, XAI_API_KEY: key } = process.env;
+if (process.argv.includes('login')) {
+  // The way a terminal program signs somebody in: a page, a code, and then it waits.
+  process.stderr.write('\u001b[1mOpen this page:\u001b[0m https://example.com/device\nand enter the code \u001b[32mABCD-1234\u001b[0m\n');
+  await new Promise((r) => setTimeout(r, 400));
+  if (process.env.FAKE_ACP_LOGIN_FAILS) {
+    process.stderr.write('error: the code has run out\n');
+    process.exit(1);
+  }
+  writeFileSync(door, 'yes');
+  process.exit(0);
+}
+let opened = !door || existsSync(door);
+const now = { model: 'small', effort: 'medium', mode: 'auto' };
+const select = (id, category, names) => ({ type: 'select', id, name: id, category, currentValue: now[id], options: names.map((n) => ({ value: n, name: n.toUpperCase() })) });
+const configOptions = () => [{ type: 'boolean', id: 'fast', name: 'Fast', currentValue: false }, { ...select('model', 'model', []), options: [{ group: 'a', name: 'A', options: [{ value: 'small', name: 'Small', description: 'Quick' }, { value: 'large', name: 'Large' }] }] }, select('effort', 'thought_level', ['low', 'medium', 'high']), select('mode', 'mode', ['auto', 'default', 'plan'])];
+const choices = () =>
+  kind === 'options' ? { configOptions: configOptions() }
+  : kind === 'models' ? { models: { currentModelId: now.model, availableModels: [{ modelId: 'small', name: 'Small' }, { modelId: 'large', name: 'Large' }] }, modes: { currentModeId: now.mode, availableModes: [{ id: 'auto', name: 'Auto' }, { id: 'default', name: 'Default' }, { id: 'plan', name: 'Plan' }] } }
+  : { models: { currentModelId: 'fake-model' } };
 
 const send = (m) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`);
 const waiting = new Map();
@@ -51,6 +75,10 @@ async function prompt(id, { sessionId, prompt: blocks }) {
     const tools = await office(s.office, 'tools/list', {});
     const r = await office(s.office, 'tools/call', { name: 'list_colleagues', arguments: {} });
     say(sessionId, `${tools.tools.map((t) => t.name).join(',')}\n${r.content[0].text}`);
+  } else if (text.includes('how are you set')) {
+    say(sessionId, `${now.model} ${now.effort} ${now.mode}`);
+  } else if (text.includes('JSON schema')) {
+    say(sessionId, 'Here it is:\n```json\n{"name":"Nora","title":"Poet"}\n```');
   } else if (text.includes('read outside')) {
     const r = await ask('fs/read_text_file', { sessionId, path: path.resolve(s.cwd, '../../outside.txt') }).catch((e) => `refused: ${e.message}`);
     say(sessionId, typeof r === 'string' ? r : 'read it');
@@ -68,11 +96,21 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     return;
   }
   const { id, method, params } = m;
-  if (method === 'initialize') send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: {}, mcpCapabilities: { http: true } }, agentInfo: { name: 'fake-agent', version: '1.0.0' }, authMethods: [] } });
-  else if (method === 'session/new') {
+  if (method === 'initialize') send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: {}, mcpCapabilities: { http: true } }, agentInfo: { name: 'fake-agent', version: '1.0.0' }, authMethods: door ? [{ id: 'web', name: 'In the browser' }, { id: 'xai.api_key', name: 'A key' }] : [] } });
+  else if (method === 'authenticate') {
+    opened = params.methodId === 'xai.api_key' && !!key;
+    send(opened ? { id, result: {} } : { id, error: { code: -32603, message: 'No.' } });
+  } else if (method.startsWith('session/') && !opened) send({ id, error: { code: -32000, message: 'Authentication required' } });
+  else if (method === 'session/set_config_option') {
+    now[params.configId] = params.value;
+    send({ id, result: { configOptions: configOptions() } });
+  } else if (method === 'session/set_model' || method === 'session/set_mode') {
+    now[method === 'session/set_mode' ? 'mode' : 'model'] = params.modelId ?? params.modeId;
+    send({ id, result: {} });
+  } else if (method === 'session/new') {
     const sessionId = `fake-${process.pid}-${++lastId}`;
     sessions.set(sessionId, { cwd: params.cwd, office: params.mcpServers[0]?.url, heard: [] });
-    send({ id, result: { sessionId, models: { currentModelId: 'fake-model' } } });
+    send({ id, result: { sessionId, ...choices() } });
   } else if (method === 'session/load') {
     sessions.set(params.sessionId, { cwd: params.cwd, office: params.mcpServers[0]?.url, heard: ['earlier'] });
     say(params.sessionId, 'This is history and must not be shown again.');

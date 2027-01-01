@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { VERSION } from '@agentverse/shared';
 import { jsonSchema } from '../loop/tools.ts';
 import { errorMessage } from '../../lib/errors.ts';
 import type { OfficeTool } from '../types.ts';
@@ -61,7 +62,7 @@ export class OfficeToolsServer {
     const reply = (body: object) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: m.id, ...body }));
     switch (m.method) {
       case 'initialize':
-        return void reply({ result: { protocolVersion: String(m.params?.protocolVersion ?? '2025-06-18'), capabilities: { tools: {} }, serverInfo: { name: 'agentverse-office', version: '0.3.0' } } });
+        return void reply({ result: { protocolVersion: String(m.params?.protocolVersion ?? '2025-06-18'), capabilities: { tools: {} }, serverInfo: { name: 'agentverse-office', version: VERSION } } });
       case 'ping':
         return void reply({ result: {} });
       case 'tools/list':

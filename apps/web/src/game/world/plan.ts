@@ -95,6 +95,8 @@ export interface CounterUse {
   index: number;
   text: string;
   color: string;
+  /** Whose crest is on the sign. */
+  tool: string | null;
   /** Nobody is here yet: this is where you connect another tool. */
   free?: boolean;
 }
@@ -105,6 +107,8 @@ export interface Counter extends CounterUse {
   z: number;
   yaw: number;
   stand: Placement;
+  /** The lit sign at its near end, which can be read from both ways in. */
+  sign: Placement;
 }
 /** Big screens on the walls of the CEO office and the meeting rooms. */
 export interface WallScreen {
@@ -500,9 +504,9 @@ function furnish(r: Room, plan: WorldPlan, desk: CounterUse[]): void {
 }
 
 /** How many tools can have a lead at the front desk, and how far apart they stand. */
-export const COUNTERS = 10;
+export const COUNTERS = 18;
 const COUNTER_PITCH = 2.75;
-/** Counters in one column on each side. Further ones go into a second column, further out. */
+/** Counters in one column, counting both sides. Further ones go into a second and a third column, further out. */
 const PER_COLUMN = 6;
 
 /** The front desk: counters on both sides of the way in, and places to sit in the corners behind them. */
@@ -513,13 +517,14 @@ function furnishLobby(r: Room, plan: WorldPlan, t: ReturnType<typeof tools>, des
     const column = Math.floor(c.index / PER_COLUMN), row = Math.floor((c.index % PER_COLUMN) / 2);
     const side = c.index % 2 ? -1 : 1, v = first - row * COUNTER_PITCH, u = cu + side * (2.85 + column * 2.35), yaw = side > 0 ? toLeft : toRight;
     if (v < 1 || c.index >= COUNTERS || u < 1.2 || u > U - 1.2) continue;
-    plan.counters.push({ ...c, roomId: r.id, ...at(u, v), yaw, stand: { ...at(u + side * 0.52, v), yaw } });
+    plan.counters.push({ ...c, roomId: r.id, ...at(u, v), yaw, stand: { ...at(u + side * 0.52, v), yaw }, sign: { ...at(u + side * 0.06, v + 0.8), yaw: toFar } });
     put('helpdesk', u, v, yaw, { tint: c.color });
     if (c.free) usable('connect', c.text, u - side * 0.35, v, 1.5);
   }
   put('rug', cu, V - 5.4, toFar + Math.PI / 2, { tint: '#8fa6c6', scale: 1.15 });
-  // Only where the lobby is deep enough do the corners stay free behind the counters.
-  for (const side of [1, -1] as const) {
+  // The corners are for sitting down, unless there are so many tools that their counters stand there too.
+  const crowded = desk.some((c) => c.index >= PER_COLUMN * 2);
+  for (const side of crowded ? [] : ([1, -1] as const)) {
     const u = cu + side * 7.6, inner = side > 0 ? toLeft : toRight, along = V * 0.42;
     if (u < 1.6 || u > U - 1.6) continue;
     put('rug', u, along, toFar, { tint: side > 0 ? '#c98f6a' : '#7fae9a' });

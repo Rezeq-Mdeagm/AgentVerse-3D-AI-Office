@@ -6,10 +6,12 @@ import type { Live } from '../events/live.ts';
 import type { Log } from '../lib/log.ts';
 import { AppError, errorMessage } from '../lib/errors.ts';
 import type { AgentProvider, CheckResult, ProviderSettings } from './types.ts';
-import { AnthropicProvider, CompatibleProvider, GeminiProvider, OpenAiProvider } from './api-providers.ts';
+import { AnthropicProvider, GeminiProvider, OpenAiProvider } from './api-providers.ts';
+import { CHAT_PRESETS, ChatProvider } from './chat-providers.ts';
 import { ClaudeAgentProvider } from './claude-agent.ts';
 import { CodexProvider } from './codex/codex.ts';
-import { ACP_PRESETS, AcpProvider } from './acp/provider.ts';
+import { AcpProvider } from './acp/provider.ts';
+import { ACP_PRESETS } from './acp/presets.ts';
 
 type Field = ProviderInfo['fields'][number]['key'];
 const LABEL: Record<Field, { label: string; placeholder: string }> = {
@@ -21,7 +23,8 @@ const ENV: Record<string, Partial<Record<Field, string>>> = {
   anthropic: { apiKey: 'ANTHROPIC_API_KEY', baseUrl: 'ANTHROPIC_API_BASE_URL', defaultModel: 'ANTHROPIC_MODEL_DEFAULT' },
   openai: { apiKey: 'OPENAI_API_KEY', baseUrl: 'OPENAI_BASE_URL', defaultModel: 'OPENAI_MODEL_DEFAULT' },
   gemini: { apiKey: 'GEMINI_API_KEY', baseUrl: 'GEMINI_BASE_URL', defaultModel: 'GEMINI_MODEL_DEFAULT' },
-  compatible: { apiKey: 'COMPATIBLE_API_KEY', baseUrl: 'COMPATIBLE_BASE_URL', defaultModel: 'COMPATIBLE_MODEL_DEFAULT' },
+  // XAI_API_KEY gives XAI_BASE_URL and XAI_MODEL_DEFAULT, and so on for the others.
+  ...Object.fromEntries(CHAT_PRESETS.map((p) => [p.id, { apiKey: p.env, baseUrl: p.env.replace('API_KEY', 'BASE_URL'), defaultModel: p.env.replace('API_KEY', 'MODEL_DEFAULT') }])),
   'claude-agent': { defaultModel: 'CLAUDE_AGENT_MODEL_DEFAULT' },
   codex: { defaultModel: 'CODEX_MODEL_DEFAULT' },
 };
@@ -46,14 +49,15 @@ export class ProviderRegistry {
     this.secrets = secrets;
     this.live = live;
     this.log = log;
+    // The order is the one in which a tool is chosen when nobody says which. What runs on your own computer comes last.
     for (const p of [
       new ClaudeAgentProvider(config, this.settingsFor('claude-agent'), log),
       new CodexProvider(config, this.settingsFor('codex'), log),
       new AnthropicProvider(this.settingsFor('anthropic'), config.env),
       new OpenAiProvider(this.settingsFor('openai'), config.env),
       new GeminiProvider(this.settingsFor('gemini'), config.env),
-      ...ACP_PRESETS.map((preset) => new AcpProvider(preset, config, log, preset.id === 'gemini-cli' ? this.settingsFor('gemini') : null)),
-      new CompatibleProvider(this.settingsFor('compatible'), config.env),
+      ...ACP_PRESETS.map((preset) => new AcpProvider(preset, config, log, preset.key ? this.settingsFor(preset.key.from) : null)),
+      ...CHAT_PRESETS.map((preset) => new ChatProvider(preset, this.settingsFor(preset.id), config.env)),
     ]) this.register(p);
   }
 
@@ -176,6 +180,8 @@ export class ProviderRegistry {
       } else if (c[field]) await this.db.query('INSERT INTO settings (key, value) VALUES ($1, $2::jsonb) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()', [`provider.${id}.${field}`, JSON.stringify(c[field])]);
       else await this.db.query('DELETE FROM settings WHERE key = $1', [`provider.${id}.${field}`]);
     }
+    // A key can open a program as well, such as Gemini CLI with the key for the Gemini API.
+    if (c.apiKey !== undefined) for (const other of this.all()) if (other.keyFrom === id) void this.check(other.id).catch((e: unknown) => this.log.warn({ provider: other.id, err: errorMessage(e) }, 'could not check a provider'));
     return this.check(id);
   }
 

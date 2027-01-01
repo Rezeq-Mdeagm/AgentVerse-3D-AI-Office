@@ -88,3 +88,6 @@ export function forSpeech(s: string, max = 900): string {
 export function sentences(s: string): string[] {
   return s.split(/(?<=[.!?؟]["'”’»)]*)\s+|(?<=[。！？])/u).filter((x) => /[\p{L}\p{N}]/u.test(x));
 }
+
+/** The version of AgentVerse. A test makes sure that it is the one in package.json. */
+export const VERSION = '0.4.0';

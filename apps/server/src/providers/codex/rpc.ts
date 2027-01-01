@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import readline from 'node:readline';
+import { VERSION } from '@agentverse/shared';
 import { errorMessage } from '../../lib/errors.ts';
 import type { Log } from '../../lib/log.ts';
 import type { Program } from './program.ts';
@@ -50,7 +51,7 @@ export class CodexServer {
   static async start(p: Program, env: NodeJS.ProcessEnv, cwd: string, log: Log): Promise<CodexServer> {
     const s = new CodexServer(p, env, cwd, log);
     try {
-      await s.call('initialize', { clientInfo: { name: 'agentverse', title: 'AgentVerse', version: '0.3.0' }, capabilities: { experimentalApi: true, requestAttestation: false } }, 30_000);
+      await s.call('initialize', { clientInfo: { name: 'agentverse', title: 'AgentVerse', version: VERSION }, capabilities: { experimentalApi: true, requestAttestation: false } }, 30_000);
       s.write({ method: 'initialized' });
       return s;
     } catch (e) {

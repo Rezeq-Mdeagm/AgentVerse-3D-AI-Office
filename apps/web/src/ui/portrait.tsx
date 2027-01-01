@@ -9,6 +9,11 @@ const shade = (hex: string, k: number): string => {
   return `rgb(${f(n >> 16)} ${f((n >> 8) & 255)} ${f(n & 255)})`;
 };
 
+const blend = (a: string, b: string, k: number): string => {
+  const [x, y] = [parseInt(a.slice(1), 16), parseInt(b.slice(1), 16)], f = (s: number) => Math.round(((x >> s) & 255) * (1 - k) + ((y >> s) & 255) * k);
+  return `rgb(${f(16)} ${f(8)} ${f(0)})`;
+};
+
 /* The heads of the leads, in the same proportions as in the office. They fill the middle of a 48 by 48 picture. */
 const eyes = (fill: string, y = 21, gap = 4.6) => <g fill={fill}><rect x={24 - gap - 1.4} y={y - 2.2} width="2.8" height="4.6" rx="1.4" /><rect x={24 + gap - 1.4} y={y - 2.2} width="2.8" height="4.6" rx="1.4" /></g>;
 const wideEyes = (y = 20.5, gap = 5) => [-gap, gap].map((d) => <g key={d}><ellipse cx={24 + d} cy={y} rx="2.7" ry="3.2" fill="#fdfcf8" /><circle cx={24 + d * 0.97} cy={y + 0.2} r="1.45" fill="#141823" /></g>);
@@ -140,6 +145,132 @@ function ThingHead({ head, color }: { head: Exclude<Head, 'person'>; color: stri
           <rect x="14" y="13" width="20" height="18" rx="7.500" fill="#f4ecdb" />
           {wideEyes(20)}
           {grin('#33220f', 25.500)}
+        </>
+      );
+    case 'sun': {
+      const ray = blend(color, '#ff8a4c', 0.35);
+      return (
+        <>
+          <rect x="20" y="31" width="8" height="5" fill="#2a3040" />
+          <g fill={ray}>{[-4, -3, -2, -1, 0, 1, 2, 3, 4].map((i) => <path key={i} d={i % 2 ? 'M22 7.200l2-4.400 2 4.400z' : 'M21.300 7.200L24 .8l2.700 6.400z'} transform={`rotate(${i * 30} 24 19.500)`} />)}</g>
+          <circle cx="24" cy="19.500" r="12.400" fill={blend(color, '#ffe3c4', 0.8)} stroke={ray} strokeWidth="1.800" />
+          <ellipse cx="16.600" cy="23.600" rx="1.900" ry="1.300" fill="#ff8f78" opacity=".75" /><ellipse cx="31.400" cy="23.600" rx="1.900" ry="1.300" fill="#ff8f78" opacity=".75" />
+          {eyes('#4a1d0c', 19.2)}
+          {grin('#4a1d0c', 24.4)}
+        </>
+      );
+    }
+    case 'bubble':
+      return (
+        <>
+          <rect x="20" y="30" width="8" height="6" fill="#2a3040" />
+          <path d="M11 26l-1.500 10.500 10-7z" fill={color} stroke={color} strokeWidth="1.500" strokeLinejoin="round" />
+          <rect x="6.500" y="6.500" width="35" height="25" rx="8.500" fill={color} />
+          <rect x="9.800" y="9.800" width="28.400" height="18.400" rx="5.800" fill="#f4fbf8" />
+          {eyes('#0d3a2d', 17.6, 5.2)}
+          {grin('#0d3a2d', 23)}
+        </>
+      );
+    case 'star':
+      return (
+        <>
+          <rect x="20" y="30" width="8" height="6" fill="#2a3040" />
+          <path d="M33 10l4.500-3.500" stroke="#d6a24a" strokeWidth="1.200" strokeLinecap="round" />
+          <path d="M39 1.500l1.500 3 3 1.500-3 1.500-1.500 3-1.500-3-3-1.500 3-1.500z" fill={shade(color, 0.35)} />
+          <path d="M24 2.500l7 10 11.500 7-11.500 7L24 34l-7-7.500-11.500-7 11.500-7z" fill={color} stroke={color} strokeWidth="2.500" strokeLinejoin="round" />
+          <path d="M24 6.500l5.400 7.800 8.600 5.200-8.600 5.300L24 30.500l-5.400-5.700L10 19.500l8.600-5.200z" fill={shade(color, 0.78)} />
+          {wideEyes(19.2, 4.2)}
+          {grin('#121c44', 24.6)}
+        </>
+      );
+    case 'planet': {
+      const tilt = 'rotate(-16 24 20)';
+      return (
+        <>
+          <rect x="20" y="31" width="8" height="5" fill="#4a5060" />
+          <ellipse cx="24" cy="21" rx="19" ry="6.500" transform={tilt} fill="none" stroke="#aeb9d2" strokeWidth="2.600" />
+          <circle cx="24" cy="19" r="12.800" fill={shade(color, 0.62)} />
+          <path d="M14.300 10.600c5 1.800 14.400 1.800 19.400 0M12.500 13.700c6 2 17 2 23 0" stroke={shade(color, 0.44)} strokeWidth="1.300" fill="none" />
+          <path d="M5 21a19 6.500 0 0 0 38 0" transform={tilt} fill="none" stroke="#d3dbec" strokeWidth="2.600" />
+          <circle cx="38.500" cy="6" r="2.400" fill="#ffffff" />
+          {wideEyes(18.4)}
+          {grin('#15181f', 23.6)}
+        </>
+      );
+    }
+    case 'rocket':
+      return (
+        <>
+          <rect x="18.500" y="32" width="11" height="4.500" rx="1" fill="#2a3040" />
+          <path d="M14.500 20L6.500 32.500l1 3.500 8.500-5zM33.500 20l8 12.500-1 3.500-8.500-5z" fill={blend(color, '#3c4658', 0.35)} />
+          <path d="M14 11.500c-1.800 6-1.500 15.500 2.500 21.500h15c4-6 4.300-15.500 2.500-21.500z" fill="#f4f6fa" />
+          <path d="M14 11.500C16 6.500 20 2.500 24 .8c4 1.700 8 5.700 10 10.700z" fill={blend(color, '#3c4658', 0.35)} />
+          <path d="M14 11.700h20" stroke="#ff7a5c" strokeWidth="1.500" />
+          <circle cx="24" cy="21.200" r="9" fill="#131b30" stroke="#a9b5c8" strokeWidth="2.200" />
+          {eyes('#a9efff', 20, 3.8)}
+          {grin('#a9efff', 24.6)}
+        </>
+      );
+    case 'diver':
+      return (
+        <>
+          <path d="M24 1.800a2 2 0 0 1 2 2v3h-4v-3a2 2 0 0 1 2-2z" fill="#c98b4b" />
+          <circle cx="24" cy="19" r="14" fill={blend(color, '#bfe0ea', 0.5)} />
+          <rect x="6.800" y="14" width="5" height="9.500" rx="2" fill="#c98b4b" /><rect x="36.200" y="14" width="5" height="9.500" rx="2" fill="#c98b4b" />
+          <path d="M14 31.500h20l2.500 4.500h-25z" fill="#c98b4b" />
+          <circle cx="24" cy="20.500" r="9.400" fill="#0e2633" stroke="#d79a5b" strokeWidth="2.800" />
+          <g fill="#8f5c2a">{[0, 60, 120, 180, 240, 300].map((a) => <circle key={a} cx={24 + 9.4 * Math.cos((a * Math.PI) / 180)} cy={20.5 + 9.4 * Math.sin((a * Math.PI) / 180)} r=".8" />)}</g>
+          {eyes('#a8f0ff', 19.4, 3.9)}
+          {grin('#a8f0ff', 24)}
+        </>
+      );
+    case 'kite':
+      return (
+        <>
+          <rect x="20.500" y="30" width="7" height="6" fill="#2a3040" />
+          <path d="M26 33c8 1 10-5 15-3" stroke="#c9b58f" strokeWidth="1.100" fill="none" /><path d="M33.500 29.500l1.500 4.500 2-4.500zM39 27.500l1 5 2.300-4z" fill={color} />
+          <path d="M24 1.500V19H6z" fill={blend(color, '#ffe9dc', 0.78)} /><path d="M24 1.500V19h18z" fill={color} />
+          <path d="M6 19h18v15z" fill={color} /><path d="M42 19H24v15z" fill={blend(color, '#ffe9dc', 0.78)} />
+          <path d="M24 1.500V34M6 19h36" stroke="#8a5f38" strokeWidth=".8" />
+          {wideEyes(19, 4.6)}
+          {grin('#3c0c18', 25)}
+        </>
+      );
+    case 'lantern':
+      return (
+        <>
+          <rect x="20" y="32" width="8" height="4.500" fill="#2a3040" />
+          <circle cx="24" cy="3.600" r="2.200" fill="none" stroke="#d6a24a" strokeWidth="1.200" />
+          <path d="M29 7.500c5-.5 9 .5 10 4" stroke="#d6a24a" strokeWidth=".9" fill="none" /><path d="M38 11.500h2l.9 7h-3.800z" fill="#e06a5a" />
+          <ellipse cx="24" cy="19.500" rx="14.500" ry="12" fill={blend(color, '#f6ecff', 0.66)} />
+          <g fill="none" stroke={blend(color, '#f6ecff', 0.3)} strokeWidth=".8"><path d="M14 11.500c5 1.500 15 1.500 20 0M14 27.500c5 1.500 15 1.500 20 0M9.800 17c1 .5 2 .8 3.200 1M38.200 17c-1 .5-2 .8-3.200 1M9.800 22.500c1 .5 2 .7 3.200.9M38.200 22.500c-1 .5-2 .7-3.200.9" /></g>
+          <path d="M17.500 5.800h13l1.500 3.400H16zM16 29.800h16l-1.500 3.400h-13z" fill="#2b2140" />
+          {wideEyes(19, 4.8)}
+          {grin('#2b1650', 24.6)}
+        </>
+      );
+    case 'signpost':
+      return (
+        <>
+          <rect x="22.400" y="2" width="3.200" height="34" fill="#8f6b4c" />
+          <path d="M19 3.800h11l2.300 2.300L30 8.400H19z" fill="#f4ecdb" stroke={color} strokeWidth="1" />
+          <path d="M7.500 11h27l6.500 6-6.500 6h-27z" fill={blend(color, '#fff1f8', 0.82)} stroke={color} strokeWidth="1.600" strokeLinejoin="round" />
+          <path d="M39 24.500H13.500L8.500 28.800l5 4.400H39z" fill={blend(color, '#fff1f8', 0.66)} stroke={color} strokeWidth="1.600" strokeLinejoin="round" />
+          {wideEyes(17, 5.4)}
+          {grin('#3d0f2b', 28)}
+        </>
+      );
+    case 'house':
+      return (
+        <>
+          <rect x="20" y="31" width="8" height="5" fill="#2a3040" />
+          <rect x="31" y="3.500" width="4.500" height="8" fill="#b5654c" /><circle cx="33.400" cy="1.800" r="1.500" fill="#ffffff" />
+          <path d="M11 15h26v17H11z" fill="#f6eedd" />
+          <path d="M24 3L6.500 16.500l1.800 2.300L24 7l15.700 11.800 1.800-2.300z" fill={color} stroke={color} strokeWidth=".8" strokeLinejoin="round" /><path d="M24 7l12 9H12z" fill="#f6eedd" />
+          <g fill="#bfe2f2" stroke={color} strokeWidth="1.100"><rect x="14.600" y="16.800" width="7.400" height="7.600" rx=".6" /><rect x="26" y="16.800" width="7.400" height="7.600" rx=".6" /></g>
+          {wideEyes(20.4, 5.7)}
+          <path d="M14 25.300h8.600M25.400 25.300H34" stroke="#5f9f58" strokeWidth="1.400" strokeLinecap="round" />
+          {grin('#3a2413', 27.8)}
         </>
       );
   }

@@ -42,6 +42,20 @@ interface Want {
 }
 type NewEmployee = z.output<typeof employeeCreateSchema>;
 
+/** How leads were called and dressed in earlier versions: name, head and colour. */
+const FORMER_LEADS: Record<string, [name: string, head: string, color: string]> = {
+  'claude-agent': ['Claude', 'screen', '#7a4fc0'],
+  anthropic: ['Claude API', 'bulb', '#a3499c'],
+  codex: ['Codex', 'book', '#2157a8'],
+  openai: ['OpenAI', 'radio', '#1c82b8'],
+  gemini: ['Gemini API', 'globe', '#1f7d58'],
+  'gemini-cli': ['Gemini', 'lens', '#4f8a1f'],
+  copilot: ['Copilot', 'visor', '#465466'],
+  opencode: ['OpenCode', 'braces', '#c05f17'],
+  acp: ['Visitor', 'plug', '#b53e62'],
+  compatible: ['Guest', 'crate', '#8a6a4f'],
+};
+
 /** Employees, floors, rooms, departments and projects. */
 export class People {
   /** Desks and names are given out one at a time, so two people never get the same one. */
@@ -197,6 +211,19 @@ export class People {
         role: 'lead', name, title: `${p.label} lead`, provider, departmentId: null, projectId: null, roomId: null, desk: null, personality: '', humor: 'cheerful', responsibilities: '', model: null, effort: null, autonomy: 'ask',
         appearance: { ...look, head: p.lead.head, outfit: 'suit', outfitColor: p.lead.color, accentColor: '#e9e6df', trousers: '#24324d', glasses: 'none', facialHair: 'none', headphones: false, hair: 'bald', height: 1, build: 1 },
       });
+    });
+  }
+
+  /** Leads who still look the way the office once dressed them get the look that their tool has now. Whoever you changed yourself stays as they are. */
+  freshenLeads(): Promise<void> {
+    return this.locks.run('staff', async () => {
+      for (const e of await this.store.employees.where(`WHERE role = 'lead' AND archived_at IS NULL`)) {
+        const old = FORMER_LEADS[e.provider];
+        if (!old || !this.registry.has(e.provider) || e.appearance.head !== old[1] || e.appearance.outfitColor !== old[2]) continue;
+        const p = this.registry.get(e.provider), name = e.name === old[0] && !(await this.byName(p.lead.name)) ? p.lead.name : e.name;
+        const after = await this.store.employees.update(e.id, { name, title: e.title.endsWith(' lead') ? `${p.label} lead` : e.title, appearance: { ...e.appearance, head: p.lead.head, outfitColor: p.lead.color } });
+        if (after) this.bus.upsert('employees', after);
+      }
     });
   }
 

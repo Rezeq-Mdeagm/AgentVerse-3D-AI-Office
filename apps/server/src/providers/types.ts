@@ -158,6 +158,8 @@ export interface AgentProvider {
   readonly lead: ProviderInfo['lead'];
   readonly docsUrl: string | null;
   readonly fields: ProviderInfo['fields'][number]['key'][];
+  /** Another connection whose saved key this one uses too. */
+  readonly keyFrom?: string | null;
   /** Looks at the real runtime and says honestly whether it can be used. */
   check(): Promise<CheckResult>;
   /** Does what `action` offered: installs the tool, or starts a sign-in and returns the page to open. */

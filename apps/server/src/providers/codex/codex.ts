@@ -20,10 +20,10 @@ const SIGN_IN: NonNullable<ProviderInfo['action']> = { kind: 'signIn', label: 'S
 /** OpenAI's coding agent, driven through its app server: the same interface that its editor extensions use. */
 export class CodexProvider implements AgentProvider {
   readonly id = 'codex';
-  readonly label = 'Codex';
+  readonly label = 'ChatGPT (Codex)';
   readonly description = 'Runs OpenAI’s Codex on this computer, with your ChatGPT plan, your own settings and your AGENTS.md files.';
   readonly docsUrl = 'https://developers.openai.com/codex';
-  readonly lead = { name: 'Codex', head: 'book' as const, color: crestFor('codex').color };
+  readonly lead = { name: 'ChatGPT', head: 'bubble' as const, color: crestFor('codex').color };
   readonly fields: AgentProvider['fields'] = ['defaultModel'];
   readonly capabilities: ProviderCapabilities = { tools: true, interrupt: true, pause: false, resumeSessions: true, attachExisting: true, observe: false, switchModel: true, effort: true, rename: true, compact: true, approvals: true, asides: true, webSearch: true };
   private readonly config: Config;

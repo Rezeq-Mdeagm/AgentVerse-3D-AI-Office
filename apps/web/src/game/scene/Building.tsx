@@ -1,10 +1,11 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { DOOR_HEIGHT, DOOR_WIDTH, isOpen, seededRandom, type FloorFinish, type Rect } from '@agentverse/shared';
+import { DOOR_HEIGHT, DOOR_WIDTH, FREE_CREST, crestFor, isOpen, seededRandom, type Crest, type FloorFinish, type Rect } from '@agentverse/shared';
 import { usePrefs } from '../../state/prefs.ts';
 import { frameMaterial, glassMaterial, surfaceMaterial, wallMaterial } from '../kit/materials.ts';
-import { box, join, lighter, mix } from '../kit/geo.ts';
+import { crestPlate, drawCrest } from '../kit/crest.ts';
+import { box, cyl, join, lighter, mix } from '../kit/geo.ts';
 import type { WallPiece, WorldPlan } from '../world/plan.ts';
 import { game, sound, useGame } from '../engine/state.ts';
 
@@ -245,7 +246,7 @@ function Doors({ plan }: { plan: WorldPlan }) {
 
 /* ---------- lettering ---------- */
 
-function letters(s: string, o: { bg: string; fg: string; w: number; h: number; size: number; mat?: boolean }): THREE.CanvasTexture {
+function letters(s: string, o: { bg: string; fg: string; w: number; h: number; size: number; mat?: boolean; crest?: Crest }): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = o.w;
   c.height = o.h;
@@ -264,16 +265,30 @@ function letters(s: string, o: { bg: string; fg: string; w: number; h: number; s
     g.globalAlpha = 1;
   }
   let size = o.size;
+  // A crest stands in front of the words, and both together are in the middle.
+  const mark = o.crest ? o.h - 16 : 0, gap = mark ? 34 : 0;
   do g.font = `700 ${size}px "Gabarito Variable", system-ui, sans-serif`;
-  while (g.measureText(s).width > o.w - (o.mat ? 120 : 48) && (size -= 4) > 14);
+  while (g.measureText(s).width > o.w - mark - gap - (o.mat ? 120 : 48) && (size -= 4) > 14);
+  const left = (o.w - mark - gap - g.measureText(s).width) / 2;
+  if (o.crest) drawCrest(g, o.crest, left, 8, mark);
   g.fillStyle = o.fg;
-  g.textAlign = 'center';
+  g.textAlign = 'left';
   g.textBaseline = 'middle';
-  g.fillText(s, o.w / 2, o.h / 2 + size * 0.04);
+  g.fillText(s, left + mark + gap, o.h / 2 + size * 0.04);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   return t;
+}
+
+/** A crest on a pole, lit, and the same from the front and from behind. */
+function lollipop(c: Crest): THREE.BufferGeometry {
+  const y = 2.5, unit = 0.0225, back = crestPlate(c, unit).map((g) => g.rotateY(Math.PI));
+  return join([
+    ...[...crestPlate(c, unit), ...back].map((g) => g.translate(0, y, 0)),
+    cyl(0.016, 0.016, y - 1.34, { color: '#3a4356', rough: 0.35, metal: 0.6, at: [0, (y - 0.27 + 1.07) / 2, 0], sides: 10 }),
+    cyl(0.05, 0.06, 0.02, { color: '#3a4356', rough: 0.35, metal: 0.6, at: [0, 1.072, 0], sides: 18 }),
+  ]);
 }
 
 function Signs({ plan, company, fonts }: { plan: WorldPlan; company: string; fonts: boolean }) {
@@ -281,8 +296,11 @@ function Signs({ plan, company, fonts }: { plan: WorldPlan; company: string; fon
   /** Rooms without walls have no sign over a door, but a name when you look from above. */
   const open = useMemo(() => plan.rooms.filter(isOpen).map((r) => ({ r, map: letters(r.name, { bg: r.color, fg: '#ffffff', w: 640, h: 128, size: 72 }) })), [plan, fonts]);
   useEffect(() => () => open.forEach((x) => x.map.dispose()), [open]);
-  const counters = useMemo(() => plan.counters.map((c) => ({ c, map: letters(c.text, { bg: 'rgba(0,0,0,0)', fg: c.free ? '#24324d' : '#ffffff', w: 768, h: 160, size: c.free ? 74 : 112 }) })), [plan, fonts]);
-  useEffect(() => () => counters.forEach((x) => x.map.dispose()), [counters]);
+  const counters = useMemo(() => plan.counters.map((c) => {
+    const crest = c.tool ? crestFor(c.tool) : FREE_CREST;
+    return { c, map: letters(c.text, { bg: 'rgba(0,0,0,0)', fg: c.free ? '#24324d' : '#ffffff', w: 768, h: 190, size: c.free ? 74 : 104, crest }), sign: lollipop(crest) };
+  }), [plan, fonts]);
+  useEffect(() => () => counters.forEach((x) => { x.map.dispose(); x.sign.dispose(); }), [counters]);
   const mat = useMemo(() => letters(company, { bg: '#24407a', fg: '#ffe08a', w: 1024, h: 460, size: 170, mat: true }), [company, fonts]);
   useEffect(() => () => signs.forEach((x) => x.map.dispose()), [signs]);
   useEffect(() => () => mat.dispose(), [mat]);
@@ -321,10 +339,11 @@ function Signs({ plan, company, fonts }: { plan: WorldPlan; company: string; fon
       ))}
       {counters.map(({ c, map }) => (
         <mesh key={c.index} position={[c.x + Math.sin(c.yaw) * 0.239, 0.6, c.z + Math.cos(c.yaw) * 0.239]} rotation-y={c.yaw}>
-          <planeGeometry args={[1.62, 1.62 * (160 / 768)]} />
+          <planeGeometry args={[1.66, 1.66 * (190 / 768)]} />
           <meshStandardMaterial map={map} transparent roughness={0.7} emissiveMap={map} emissive="#ffffff" emissiveIntensity={0.25} />
         </mesh>
       ))}
+      {counters.map(({ c, sign }) => <mesh key={`sign-${c.index}`} geometry={sign} material={surfaceMaterial} position={[c.sign.x, 0, c.sign.z]} rotation-y={c.sign.yaw} castShadow />)}
       <mesh position={[plan.spawn.x + 0.9, 0.014, plan.spawn.z]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]} receiveShadow>
         <planeGeometry args={[2.9, 1.3]} />
         <meshStandardMaterial map={mat} transparent roughness={0.95} />

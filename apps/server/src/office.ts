@@ -91,7 +91,7 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
   const meetings = new Meetings(store, live, sessions, people, (id) => tasks.pump(id), log);
   const view = async () => {
     const [employees, projects, departments, rooms] = await Promise.all([people.employees(), store.projects.where(''), store.departments.where(''), store.rooms.where('')]);
-    return { employees, projects, departments, rooms };
+    return { employees, projects, departments, rooms, ready: registry.ids().filter((id) => registry.isReady(id)) };
   };
   const planner = new Planner({ registry, people, tasks, sessions, meetings, view, log });
 
@@ -239,6 +239,7 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
       };
       library.open = !(await auth.needsSetup());
       if (library.open) await people.lobby();
+      await people.freshenLeads();
       await jobs.repeat('idle-check', 60_000, checkIdle);
       await jobs.repeat('budget-check', 60_000, checkBudget);
       await jobs.repeat('provider-check', 15 * 60_000, () => registry.checkAll());

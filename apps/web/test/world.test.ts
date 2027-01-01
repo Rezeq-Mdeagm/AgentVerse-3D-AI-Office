@@ -13,7 +13,7 @@ function withFolders(rooms: Room[], n: number, w = 10, d = 9): Room[] {
   }
   return all;
 }
-const leads: CounterUse[] = Array.from({ length: COUNTERS }, (_, index) => ({ index, text: `Tool ${index}`, color: '#7a5bb0', ...(index === COUNTERS - 1 ? { free: true } : {}) }));
+const leads: CounterUse[] = Array.from({ length: COUNTERS }, (_, index) => ({ index, text: `Tool ${index}`, color: '#7a5bb0', tool: null, ...(index === COUNTERS - 1 ? { free: true } : {}) }));
 
 /** Everything in this office can be reached on foot, from where you step out of the elevator. */
 function reachable(w: WorldPlan): void {

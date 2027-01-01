@@ -22,7 +22,7 @@ import {
   type SDKUserMessage,
   type SessionMessage,
 } from '@anthropic-ai/claude-agent-sdk';
-import { crestFor, estimateCost, oneLine, titleOfAgent, type AgentFile, type ApprovalQuestion, type Autonomy, type ModelOption, type PlanStep, type ProviderCapabilities, type ProviderInfo, type Usage } from '@agentverse/shared';
+import { VERSION, crestFor, estimateCost, oneLine, titleOfAgent, type AgentFile, type ApprovalQuestion, type Autonomy, type ModelOption, type PlanStep, type ProviderCapabilities, type ProviderInfo, type Usage } from '@agentverse/shared';
 import type { Config } from '../config.ts';
 import type { Log } from '../lib/log.ts';
 import { AsyncQueue, Gate } from '../lib/async.ts';
@@ -701,10 +701,10 @@ function hintFor(text: string): string | undefined {
 
 export class ClaudeAgentProvider implements AgentProvider {
   readonly id = 'claude-agent';
-  readonly label = 'Claude Agent';
+  readonly label = 'Claude Code';
   readonly description = 'Runs real Claude Code sessions on this computer through Anthropic’s Agent SDK, with your own settings, CLAUDE.md files and permissions.';
   readonly docsUrl = 'https://code.claude.com/docs/en/agent-sdk/overview';
-  readonly lead = { name: 'Claude', head: 'screen' as const, color: crestFor('claude-agent').color };
+  readonly lead = { name: 'Claude', head: 'sun' as const, color: crestFor('claude-agent').color };
   readonly fields: AgentProvider['fields'] = ['apiKey', 'defaultModel'];
   readonly capabilities: ProviderCapabilities = { tools: true, interrupt: true, pause: 'between-steps', resumeSessions: true, attachExisting: true, observe: true, switchModel: true, effort: true, rename: true, compact: true, approvals: true, asides: true, webSearch: true };
   private readonly config: Config;
@@ -719,7 +719,7 @@ export class ClaudeAgentProvider implements AgentProvider {
   }
 
   private async base(): Promise<() => Options> {
-    const env: NodeJS.ProcessEnv = { ...this.config.shellEnv, CLAUDE_AGENT_SDK_CLIENT_APP: 'agentverse/0.3.0' };
+    const env: NodeJS.ProcessEnv = { ...this.config.shellEnv, CLAUDE_AGENT_SDK_CLIENT_APP: `agentverse/${VERSION}` };
     for (const k of PARENT_MARKS) delete env[k];
     // Sessions are listed by this process and written by the child, so both must look in the same folder.
     if (this.config.env.CLAUDE_CONFIG_DIR) env.CLAUDE_CONFIG_DIR = this.config.env.CLAUDE_CONFIG_DIR;

@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import readline from 'node:readline';
+import { VERSION } from '@agentverse/shared';
 import { errorMessage } from '../../lib/errors.ts';
 import type { Log } from '../../lib/log.ts';
 
@@ -147,5 +148,30 @@ export class AcpConnection {
     }, 2000);
     await Promise.race([gone, new Promise<void>((r) => setTimeout(r, 6000).unref())]);
     clearTimeout(timer);
+  }
+}
+
+/**
+ * The first words with every program: who we are, and what we can do for it. Programs write files through us, so that
+ * nothing changes without your say. Reading they do for themselves: nobody here has unsaved changes that they could
+ * miss, and Gemini CLI cannot make a new file when it has to ask somebody else whether there is one already.
+ */
+export const greet = (conn: AcpConnection, files: boolean): Promise<Params> =>
+  conn.call('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: files }, terminal: false }, clientInfo: { name: 'agentverse', title: 'AgentVerse', version: VERSION } }, 45_000);
+
+const AUTH_REQUIRED = -32000;
+export const notSignedIn = (e: unknown): boolean => e instanceof AcpError && (e.code === AUTH_REQUIRED || /auth|sign.?in|log.?in|api key/i.test(e.message));
+
+/** Opens a session. Some programs first want to be told that they may use the key, or the sign-in they have stored. */
+export async function enter<T>(conn: AcpConnection, hello: Params, hasKey: boolean, job: () => Promise<T>): Promise<T> {
+  try {
+    return await job();
+  } catch (e) {
+    if (!notSignedIn(e)) throw e;
+    const ways = ((hello.authMethods ?? []) as Params[]).map((m) => String(m.id));
+    const way = (hasKey ? ways.find((w) => /api.?key/i.test(w)) : undefined) ?? ways.find((w) => w.startsWith('cached'));
+    if (!way) throw e;
+    await conn.call('authenticate', { methodId: way, _meta: { headless: true } });
+    return job();
   }
 }

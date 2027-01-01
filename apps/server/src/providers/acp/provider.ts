@@ -1,85 +1,17 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { crestFor, type ModelOption, type ProviderCapabilities } from '@agentverse/shared';
-import type { Config } from '../../config.ts';
+import type { ModelOption, ProviderCapabilities, ProviderInfo } from '@agentverse/shared';
+import { isLoopback, type Config } from '../../config.ts';
 import { AppError, errorMessage } from '../../lib/errors.ts';
 import type { Log } from '../../lib/log.ts';
-import type { AgentProvider, AgentSession, CheckResult, ProviderSettings, SessionContext } from '../types.ts';
-import { AcpConnection, type Launch } from './rpc.ts';
+import { npmInstall, toolsDir } from '../install.ts';
+import type { AgentProvider, AgentSession, CheckResult, Prepared, ProviderSettings, SessionContext } from '../types.ts';
+import { AcpConnection, enter, greet, notSignedIn, type AcpHandlers, type Launch, type Params } from './rpc.ts';
 import { AcpSession, type AcpAgent } from './session.ts';
 import { OfficeToolsServer } from './office-tools.ts';
-
-/* Agents that are programs of their own and speak the Agent Client Protocol: Gemini CLI,
- * GitHub Copilot CLI, OpenCode, and any other one, given as a command line. */
-
-export interface AcpPreset {
-  id: string;
-  label: string;
-  description: string;
-  docsUrl: string | null;
-  lead: AgentProvider['lead'];
-  /** The program's name on PATH, or null when the command line comes from `commandEnv`. */
-  program: string | null;
-  args: string[];
-  /** A variable that names the program, or for a custom agent its whole command line. */
-  commandEnv: string;
-  setup: string[];
-  signIn: string;
-  /** How the program is told which model to use. */
-  modelFlag?: string;
-}
-
-export const ACP_PRESETS: AcpPreset[] = [
-  {
-    id: 'gemini-cli',
-    label: 'Gemini CLI',
-    description: "Google's own coding agent, run on this computer. It works with its own tools and settings.",
-    docsUrl: 'https://geminicli.com/docs/cli/acp-mode/',
-    lead: { name: 'Gemini', head: 'lens', color: crestFor('gemini-cli').color },
-    program: 'gemini',
-    args: ['--acp'],
-    commandEnv: 'GEMINI_CLI_PATH',
-    setup: ['Install Gemini CLI (see the documentation).', 'Run gemini once in a terminal and sign in, or add a Gemini API key under Gemini API.', 'Test the connection again.'],
-    signIn: 'Run gemini once in a terminal and sign in, or add a Gemini API key under Gemini API.',
-    modelFlag: '--model',
-  },
-  {
-    id: 'copilot',
-    label: 'GitHub Copilot CLI',
-    description: "GitHub's coding agent, run on this computer with your Copilot plan.",
-    docsUrl: 'https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server',
-    lead: { name: 'Copilot', head: 'visor', color: crestFor('copilot').color },
-    program: 'copilot',
-    args: ['--acp', '--stdio'],
-    commandEnv: 'COPILOT_CLI_PATH',
-    setup: ['Install GitHub Copilot CLI (see the documentation).', 'Run copilot once in a terminal and sign in.', 'Test the connection again.'],
-    signIn: 'Run copilot once in a terminal and sign in.',
-  },
-  {
-    id: 'opencode',
-    label: 'OpenCode',
-    description: 'The open source coding agent that works with many model providers, run on this computer.',
-    docsUrl: 'https://opencode.ai/docs/acp/',
-    lead: { name: 'OpenCode', head: 'braces', color: crestFor('opencode').color },
-    program: 'opencode',
-    args: ['acp'],
-    commandEnv: 'OPENCODE_PATH',
-    setup: ['Install OpenCode (see the documentation).', 'Run opencode once in a terminal and connect a model provider.', 'Test the connection again.'],
-    signIn: 'Run opencode once in a terminal and connect a model provider.',
-  },
-  {
-    id: 'acp',
-    label: 'Another agent (ACP)',
-    description: 'Any program that speaks the Agent Client Protocol, such as Goose or Qwen Code, started with the command you set.',
-    docsUrl: 'https://agentclientprotocol.com/get-started/agents',
-    lead: { name: 'Visitor', head: 'plug', color: crestFor('acp').color },
-    program: null,
-    args: [],
-    commandEnv: 'ACP_COMMAND',
-    setup: ['Put the command that starts the agent in ACP mode into the .env file, for example ACP_COMMAND=goose acp', 'Restart AgentVerse.'],
-    signIn: 'Sign in to that program once in a terminal.',
-  },
-];
+import { Options } from './options.ts';
+import type { AcpPreset } from './presets.ts';
+import { findProgram, ownFolder, signIn } from './program.ts';
 
 const CAPABILITIES: ProviderCapabilities = {
   tools: true,
@@ -97,43 +29,36 @@ const CAPABILITIES: ProviderCapabilities = {
   webSearch: true,
 };
 
-const isFile = async (p: string): Promise<boolean> => (await fs.stat(p).catch(() => null))?.isFile() ?? false;
 /** Model names go on a command line, so only the characters model names have are let through. */
 const SAFE_MODEL = /^[\w.:/-]{1,100}$/;
+const nobody: AcpHandlers = { request: () => Promise.reject(new Error('Not now.')), notify: () => undefined, lost: () => undefined };
 
-/** Where the program is, the way a terminal would find it. */
-export async function findProgram(preset: AcpPreset, config: Config, platform = process.platform): Promise<Launch | null> {
-  const set = config.env[preset.commandEnv]?.trim();
-  if (preset.program === null) return set ? { command: set, args: [], shell: true } : null;
-  const viaNode = (js: string): Launch => ({ command: process.execPath, args: [js, ...preset.args] });
-  const direct = (p: string): Launch => (/\.[cm]?js$/.test(p) ? viaNode(p) : /\.(cmd|bat)$/i.test(p) ? { command: `"${p}"`, args: preset.args, shell: true } : { command: p, args: preset.args });
-  if (set) return (await isFile(set)) ? direct(set) : null;
-  const PATH = Object.entries(config.shellEnv).find(([k]) => k.toUpperCase() === 'PATH')?.[1] ?? '';
-  const names = platform === 'win32' ? [`${preset.program}.exe`, `${preset.program}.cmd`] : [preset.program];
-  for (const dir of PATH.split(path.delimiter).filter(Boolean)) for (const name of names) if (await isFile(path.join(dir, name))) return direct(path.join(dir, name));
-  return null;
-}
-
+/** An agent that is a program of its own: Gemini CLI, Antigravity, GitHub Copilot, OpenCode and others. */
 export class AcpProvider implements AgentProvider {
   readonly id: string;
   readonly label: string;
   readonly description: string;
   readonly docsUrl: string | null;
   readonly lead: AgentProvider['lead'];
-  readonly capabilities = CAPABILITIES;
   readonly fields: AgentProvider['fields'] = [];
+  /** Another connection whose saved key opens this program too. */
+  readonly keyFrom: string | null;
   private readonly preset: AcpPreset;
   private readonly config: Config;
   private readonly log: Log;
-  /** The key saved for the Gemini API also signs Gemini CLI in. */
-  private readonly geminiKey: ProviderSettings | null;
+  private readonly key: ProviderSettings | null;
   private readonly officeTools = new OfficeToolsServer();
+  /** What the program offered when it was last looked at. */
+  private known: Options | null = null;
+  /** Sign-ins that wait for somebody. They end with the office. */
+  private readonly waiting = new Set<() => void>();
 
-  constructor(preset: AcpPreset, config: Config, log: Log, geminiKey: ProviderSettings | null = null) {
+  constructor(preset: AcpPreset, config: Config, log: Log, key: ProviderSettings | null = null) {
     this.preset = preset;
     this.config = config;
     this.log = log;
-    this.geminiKey = geminiKey;
+    this.key = key;
+    this.keyFrom = preset.key?.from ?? null;
     this.id = preset.id;
     this.label = preset.label;
     this.description = preset.description;
@@ -141,48 +66,136 @@ export class AcpProvider implements AgentProvider {
     this.lead = preset.lead;
   }
 
-  private async env(): Promise<NodeJS.ProcessEnv> {
-    const key = await this.geminiKey?.get('apiKey');
-    return { ...this.config.shellEnv, ...(key ? { GEMINI_API_KEY: key } : {}) };
+  /** Programs differ in what they let others change, so this is known once one has answered. */
+  get capabilities(): ProviderCapabilities {
+    return { ...CAPABILITIES, switchModel: !!this.known?.offers('model'), effort: !!this.known?.offers('effort') };
   }
 
-  private get agent(): AcpAgent {
-    return { name: this.label, signIn: this.preset.signIn };
+  private async env(): Promise<{ env: NodeJS.ProcessEnv; hasKey: boolean }> {
+    const { key, env } = this.preset, saved = key ? await this.key?.get('apiKey') : null;
+    const all = { ...this.config.shellEnv, ...(key && saved ? { [key.env]: saved } : {}) };
+    return { env: { ...all, ...env?.(all) }, hasKey: !!key && !!all[key.env] };
   }
 
-  private async launch(model: string | null): Promise<Launch> {
+  /** The command that starts it as an agent. */
+  private async program(): Promise<Launch | null> {
     const found = await findProgram(this.preset, this.config);
-    if (!found) throw new AppError(409, `${this.label} was not found on this computer.`, { hint: this.preset.setup[0]! });
-    const flag = this.preset.modelFlag;
-    return model && flag && SAFE_MODEL.test(model) ? { ...found, args: [...found.args, flag, model] } : found;
+    return found && { ...found, args: [...found.args, ...this.preset.args] };
+  }
+
+  /** An empty folder, for short visits that are about nothing in particular. */
+  private async nowhere(): Promise<string> {
+    const dir = path.join(toolsDir(this.config), 'empty');
+    await fs.mkdir(dir, { recursive: true });
+    return dir;
+  }
+
+  private get action(): ProviderInfo['action'] {
+    const { npm } = this.preset;
+    return npm ? { kind: 'install', label: `Install ${this.label}`, note: `Downloads the program into AgentVerse’s data folder. It needs ${npm.size} of disk space.` } : null;
+  }
+  private get signInAction(): ProviderInfo['action'] {
+    const { login } = this.preset;
+    // Without an address that can be passed on, the page opens on the computer where the office runs.
+    return login && (!login.opens || isLoopback(this.config.host)) ? { kind: 'signIn', label: login.label, note: login.note } : null;
   }
 
   async check(): Promise<CheckResult> {
-    const found = await findProgram(this.preset, this.config);
-    if (!found) return { state: 'needs_setup', detail: this.preset.program ? `The command ${this.preset.program} was not found.` : 'No command is set.', setup: this.preset.setup };
-    const conn = new AcpConnection(this.label, found, await this.env(), this.config.dataDir, { request: () => Promise.reject(new Error('Not now.')), notify: () => undefined, lost: () => undefined }, this.log);
+    const found = await this.program();
+    if (!found) return { state: 'needs_setup', detail: this.preset.program ? `${this.label} is not installed on this computer.` : 'No command is set.', setup: this.preset.setup, action: this.action };
+    const cwd = await this.nowhere(), { env, hasKey } = await this.env();
+    const conn = new AcpConnection(this.label, found, env, cwd, nobody, this.log);
     try {
-      const r = await conn.call('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'agentverse', title: 'AgentVerse', version: '0.3.0' } }, 30_000);
-      const info = r.agentInfo as { name?: string; version?: string } | undefined;
+      const hello = await greet(conn, false), info = hello.agentInfo as { name?: string; version?: string } | undefined;
+      try {
+        this.known = new Options(await this.visit(conn, hello, hasKey, cwd));
+      } catch (e) {
+        if (!notSignedIn(e)) throw e;
+        return { state: 'needs_setup', detail: `${this.label} is installed, but nobody is signed in.`, setup: [this.preset.signIn], action: this.signInAction };
+      }
       return { state: 'ready', detail: `${info?.name ?? this.label}${info?.version ? ` ${info.version}` : ''} answers.`, setup: [] };
     } catch (e) {
-      return { state: 'error', detail: errorMessage(e), setup: ['Update the program, then test the connection again.'] };
+      return { state: 'error', detail: errorMessage(e), setup: [this.preset.signIn, 'Update the program if it is an old one, then test the connection again.'] };
     } finally {
       await conn.close();
     }
   }
 
+  /** Only an open session shows whether somebody is signed in and which models there are. One empty session
+   *  serves every visit, so the program's own list does not fill up with them. */
+  private async visit(conn: AcpConnection, hello: Params, hasKey: boolean, cwd: string): Promise<Params | null> {
+    const caps = (hello.agentCapabilities ?? {}) as Params, sessions = (caps.sessionCapabilities ?? {}) as Params;
+    const open = (method: string, params: Params) => enter(conn, hello, hasKey, () => conn.call<Params | null>(method, { ...params, cwd, mcpServers: [] }, 60_000));
+    const note = path.join(toolsDir(this.config), `${this.id}.visit`), last = await fs.readFile(note, 'utf8').catch(() => null);
+    const again = sessions.resume ? 'session/resume' : caps.loadSession ? 'session/load' : null;
+    if (last && again) {
+      const r = await open(again, { sessionId: last }).catch((e: unknown) => {
+        if (notSignedIn(e)) throw e;
+        return null;
+      });
+      if (r) return r;
+    }
+    const r = await open('session/new', {});
+    if (sessions.delete) await conn.call('session/delete', { sessionId: r?.sessionId }, 10_000).catch(() => undefined);
+    else if (r?.sessionId) await fs.writeFile(note, String(r.sessionId)).catch(() => undefined);
+    return r;
+  }
+
+  async prepare(kind: 'install' | 'signIn'): Promise<Prepared> {
+    const { npm, login } = this.preset;
+    if (kind === 'install' && npm) return { url: null, text: `Installing ${this.label}. This can take a few minutes.`, done: npmInstall(ownFolder(this.preset, this.config), `${npm.name}@${npm.version}`, this.label, npm.scripts) };
+    const found = await findProgram(this.preset, this.config);
+    if (!found || !login) throw new AppError(409, `${this.label} cannot be prepared from here.`, { hint: this.preset.signIn });
+    return signIn(this.preset, found, (await this.env()).env, await this.nowhere(), this.waiting);
+  }
+
   async models(): Promise<ModelOption[]> {
-    return [];
+    return this.known?.models() ?? [];
   }
 
   async open(ctx: SessionContext): Promise<AgentSession> {
-    const launch = await this.launch(ctx.model);
-    const env = await this.env();
-    return AcpSession.open(this.agent, launch, env, ctx, ctx.tools.length ? await this.officeTools.lend(ctx.tools) : null);
+    const found = await this.program();
+    if (!found) throw new AppError(409, `${this.label} was not found on this computer.`, { hint: 'Install it in the settings, under Tools and keys.' });
+    const flag = this.preset.modelFlag;
+    const launch = ctx.model && flag && SAFE_MODEL.test(ctx.model) ? { ...found, args: [...found.args, flag, ctx.model] } : found;
+    const { env, hasKey } = await this.env();
+    const agent: AcpAgent = { name: this.label, signIn: this.preset.signIn, hasKey };
+    return AcpSession.open(agent, launch, env, ctx, ctx.tools.length ? await this.officeTools.lend(ctx.tools) : null);
+  }
+
+  /** One answer in a conversation of its own, in an empty folder, where nothing may be changed. */
+  async completeJson(prompt: string, schema: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+    const found = await this.program();
+    if (!found) throw new AppError(409, `${this.label} was not found on this computer.`);
+    const cwd = await this.nowhere(), { env, hasKey } = await this.env();
+    let text = '';
+    const conn = new AcpConnection(this.label, found, env, cwd, {
+      request: (method) => (method === 'session/request_permission' ? Promise.resolve({ outcome: { outcome: 'cancelled' } }) : Promise.reject(new Error('Only an answer is wanted here.'))),
+      notify: (method, p) => {
+        const u = p.update as Params | undefined;
+        if (method === 'session/update' && u?.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') text += String(u.content.text ?? '');
+      },
+      lost: () => undefined,
+    }, this.log);
+    const stop = () => void conn.close();
+    signal.addEventListener('abort', stop, { once: true });
+    try {
+      const hello = await greet(conn, false);
+      const r = await enter(conn, hello, hasKey, () => conn.call('session/new', { cwd, mcpServers: [] }, 60_000)), sessionId = String(r.sessionId);
+      const o = new Options(r), calm = o.change('mode', o.modeFor('plan'));
+      if (calm) await conn.call(calm[0], { sessionId, ...calm[1] }).catch(() => undefined);
+      text = '';
+      await conn.call('session/prompt', { sessionId, prompt: [{ type: 'text', text: `${prompt}\n\nUse no tools. Answer with one JSON object and nothing else. It has to fit this JSON schema:\n${JSON.stringify(schema)}` }] }, null);
+      if ((hello.agentCapabilities?.sessionCapabilities as Params | undefined)?.delete) await conn.call('session/delete', { sessionId }, 10_000).catch(() => undefined);
+      return JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
+    } finally {
+      signal.removeEventListener('abort', stop);
+      await conn.close();
+    }
   }
 
   async close(): Promise<void> {
+    for (const stop of this.waiting) stop();
     this.officeTools.close();
   }
 }

@@ -11,13 +11,17 @@ export type StreamPart =
   | { kind: 'tool-json'; id: string; name: string; json: string }
   /** A tool the provider runs on its own servers, such as web search. */
   | { kind: 'hosted-start'; id: string; name: string; input: Record<string, unknown> }
-  | { kind: 'hosted-end'; id: string; ok: boolean; output: string };
+  | { kind: 'hosted-end'; id: string; ok: boolean; output: string }
+  /** Something the person should know about this model. */
+  | { kind: 'notice'; text: string };
 
 export interface ModelStep {
   /** Finished pieces of the reply, in order. */
   said: { kind: 'text' | 'reasoning'; id: string; text: string }[];
   calls: ToolCall[];
   usage: Usage;
+  /** What it cost, when the server says so itself. Otherwise it is estimated from the list prices. */
+  costUsd?: number | null;
   stop: 'end' | 'tools' | 'length' | 'refusal' | 'continue';
   /** Provider-native items to add to the history. */
   items: unknown[];
@@ -50,7 +54,9 @@ export interface ModelClient {
 }
 
 const MAX_STEPS = 200;
-const SHRINK_AT_TOKENS = 150_000;
+/** Old tool output goes once a conversation is this long, or fills this much of what the model can hold. */
+const SHRINK_AT = { tokens: 150_000, share: 0.7 };
+const TOO_LONG = /context.{0,20}(length|window|size|limit)|too many tokens|maximum.{0,30}tokens|prompt is too long|input is too long|exceeds?.{0,40}tokens/i;
 
 /**
  * The agent loop for plain model APIs: ask the model, run the tools it calls,
@@ -136,7 +142,21 @@ export class LoopSession implements AgentSession {
       emit: (p) => p.kind === 'text' && onText(p.text),
     });
     const text = r.said.filter((s) => s.kind === 'text').map((s) => s.text).join('\n').trim();
-    return { text, usage: r.usage, model: this.client.model, costUsd: estimateCost(this.client.model, r.usage) };
+    return { text, usage: r.usage, model: this.client.model, costUsd: this.cost(r) };
+  }
+
+  private cost(r: ModelStep): number | null {
+    return r.costUsd ?? estimateCost(this.client.model, r.usage);
+  }
+
+  /** Clears old tool output. Says whether that made the conversation any shorter. */
+  private async shrink(keepLast: number): Promise<boolean> {
+    const before = JSON.stringify(this.history).length;
+    this.history = this.client.shrink(this.history, keepLast);
+    if (JSON.stringify(this.history).length >= before) return false;
+    await this.ctx.history.replace(this.history);
+    this.ctx.emit({ type: 'notice', level: 'info', text: 'The conversation is getting long, so older tool output was cleared from memory.' });
+    return true;
   }
 
   private async add(items: unknown[]): Promise<void> {
@@ -184,7 +204,7 @@ export class LoopSession implements AgentSession {
         }
         await this.checkpoint(signal);
         this.tools.unheard = false;
-        const r = await this.client.step({
+        const ask = () => this.client.step({
           system: ctx.systemPrompt,
           history: this.history,
           tools: this.tools.specs(),
@@ -192,8 +212,13 @@ export class LoopSession implements AgentSession {
           signal,
           emit: (p) => this.forward(p),
         });
+        const r = await ask().catch(async (e: unknown) => {
+          // Small models are full sooner than anybody knew. With less to read they can go on.
+          if (signal.aborted || !TOO_LONG.test(errorMessage(e)) || !(await this.shrink(4))) throw e;
+          return ask();
+        });
         await this.add(r.items);
-        ctx.emit({ type: 'usage', usage: r.usage, model: this.client.model, costUsd: estimateCost(this.client.model, r.usage) });
+        ctx.emit({ type: 'usage', usage: r.usage, model: this.client.model, costUsd: this.cost(r) });
         const read = r.usage.inputTokens + r.usage.cacheReadTokens + r.usage.cacheWriteTokens;
         if (this.client.window && read) ctx.emit({ type: 'context', used: read + r.usage.outputTokens, max: this.client.window });
         for (const s of r.said) {
@@ -205,11 +230,7 @@ export class LoopSession implements AgentSession {
           ctx.emit({ type: 'turn-end', outcome: 'error', text: lastText, error: 'The model declined to continue with this request.' });
           return;
         }
-        if (read > SHRINK_AT_TOKENS) {
-          this.history = this.client.shrink(this.history, 12);
-          await ctx.history.replace(this.history);
-          ctx.emit({ type: 'notice', level: 'info', text: 'The conversation is getting long, so older tool output was cleared from memory.' });
-        }
+        if (read > Math.min(SHRINK_AT.tokens, (this.client.window ?? Infinity) * SHRINK_AT.share)) await this.shrink(12);
         if (r.calls.length === 0) {
           if (r.stop === 'continue') continue;
           if (this.inbox.length) {
@@ -247,6 +268,7 @@ export class LoopSession implements AgentSession {
     else if (p.kind === 'reasoning') ctx.emit({ type: 'reasoning-delta', id: p.id, text: p.text });
     else if (p.kind === 'tool-json') ctx.emit({ type: 'tool-input-delta', callId: p.id, name: p.name, json: p.json });
     else if (p.kind === 'hosted-start') ctx.emit({ type: 'tool-start', callId: p.id, name: p.name, input: p.input });
+    else if (p.kind === 'notice') ctx.emit({ type: 'notice', level: 'warning', text: p.text });
     else ctx.emit({ type: 'tool-end', callId: p.id, ok: p.ok, output: p.output });
   }
 }
