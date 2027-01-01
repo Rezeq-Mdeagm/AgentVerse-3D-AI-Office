@@ -24,6 +24,12 @@ interface Place {
 const CHEER_S = 5;
 const LEISURE = new Set<Spot['use']>(['sofa', 'bean', 'coffee', 'pingpong', 'arcade', 'cooler', 'stool', 'window']);
 const taken = new Map<string, string>();
+/** Who sits where, for somebody who is not an employee. */
+export const seats = {
+  free: (id: string): boolean => !taken.has(id),
+  take: (id: string, who: string): void => void taken.set(id, who),
+  leave: (id: string, who: string): void => void (taken.get(id) === who && taken.delete(id)),
+};
 
 /** What a person shows for a status. Only real states lead to working gestures. */
 export function actionFor(e: Employee, age: number): Action {

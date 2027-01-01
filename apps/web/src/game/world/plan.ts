@@ -69,7 +69,7 @@ export interface Usable {
   x: number;
   z: number;
   reach: number;
-  use: 'coffee' | 'sit' | 'arcade' | 'pingpong' | 'cooler' | 'fridge' | 'whiteboard' | 'ceo-desk' | 'ceo-screens' | 'meeting' | 'elevator' | 'printer' | 'books' | 'connect' | 'scores';
+  use: 'coffee' | 'sit' | 'arcade' | 'pingpong' | 'cooler' | 'fridge' | 'whiteboard' | 'ceo-desk' | 'ceo-screens' | 'meeting' | 'elevator' | 'printer' | 'books' | 'connect' | 'scores' | 'cat';
   roomId: string | null;
   spotId?: string;
 }

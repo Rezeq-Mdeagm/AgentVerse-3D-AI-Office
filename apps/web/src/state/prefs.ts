@@ -27,6 +27,8 @@ export interface Prefs {
   daylight: 'clock' | 'day' | 'evening' | 'night';
   /** 'work' shows how the work goes: rain when something went wrong, clouds when somebody waits for you. */
   weather: 'work' | 'clear' | 'rain' | 'snow';
+  /** Whether a cat lives in the office. */
+  cat: boolean;
   sensitivity: number;
   invertY: boolean;
   names: boolean;
@@ -65,6 +67,7 @@ const defaults: Prefs = {
   follow: true,
   daylight: 'day',
   weather: 'work',
+  cat: true,
   sensitivity: 1,
   invertY: false,
   names: true,

@@ -87,7 +87,7 @@ export function runDue(): void {
   }
 }
 
-export type GameSound = 'step' | 'jump' | 'land' | 'door-open' | 'door-close' | 'coffee' | 'water' | 'slap' | 'highfive' | 'bump' | 'spin' | 'elevator' | 'arrive' | 'throw' | 'paper' | 'arcade' | 'pingpong' | 'cheer' | 'sit' | 'fridge' | 'pop' | 'key' | 'click' | 'buzz' | 'sent';
+export type GameSound = 'step' | 'jump' | 'land' | 'door-open' | 'door-close' | 'coffee' | 'water' | 'slap' | 'highfive' | 'bump' | 'spin' | 'elevator' | 'arrive' | 'throw' | 'paper' | 'arcade' | 'pingpong' | 'cheer' | 'sit' | 'fridge' | 'pop' | 'meow' | 'purr' | 'key' | 'click' | 'buzz' | 'sent';
 export function sound(name: GameSound, at: THREE.Vector3, who?: string): void {
   for (const fn of game.listeners) fn(name, at, who);
 }

@@ -28,7 +28,7 @@ export type Action =
   | 'idle' | 'walk' | 'jump'
   | 'sit' | 'sleep' | 'type' | 'think' | 'watch' | 'relax' | 'raise' | 'frustrated' | 'cheer' | 'read'
   | 'talk' | 'listen' | 'wave' | 'dance' | 'drink' | 'coffee' | 'slap' | 'slapped' | 'highfive' | 'throw' | 'facepalm' | 'shrug' | 'pingpong'
-  | 'bump' | 'shake' | 'pat' | 'push' | 'give' | 'take' | 'clap' | 'spun';
+  | 'bump' | 'shake' | 'pat' | 'push' | 'give' | 'take' | 'clap' | 'spun' | 'stroke';
 
 /** Seconds from the start of a gesture until two people touch. Sounds and effects wait for this. */
 export const CONTACT = { slap: 0.36, highfive: 0.52, bump: 0.5, shake: 0.42, pat: 0.42, push: 0.38, give: 0.62 } as const;
@@ -534,6 +534,27 @@ function act(p: PoseArray, m: Motion): void {
       p[P.smile] = 1;
       return;
     }
+    case 'stroke': {
+      // On one knee, next to something small on the floor.
+      const down = step(t, 0, 0.45) * (1 - step(t, 2.5, 2.95)), x = m.aim?.x ?? 0, y = m.aim?.y ?? 0.3, z = m.aim?.z ?? 0.6, go = step(t, 0.3, 0.55) * (1 - step(t, 2.3, 2.6)), along = S((t - 0.5) * 5.2) * 0.075;
+      p[P.drop] = -0.4 * down;
+      p[P.llX] = -1.5 * down;
+      p[P.lkX] = 1.52 * down;
+      p[P.rlX] = 0.12 * down;
+      p[P.rkX] = 1.42 * down;
+      p[P.rfX] = 0.5 * down;
+      p[P.spineX] = 0.5 * down;
+      p[P.chestY] = 0.22 * down;
+      hand(p, 'l', 0.16, lerp(0.9, 0.56, down), 0.3, down);
+      hand(p, 'r', x - 0.02, y + 0.03 + Math.abs(along) * 0.2, z - 0.1 + along, go);
+      p[P.rhX] = 0.5;
+      p[P.rhY] = 1.3;
+      p[P.rc] = 0.08;
+      p[P.headX] = 0.12 * down;
+      p[P.smile] = 1;
+      p[P.brow] = 0.5;
+      return;
+    }
     case 'push': {
       const hit = CONTACT.push, x = m.aim?.x ?? 0, y = m.aim?.y ?? 0.98, z = m.aim?.z ?? 0.5;
       const go = step(t, 0.12, hit), home = step(t, hit + 0.2, hit + 0.65), wind = step(t, 0, 0.14);
@@ -667,9 +688,9 @@ function holdPhone(p: PoseArray, m: Motion): void {
 }
 
 /** While doing these, people do not look around. */
-const OWN_HEAD: ReadonlySet<Action> = new Set<Action>(['think', 'sleep', 'slapped', 'frustrated', 'facepalm', 'spun', 'slap', 'highfive', 'bump', 'shake', 'pat', 'push']);
+const OWN_HEAD: ReadonlySet<Action> = new Set<Action>(['think', 'sleep', 'slapped', 'frustrated', 'facepalm', 'spun', 'slap', 'highfive', 'bump', 'shake', 'pat', 'push', 'stroke']);
 /** How fast the body follows its target. Quick actions need quick limbs. */
-const STIFF: Partial<Record<Action, number>> = { type: 22, walk: 24, slap: 46, slapped: 30, throw: 34, highfive: 40, bump: 40, shake: 34, pat: 34, push: 34, give: 26, take: 26, clap: 40, spun: 16, dance: 17, cheer: 17, jump: 18, pingpong: 18 };
+const STIFF: Partial<Record<Action, number>> = { type: 22, walk: 24, slap: 46, slapped: 30, throw: 34, highfive: 40, bump: 40, shake: 34, pat: 34, stroke: 20, push: 34, give: 26, take: 26, clap: 40, spun: 16, dance: 17, cheer: 17, jump: 18, pingpong: 18 };
 
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3();
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();

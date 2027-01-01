@@ -1,6 +1,7 @@
 import { onLiveEvents, useOffice } from '../state/office.ts';
 import { usePrefs } from '../state/prefs.ts';
 import { game, type GameSound } from '../game/engine/state.ts';
+import { moodFor, weather } from '../game/engine/weather.ts';
 
 /* Every sound is made on the spot with the Web Audio API. Nothing is downloaded.
  * What you hear follows what really happens: keys only click at desks where an
@@ -25,6 +26,8 @@ class Sound {
   private readonly fans = new Map<string, { gain: GainNode; pan: PannerNode; stop: () => void }>();
   private murmur: { gain: GainNode; pan: PannerNode } | null = null;
   private room: GainNode | null = null;
+  private rain: GainNode | null = null;
+  private chirpAt = 0;
   private music: { stop: () => void } | null = null;
   private inOffice = false;
 
@@ -267,6 +270,49 @@ class Sound {
       case 'pop':
         this.tone(this.at(pos, 'effects'), { freq: 420, to: 880, peak: 0.14, decay: 0.07 });
         return;
+      case 'meow': {
+        // A voice that opens up and closes again, through a throat of one narrow filter.
+        const s = c.createOscillator(), throat = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime, base = rnd(430, 520);
+        s.type = 'sawtooth';
+        s.frequency.setValueAtTime(base, t);
+        s.frequency.linearRampToValueAtTime(base * 1.5, t + 0.14);
+        s.frequency.linearRampToValueAtTime(base * 0.86, t + 0.55);
+        throat.type = 'bandpass';
+        throat.Q.value = 3.2;
+        throat.frequency.setValueAtTime(700, t);
+        throat.frequency.linearRampToValueAtTime(1750, t + 0.2);
+        throat.frequency.linearRampToValueAtTime(820, t + 0.55);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.16, t + 0.08);
+        g.gain.setValueAtTime(0.16, t + 0.28);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.58);
+        s.connect(throat).connect(g).connect(this.at(pos, 'effects', 2.4));
+        s.start(t);
+        s.stop(t + 0.62);
+        return;
+      }
+      case 'purr': {
+        // Low noise that comes and goes 25 times a second.
+        const s = c.createBufferSource(), low = c.createBiquadFilter(), beat = c.createOscillator(), depth = c.createGain(), g = c.createGain(), all = c.createGain(), t = c.currentTime;
+        s.buffer = this.brown;
+        s.loop = true;
+        low.type = 'lowpass';
+        low.frequency.value = 240;
+        g.gain.value = 0.5;
+        beat.frequency.value = 25;
+        depth.gain.value = 0.5;
+        beat.connect(depth).connect(g.gain);
+        all.gain.setValueAtTime(0.0001, t);
+        all.gain.exponentialRampToValueAtTime(0.85, t + 0.35);
+        all.gain.setValueAtTime(0.85, t + 2.1);
+        all.gain.exponentialRampToValueAtTime(0.0001, t + 3);
+        s.connect(low).connect(g).connect(all).connect(this.at(pos, 'effects', 2));
+        s.start(t);
+        beat.start(t);
+        s.stop(t + 3.05);
+        beat.stop(t + 3.05);
+        return;
+      }
     }
   }
 
@@ -280,6 +326,36 @@ class Sound {
       this.tone(out, { t: t + d, freq: f, peak: 0.13, decay: 0.38, type: 'triangle' });
       this.tone(out, { t: t + d, freq: f * 3, peak: 0.018, decay: 0.12 });
     }
+  }
+
+  /* ---------- what comes in through the windows ---------- */
+
+  private outside(t: number): void {
+    const c = this.ctx!, wet = this.inOffice ? weather.rain : 0;
+    if (!this.rain && wet > 0.02) {
+      const s = c.createBufferSource(), low = c.createBiquadFilter(), high = c.createBiquadFilter();
+      this.rain = c.createGain();
+      this.rain.gain.value = 0;
+      s.buffer = this.white;
+      s.loop = true;
+      high.type = 'highpass';
+      high.frequency.value = 700;
+      low.type = 'lowpass';
+      low.frequency.value = 5200;
+      s.connect(high).connect(low).connect(this.rain).connect(this.buses.ambient);
+      s.start();
+    }
+    this.rain?.gain.setTargetAtTime(wet * 0.045, t, 0.6);
+    // On a fine day, a bird now and then.
+    if (!this.inOffice || t < this.chirpAt) return;
+    if (this.chirpAt && weather.cloud < 0.4 && moodFor(usePrefs.getState().daylight) === 'day') {
+      const f = game.world?.foot, p = game.camera!.position;
+      if (f) {
+        const out = this.at({ x: p.x + rnd(-12, 12), y: 5, z: p.z < f.z + f.d / 2 ? f.z - 7 : f.z + f.d + 7 }, 'ambient', 5), freq = rnd(2600, 3900);
+        for (let i = 0, n = 2 + Math.floor(Math.random() * 4); i < n; i++) this.tone(out, { t: t + i * rnd(0.11, 0.17), freq: freq * rnd(0.94, 1.06), to: freq * rnd(1.15, 1.4), peak: 0.05, attack: 0.012, decay: 0.07 });
+      }
+    }
+    this.chirpAt = t + rnd(7, 24);
   }
 
   /* ---------- the office going about its day ---------- */
@@ -316,6 +392,7 @@ class Sound {
       s.start();
     }
     this.room.gain.setTargetAtTime(this.inOffice ? 0.1 : 0, t, 0.4);
+    this.outside(t);
     if (!this.inOffice) {
       for (const [id, x] of this.fans) {
         x.stop();

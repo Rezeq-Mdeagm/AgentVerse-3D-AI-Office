@@ -2,7 +2,6 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import type { Prefs } from '../../state/prefs.ts';
 import { game } from '../engine/state.ts';
 import { weather } from '../engine/weather.ts';
 import type { WorldPlan } from '../world/plan.ts';
@@ -34,12 +33,6 @@ export const MOODS: Record<'day' | 'evening' | 'night', Mood> = {
 
 /** How bright things outside are, for what has no light of its own. */
 export const lightAt = (m: Mood): number => 1 - m.lamps * 0.62;
-
-export function moodFor(p: Prefs['daylight']): keyof typeof MOODS {
-  if (p !== 'clock') return p;
-  const h = new Date().getHours() + new Date().getMinutes() / 60;
-  return h >= 7.5 && h < 17 ? 'day' : (h >= 6 && h < 7.5) || (h >= 17 && h < 19.5) ? 'evening' : 'night';
-}
 
 export function Lights({ mood, quality, plan }: { mood: Mood; quality: QualitySettings; plan: WorldPlan }) {
   const { gl, scene } = useThree();

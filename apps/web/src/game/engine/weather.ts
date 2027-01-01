@@ -1,11 +1,17 @@
 import type { Employee } from '@agentverse/shared';
 import { list, useOffice } from '../../state/office.ts';
-import { usePrefs } from '../../state/prefs.ts';
+import { usePrefs, type Prefs } from '../../state/prefs.ts';
 
 /* The weather outside says how the work goes: sun when all is well, clouds when somebody waits for you,
  * rain when something went wrong, and a rainbow once that is mended. */
 
 export type Sky = 'clear' | 'cloudy' | 'rain' | 'snow';
+
+export function moodFor(p: Prefs['daylight']): 'day' | 'evening' | 'night' {
+  if (p !== 'clock') return p;
+  const h = new Date().getHours() + new Date().getMinutes() / 60;
+  return h >= 7.5 && h < 17 ? 'day' : (h >= 6 && h < 7.5) || (h >= 17 && h < 19.5) ? 'evening' : 'night';
+}
 
 /** Trouble that nobody has touched for this long does not make it rain any more. */
 const OLD = 90 * 60_000;

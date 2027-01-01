@@ -10,6 +10,7 @@ import { setPref, usePrefs } from '../state/prefs.ts';
 import { MONITORS, go, handFiles, openMonitor, toast, useUi } from '../state/ui.ts';
 import { forgetPlaces } from './engine/actors.ts';
 import { rig } from './engine/camera.ts';
+import { cat, petCat } from './engine/cat.ts';
 import { prank } from './engine/fun.ts';
 import { input } from './engine/input.ts';
 import { gestureAgain, goToPerson, goToRoom, interact, leaveScreens, lookAtScreens, isNear, rideTo, setWalkCamera, switchView, toggleOverview } from './engine/interact.ts';
@@ -17,13 +18,15 @@ import { lookThrough, personAt } from './engine/pick.ts';
 import { reach, setStage, visit, visitRoom } from '../state/stage.ts';
 import { groundFloor } from '../state/where.ts';
 import { game, useGame } from './engine/state.ts';
+import { moodFor } from './engine/weather.ts';
 import { Building } from './scene/Building.tsx';
+import { Cat } from './scene/Cat.tsx';
 import { Effects } from './scene/Effects.tsx';
 import { Desks, Furniture } from './scene/Furniture.tsx';
 import { Gadgets } from './scene/Gadgets.tsx';
 import { Helpers } from './scene/Helpers.tsx';
 import { LabelMover, Labels } from './scene/Labels.tsx';
-import { Lights, MOODS, moodFor } from './scene/Lights.tsx';
+import { Lights, MOODS } from './scene/Lights.tsx';
 import { Outside } from './scene/Outside.tsx';
 import { Life } from './scene/People.tsx';
 import { Murals } from './scene/Mural.tsx';
@@ -34,7 +37,7 @@ import { escape } from '../ui/keys.ts';
 import { COUNTERS, planWorld, type CounterUse } from './world/plan.ts';
 
 // Lets the browser console and the development screenshots move around.
-if (import.meta.env.DEV) Object.assign(window, { av: { game, useGame, useUi, useOffice, visit, visitRoom, lookAtScreens, setWalkCamera, rideTo, prank, rig } });
+if (import.meta.env.DEV) Object.assign(window, { av: { game, useGame, useUi, useOffice, visit, visitRoom, lookAtScreens, setWalkCamera, rideTo, prank, rig, cat, petCat } });
 
 /** The leads at the front desk, and one free counter while there is another tool to connect. */
 function countersOf(s: Pick<OfficeState, 'employees' | 'providers'>): CounterUse[] {
@@ -189,6 +192,7 @@ function Stage() {
       <Helpers plan={plan} />
       <Gadgets />
       <WallScreens plan={plan} />
+      <Cat plan={plan} />
       <Life plan={plan} quality={quality} />
       <LabelMover />
       <Watching />
