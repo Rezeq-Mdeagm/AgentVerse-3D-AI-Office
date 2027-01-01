@@ -4,7 +4,7 @@ import { crestFor } from '@agentverse/shared';
 import { earn } from '../../state/badges.ts';
 import { useUi } from '../../state/ui.ts';
 import type { Action } from '../character/pose.ts';
-import { drawCrest } from '../kit/crest.ts';
+import { drawCrest } from '../kit/crest-canvas.ts';
 import { confetti } from './fun.ts';
 import { game, sound, useGame } from './state.ts';
 

@@ -290,10 +290,8 @@ function Intro() {
       </div>
       <footer className="flex flex-wrap items-center gap-2 border-t border-rule bg-well px-5 py-3">
         {lead && <Button look="primary" icon="chat" onClick={() => (close(), visit(lead.id))}>Say hello to {lead.name}</Button>}
-        <Button look={lead ? 'plain' : 'primary'} icon="walk" onClick={() => {
-          close();
-          if (game.player) input.capture();
-        }}>Look around</Button>
+        {/* The mouse stays free, because the first steps that appear now want to be clicked. */}
+        <Button look={lead ? 'plain' : 'primary'} icon="walk" onClick={close}>Look around</Button>
       </footer>
     </section>
   );

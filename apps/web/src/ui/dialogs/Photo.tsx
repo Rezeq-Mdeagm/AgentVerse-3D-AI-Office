@@ -10,7 +10,7 @@ const two = (n: number): string => String(n).padStart(2, '0');
 const fileName = (d = new Date()): string => `office-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.png`;
 
 /** The photo you have just taken. It never leaves this computer, unless you take it somewhere. */
-export function Photo() {
+export default function Photo() {
   const { shot, look, card } = usePhoto(), company = useOffice((s) => s.settings.companyName), ready = useReady();
   const ais = ready.map((a) => a.id).join(' '), frame = useRef<HTMLDivElement>(null);
   const picture = useMemo(() => shot && develop(shot, look, card ? { company, date: new Date().toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }), ais: ais ? ais.split(' ').slice(0, 9) : [] } : null), [shot, look, card, company, ais]);

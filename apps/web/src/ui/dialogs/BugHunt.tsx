@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import * as THREE from 'three';
 import { crestFor } from '@agentverse/shared';
 import { FIELD, netHalf, newRound, step, type Falling, type Kind, type Round } from '../../game/arcade.ts';
 import { game, sound } from '../../game/engine/state.ts';
-import { drawCrest } from '../../game/kit/crest.ts';
+import { drawCrest } from '../../game/kit/crest-canvas.ts';
 import { earn } from '../../state/badges.ts';
 import { list, useOffice } from '../../state/office.ts';
 import { keyName, setPref, usePrefs } from '../../state/prefs.ts';
@@ -176,11 +175,11 @@ function draw(g: CanvasRenderingContext2D, r: Round, who: string, hurt: number):
 
 /* ---------- the machine ---------- */
 
-const here = new THREE.Vector3();
+const here = { x: 0, y: 1.2, z: 0 };
 const verdict = (n: number): string => (n >= 40 ? 'They write songs about you' : n >= 20 ? 'Ready for release' : n >= 10 ? 'A solid review' : n ? 'It shipped anyway' : 'Well, that was quick');
 
 /** A round while your agents work. The machine tells you when one of them needs you. */
-export function BugHunt() {
+export default function BugHunt() {
   const ready = useReady(), { who: last, best } = usePrefs((s) => s.arcade), keys = usePrefs((s) => s.keys);
   const who = ready.some((a) => a.id === last) ? last! : (ready[0]?.id ?? last ?? ''), all = useOffice((s) => s.providers), nameOf = (id: string) => all[id]?.lead.name;
   const canvas = useRef<HTMLCanvasElement>(null), stage = useRef<HTMLDivElement>(null), held = useRef(new Set<string>()), aim = useRef<number | null>(null), player = useRef(who);
@@ -215,7 +214,7 @@ export function BugHunt() {
     c.height = FIELD.h * dpr;
     let frame = 0, at = performance.now();
     if (import.meta.env.DEV) Object.assign(window, { avHunt: round });
-    const noise = (name: Parameters<typeof sound>[0]) => sound(name, game.player ? here.copy(game.player.pos).setY(1.2) : here);
+    const noise = (name: Parameters<typeof sound>[0]) => sound(name, game.player ? { ...here, x: game.player.pos.x, z: game.player.pos.z } : here);
     const tick = (t: number) => {
       frame = requestAnimationFrame(tick);
       const dt = Math.min(0.05, (t - at) / 1000), r = round.current;

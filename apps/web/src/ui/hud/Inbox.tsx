@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Vector3 } from 'three';
 import type { Notification, NotificationKind } from '@agentverse/shared';
 import { game, sound } from '../../game/engine/state.ts';
 import { api } from '../../net/api.ts';
@@ -23,7 +22,7 @@ const KIND: Record<NotificationKind, { icon: IconName; tone: Toast['tone']; tab:
   idle: { icon: 'cup', tone: 'plain', tab: 'work' },
   system: { icon: 'bell', tone: 'plain', tab: 'talk' },
 };
-const HERE = new Vector3();
+const HERE = { x: 0, y: 0, z: 0 };
 const BADGE: Record<Toast['tone'], string> = { done: 'bg-marker text-white dark:text-carbon', 'needs-you': 'bg-hilite text-[#1d2740]', trouble: 'bg-stamp text-white dark:text-carbon', plain: 'bg-ink3 text-white' };
 
 /** Shows on the phone what a message is about. */

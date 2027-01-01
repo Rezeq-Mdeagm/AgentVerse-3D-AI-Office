@@ -24,7 +24,7 @@ flowchart LR
   orch --> live
   live --> db
   orch --> db
-  prov --> agents[Claude Code, Codex, Claude, OpenAI and Gemini APIs, ACP agents, others]
+  prov --> agents[Claude Code, Codex, agents that speak ACP, models with a key, local models]
 ```
 
 Seven parts, and none of them knows how another one works inside.
@@ -45,7 +45,7 @@ Seven parts, and none of them knows how another one works inside.
 
 Everybody is an `Employee` with one of three roles.
 
-- **`lead`**: one per tool that is ready. The registry reports when a tool becomes ready or stops working, and the office adds the lead or sends them away.
+- **`lead`**: one per tool that was ready once. The registry reports when a tool becomes ready, and the office adds the lead. When it stops working the lead stays, because a conversation with them should not disappear, and says in the chat what is missing.
 - **`session`**: one per stored session with a desk. The library decides who that is: the ones you picked or worked with, then the latest of every folder. Their history is read from the tool when you open them for the first time, and written to the event log with the times at which it happened and the mark `past`.
 - **`staff`**: the ones you hired.
 
@@ -62,6 +62,8 @@ Nothing here is written to the files of a tool, with one exception: a title you 
 5. The browser applies what arrived in one step, and waits longer between steps when drawing takes long.
 6. The 3D office and the dashboard draw from the same state.
 
+When you switch the AI of a conversation, `SessionManager.switchTo` opens a new session for the other one in the same folder. It remembers the old session in `continues`, and sends what was said and done so far together with your next message (`sessions/transcript.ts`).
+
 The status of a person is calculated in one place, `packages/shared/src/status.ts`, from what the tool does. Animations follow the status. That is why nobody types when nothing is being written.
 
 ## Tasks
@@ -69,6 +71,10 @@ The status of a person is calculated in one place, `packages/shared/src/status.t
 `TaskBoard` keeps one queue per person. The most urgent task goes first, tasks that depend on others wait, and an urgent task interrupts the current one, which continues afterwards. A task is done when the agent's turn ended well, or when you approved the result if you asked for that.
 
 Repeating background work (idle check, resting sessions, budget, cleaning up) runs through a small job table in Postgres.
+
+## Councils and scores
+
+`Meetings` asks everybody in a council the same question at the same time. In a blind one the interface shows the answers under letters, in an order that gives nothing away, until you have chosen the best. The choice is stored with the meeting, together with the AI that gave the answer at that time. `GET /api/scores` counts them.
 
 ## Restarts and several servers
 
@@ -87,11 +93,15 @@ What keeps it fast:
 - Distant desks and people use simpler shapes and update less often.
 - A fixed number of canvases serves all monitors. Only nearby ones are live, and at most one is painted per frame.
 - The 3D part is a separate download. The dashboard never loads it.
-- `PerformanceMonitor` lowers the resolution first and the quality level second.
+- `PerformanceMonitor` lowers the resolution first and the quality level second, and goes back up when there is room again.
 
 **Gestures** (`engine/fun.ts`) are a table: what you do, what the other person does, how far apart you stand, and when your hands meet. The point where they meet is calculated first, and both arms reach for it (`character/pose.ts`). Sound and flash wait for that moment.
 
+**The world around it.** `engine/weather.ts` decides what the sky does, and `scene/Sky.tsx` and `scene/Outside.tsx` draw it. The cat (`engine/cat.ts`) has a small life of its own and goes to whoever has waited longest. `engine/photo.ts` holds the camera and develops the pictures. The rules of the arcade game are in `arcade.ts`, without anything that draws, so that they can be tested. None of this is stored on the server or told to an agent.
+
 ## Adding a tool
+
+Two kinds need no code, only an entry in a list: a program that speaks the Agent Client Protocol goes into `providers/acp/presets.ts`, and a server that speaks Chat Completions into `providers/chat-providers.ts`. Everything else is an adapter of its own:
 
 1. Write a class that implements `AgentProvider` in `apps/server/src/providers/types.ts`. `check()` has to look at the real thing and say honestly whether it works. `lead` says who stands at the front desk for it.
 2. `open()` returns an `AgentSession`. Translate the stream of the tool into `ProviderEvent`s and call `ctx.approve()` before anything that needs permission. If your tool has no agent loop of its own, build on `providers/loop`: then you only write the part that talks to the model.
@@ -99,10 +109,12 @@ What keeps it fast:
 4. Declare `capabilities` truthfully. The interface hides controls that a tool does not support.
 5. Register it in `providers/registry.ts`.
 
+Every new one also needs a name and a family in `packages/shared/src/ais.ts` and a badge in `packages/shared/src/crests.ts`. The cards, signs, name tags and lists follow from that. `packages/shared/test` checks that none is forgotten. Draw the badge yourself: logos are trademarks.
+
 `providers/api-providers.ts` with `providers/loop` is the shortest example, `providers/codex` one that talks to a program. `apps/server/test/api-providers.test.ts` shows how to test an adapter against a fake server.
 
 ## Tests
 
-- `npm test` runs the server for real, with a database in memory and local stand-ins for the models. The Claude Agent tests start the real Claude Code program. With `CODEX_PATH` the Codex tests start the real Codex as well. No test uses an account.
+- `npm test` runs the server for real, with a database in memory and local stand-ins for the models. The Claude Code tests start the real program. With `CODEX_PATH` the Codex tests start the real Codex as well. No test uses an account.
 - With `TEST_DATABASE_URL` and `TEST_REDIS_URL` the same tests run on real services, and a test with two servers is added.
 - `npm run e2e` plays one day in the office in Chromium, against the production build. `e2e/world.ts` first makes a computer on which somebody has worked with Claude Code for a while, and `e2e/stand-in.ts` holds what the model says.

@@ -5,7 +5,7 @@ import {
 import { api } from '../../net/api.ts';
 import { proposalOf, streamOf, useOffice, type Stream } from '../../state/office.ts';
 import { useScores } from '../../state/scores.ts';
-import { drawCrest } from '../kit/crest.ts';
+import { drawCrest } from '../kit/crest-canvas.ts';
 import type { WallScreen } from '../world/plan.ts';
 
 /* Paints the monitors. Everything on them comes from stored events, the live

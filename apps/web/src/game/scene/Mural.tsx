@@ -5,7 +5,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { PROVIDER_IDS, crestFor } from '@agentverse/shared';
 import { useOffice } from '../../state/office.ts';
 import { game } from '../engine/state.ts';
-import { drawCrest } from '../kit/crest.ts';
+import { drawCrest } from '../kit/crest-canvas.ts';
 import type { Mural, WorldPlan } from '../world/plan.ts';
 import { cuts } from './Building.tsx';
 

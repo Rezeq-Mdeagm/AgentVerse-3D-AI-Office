@@ -52,6 +52,20 @@ describe('the generated office', () => {
   it('gives a meeting room enough seats', () => {
     expect(w.spots.filter((s) => s.use === 'meeting').length).toBeGreaterThanOrEqual(8);
   });
+  it('hangs the name of the company and the live board where you come in, and the board can be reached', () => {
+    expect(w.murals).toHaveLength(1);
+    const boards = w.screens.filter((s) => s.kind === 'lobby'), scores = w.usables.filter((u) => u.use === 'scores');
+    expect(boards).toHaveLength(1);
+    expect(scores).toHaveLength(1);
+    expect(w.nav.path(w.spawn, scores[0]!)).not.toBeNull();
+    // Both hang on walls that sink when they are in the way, and go with them.
+    for (const x of [w.murals[0]!, boards[0]!]) expect(w.groups[x.group!], 'hangs on a wall').toBeDefined();
+  });
+  it('has a machine to play at in the recreation room', () => {
+    const machine = w.usables.find((u) => u.use === 'arcade');
+    expect(machine).toBeDefined();
+    expect(w.nav.path(w.spawn, machine!)).not.toBeNull();
+  });
   it('builds floors without a front desk, even empty ones, around an elevator', () => {
     for (const up of [withFolders([], 5).map((r) => ({ ...r, floorId: 'up' })), []]) {
       const f = planWorld(up, 'up');

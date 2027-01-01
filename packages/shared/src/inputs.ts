@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { appearanceSchema } from './appearance.ts';
+import { FACIAL_HAIR, GLASSES, HAIR_STYLES, HEADS, OUTFITS } from './appearance.ts';
 
-/* Request bodies. The server validates with these; the web app gets the types. */
+/* Request bodies. The server validates with these. The web app only gets the types, and its build leaves the rest out. */
 
 const id = z.uuid();
 const name = z.string().trim().min(1, 'Enter a name').max(60);
@@ -14,6 +14,22 @@ export const voiceSchema = z.object({
   pitch: z.number().min(0.5).max(2),
   rate: z.number().min(0.5).max(2),
   volume: z.number().min(0).max(1),
+});
+export const appearanceSchema = z.object({
+  skin: hex,
+  hair: z.enum(HAIR_STYLES),
+  hairColor: hex,
+  outfit: z.enum(OUTFITS),
+  outfitColor: hex,
+  accentColor: hex,
+  trousers: hex,
+  glasses: z.enum(GLASSES),
+  facialHair: z.enum(FACIAL_HAIR),
+  headphones: z.boolean(),
+  height: z.number().min(0.88).max(1.12),
+  build: z.number().min(0.85).max(1.2),
+  /** Left out for an ordinary person. */
+  head: z.enum(HEADS).optional(),
 });
 export const deskStyleSchema = z.object({
   top: z.enum(['oak', 'walnut', 'white', 'black']),

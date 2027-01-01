@@ -281,8 +281,8 @@ export class People {
     }
     const provider = patch.provider !== undefined && patch.provider !== before.provider ? patch.provider : null;
     if (provider) {
-      if (before.role === 'lead') throw badRequest(`${before.name} stands for ${this.registry.get(before.provider).label}.`, 'Every connected tool has its own lead.');
-      if (before.role === 'session') throw badRequest(`${before.name} stands for a session of ${this.registry.get(before.provider).label}, which another tool cannot continue.`, 'Start a new session with the other tool instead.');
+      if (before.role === 'lead') throw badRequest(`${before.name} stands for ${this.registry.get(before.provider).label}.`, 'Every connected AI has somebody of its own at the front desk.');
+      if (before.role === 'session') throw badRequest(`${before.name} stands for a session of ${this.registry.get(before.provider).label}, which another AI cannot open.`, 'Use "Switch the AI" in the conversation. The other one then begins a session that knows what was said.');
       this.registry.get(provider);
       if (before.sessionId && !confirmProviderChange) throw new AppError(409, `Changing the provider disconnects ${before.name}'s current session.`, { code: 'confirm_provider_change', hint: 'The session itself is kept and can be connected again later.' });
       if (this.sessions.isLive(id)) await this.sessions.disconnect(id);
@@ -505,7 +505,7 @@ export class People {
   async removeRoom(id: string): Promise<void> {
     const r = await this.store.rooms.get(id);
     if (!r) throw notFound('That room');
-    if (isOpen(r)) throw badRequest('The front desk stays, because the leads of your tools stand there.');
+    if (isOpen(r)) throw badRequest('The front desk stays, because your AIs stand there.');
     await this.store.db.query('UPDATE employees SET room_id = NULL, desk = NULL WHERE room_id = $1', [id]);
     await this.store.rooms.remove(id);
     this.bus.remove('rooms', id);

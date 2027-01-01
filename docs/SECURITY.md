@@ -48,7 +48,9 @@ A VPN such as Tailscale or WireGuard is simpler and safer than opening it to the
 ## What leaves your computer
 
 - What agents work on goes to the provider they run on. Sessions that only sit at their desks send nothing.
-- When you ask for a better name and title for somebody you hire, the description goes to the tool you chose. The first suggestion is made on your server.
+- When you switch a conversation to another AI and bring it along, what was said and done so far goes to the provider of the new one. A council sends the question to everybody who takes part.
+- With Ollama, and with other servers on your own computer, the words of the agent stay on it.
+- When you ask for a better name and title for somebody you hire, the description goes to the AI you chose. The first suggestion is made on your server.
 - Your own commands are read by rules on your server first. What the rules do not understand goes to a connected provider, if there is one.
 - If you choose browser speech recognition, Chrome and Edge send your voice to their makers. With OpenAI speech, it goes from your server to OpenAI.
 - AgentVerse itself sends nothing else and has no telemetry. Agent programs such as Claude Code have settings of their own for that.

@@ -76,7 +76,7 @@ export const game = {
   labels: new Map<string, HTMLElement>(),
   /** Who is being heard right now, and how loudly (0..1). */
   speaking: new Map<string, number>(),
-  listeners: new Set<(name: GameSound, at: THREE.Vector3, who?: string) => void>(),
+  listeners: new Set<(name: GameSound, at: THREE.Vector3Like, who?: string) => void>(),
 };
 
 export function later(seconds: number, run: () => void): void {
@@ -90,6 +90,6 @@ export function runDue(): void {
 }
 
 export type GameSound = 'step' | 'jump' | 'land' | 'door-open' | 'door-close' | 'coffee' | 'water' | 'slap' | 'highfive' | 'bump' | 'spin' | 'elevator' | 'arrive' | 'throw' | 'paper' | 'arcade' | 'pingpong' | 'cheer' | 'sit' | 'fridge' | 'pop' | 'shutter' | 'meow' | 'purr' | 'key' | 'click' | 'buzz' | 'sent';
-export function sound(name: GameSound, at: THREE.Vector3, who?: string): void {
+export function sound(name: GameSound, at: THREE.Vector3Like, who?: string): void {
   for (const fn of game.listeners) fn(name, at, who);
 }

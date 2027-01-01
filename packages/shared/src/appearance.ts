@@ -1,4 +1,5 @@
-import { z } from 'zod';
+import type { z } from 'zod';
+import type { appearanceSchema } from './inputs.ts';
 import { looksOf } from './suggest.ts';
 
 export const HAIR_STYLES = ['short', 'side-part', 'buzz', 'curly', 'afro', 'bob', 'long', 'ponytail', 'bun', 'hijab', 'bald'] as const;
@@ -13,24 +14,6 @@ export const SKIN_TONES = ['#f0c9b1', '#e6b393', '#d9a077', '#b97a50', '#8a5636'
 export const HAIR_COLORS = ['#17130f', '#3b2417', '#6b4226', '#a8703a', '#d8ae63', '#b5482a', '#8d8f96', '#e6e4de', '#3d5a9e', '#8b4a8f'] as const;
 export const CLOTH_COLORS = ['#2f5fc4', '#24324d', '#3f8f6b', '#c94f4a', '#e2a33b', '#7a5bb0', '#e9e6df', '#4a4f58', '#d77fa1', '#2f8f9d', '#8a6a4f', '#1e2026'] as const;
 
-const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
-
-export const appearanceSchema = z.object({
-  skin: hex,
-  hair: z.enum(HAIR_STYLES),
-  hairColor: hex,
-  outfit: z.enum(OUTFITS),
-  outfitColor: hex,
-  accentColor: hex,
-  trousers: hex,
-  glasses: z.enum(GLASSES),
-  facialHair: z.enum(FACIAL_HAIR),
-  headphones: z.boolean(),
-  height: z.number().min(0.88).max(1.12),
-  build: z.number().min(0.85).max(1.2),
-  /** Left out for an ordinary person. */
-  head: z.enum(HEADS).optional(),
-});
 export type Appearance = z.infer<typeof appearanceSchema>;
 
 export const DEFAULT_APPEARANCE: Appearance = {

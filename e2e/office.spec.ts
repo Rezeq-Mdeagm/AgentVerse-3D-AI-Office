@@ -22,7 +22,7 @@ function listen(p: Page): void {
 async function calm(c: BrowserContext): Promise<void> {
   await c.addInitScript(() => {
     // Pages made by agents run without storage. Only the app itself has settings.
-    if (window.top === window && !localStorage.getItem('agentverse.prefs')) localStorage.setItem('agentverse.prefs', JSON.stringify({ quality: 'low', adaptive: false, introSeen: 99, speak: false }));
+    if (window.top === window && !localStorage.getItem('agentverse.prefs')) localStorage.setItem('agentverse.prefs', JSON.stringify({ quality: 'low', adaptive: false, introSeen: 99, stepsDone: true, weather: 'clear', speak: false }));
   });
 }
 const lit = (p: Page) => p.waitForFunction(() => document.documentElement.dataset.scene === 'ready', null, { timeout: 90_000 });
@@ -34,7 +34,8 @@ const who = async (title: RegExp): Promise<Employee> => (await state()).employee
 const roomOf = async (e: Employee): Promise<string | undefined> => (await state()).rooms.find((r) => r.id === e.roomId)?.name;
 const file = (name: string) => page.getByRole('dialog', { name: `${name}'s file`, exact: true });
 const board = () => page.getByRole('region', { name: 'Employees' });
-const onBoard = (name: string) => board().getByRole('button', { name: new RegExp(`^${name} (?!API)`) });
+// The leads are faces with a comma after the name, everybody else has a line of text.
+const onBoard = (name: string) => board().getByRole('button', { name: new RegExp(`^${name}(,| (?!API))`) });
 
 /** Clicks a name in the list, which puts you next to that person and opens the file. */
 async function goTo(name: string, tab = 'Talk'): Promise<void> {
@@ -199,7 +200,7 @@ test('the lead at the front desk chats, looks into the folders and calls somebod
   await goTo('Claude');
   await say('Claude', 'What is going on in my folders?');
   await expect(file('Claude').getByRole('log')).toContainText('Three folders have sessions');
-  const lead = await who(/^Claude Agent lead$/);
+  const lead = await who(/^Claude Code lead$/);
   expect((await events(lead.id)).some((x) => x.type === 'tool.ended' && x.name === 'mcp__office__list_sessions' && x.ok && x.output.includes('coupon'))).toBe(true);
   await say('Claude', `Ask ${e.name} to write the release notes.`);
   // You said whom to call, so nobody asks you again.
@@ -209,6 +210,79 @@ test('the lead at the front desk chats, looks into the folders and calls somebod
   await expect.poll(async () => (await task('Write the release notes'))?.status, { timeout: 60_000 }).toBe('done');
   expect(await task('Write the release notes')).toMatchObject({ employeeId: e.id, createdByEmployeeId: lead.id });
   await closeFile('Claude');
+});
+
+test('another AI takes over in the middle of a conversation', async () => {
+  const before = await who(/release build/), old = (await state()).sessions.find((x) => x.id === before.sessionId)!;
+  await goTo(before.name);
+  await file(before.name).getByRole('button', { name: /Switch the AI or the model$/ }).first().click();
+  const form = page.getByRole('dialog', { name: 'Switch the AI' });
+  const ais = form.getByRole('radiogroup', { name: 'Which AI' });
+  await expect(ais.getByRole('radio', { checked: true })).toHaveAccessibleName(/Claude Code/);
+  await ais.getByRole('radio', { name: /with an API key/ }).check({ force: true });
+  await expect(form.getByRole('switch', { name: /Bring the conversation along/ })).toBeChecked();
+  await form.getByRole('button', { name: /^Switch to/ }).click();
+  await expect(form).toBeHidden({ timeout: 60_000 });
+  // Somebody new sits in the same folder, and the old session is still where it was.
+  const after = (await state()).employees.find((x) => x.provider === 'anthropic' && x.role === 'session')!, now = (await state()).sessions.find((x) => x.id === after.sessionId)!;
+  expect(now).toMatchObject({ cwd: old.cwd, continues: old.id });
+  expect(await roomOf(after)).toBe(await roomOf(before));
+  await expect(file(after.name)).toBeVisible();
+  // It can only know this from what was said before it came.
+  await say(after.name, 'What is left to do?');
+  await expect(file(after.name).getByRole('log')).toContainText('It needs the signing key in the environment', { timeout: 60_000 });
+  await closeFile(after.name);
+});
+
+test('two AIs answer the same question without names, and the office keeps the score', async () => {
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: 'Ask a council' }).click();
+  const form = page.getByRole('dialog', { name: 'Ask a council' });
+  await form.getByLabel('What is the question?').fill('Tabs or spaces?');
+  await form.getByRole('switch', { name: /^Blind comparison/ }).check({ force: true });
+  await form.getByRole('button', { name: 'Ask them all' }).click();
+  const answers = page.getByRole('article', { name: /^Answer [AB]$/ });
+  await expect(answers).toHaveCount(2);
+  await answers.last().getByRole('button', { name: 'Best answer' }).click({ timeout: 90_000 });
+  // Only now it says who it was.
+  await expect(page.getByText('You chose without knowing, and it was')).toBeVisible();
+  await expect(answers).toHaveCount(0);
+  const m = (await state()).meetings.find((x) => x.topic === 'Tabs or spaces?')!, tool = (await state()).employees.find((x) => x.id === m.best!.employeeId)!.provider;
+  expect(m).toMatchObject({ blind: true, best: { provider: tool } });
+  expect(await (await context.request.get('/api/scores')).json()).toContainEqual({ provider: tool, wins: 1, councils: 1 });
+  await page.getByRole('button', { name: 'Scoreboard' }).click();
+  await expect(page.getByRole('heading', { name: 'Whose answers you liked best' })).toBeVisible();
+  await page.getByRole('button', { name: 'Walk around' }).click();
+  await lit(page);
+});
+
+test('a photo with everybody in it, and a round at the arcade machine', async () => {
+  await page.keyboard.press('KeyC');
+  await page.getByRole('button', { name: 'Say cheese' }).click();
+  await expect(page.locator('.tag')).toHaveCount(0);
+  await page.getByRole('radio', { name: 'Old film' }).click();
+  await page.getByRole('button', { name: 'Take the photo' }).click();
+  const photo = page.getByRole('dialog', { name: 'Your photo' });
+  await expect(photo.locator('canvas')).toBeVisible({ timeout: 90_000 });
+  const [saved] = await Promise.all([page.waitForEvent('download'), photo.getByRole('button', { name: 'Save the photo' }).click()]);
+  expect(saved.suggestedFilename()).toMatch(/^office-\d{4}-\d\d-\d\d-\d{6}\.png$/);
+  // A real picture with something on it, and not an empty canvas.
+  expect(readFileSync((await saved.path())!).length).toBeGreaterThan(100_000);
+  await photo.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Put the camera away' }).click();
+  await expect(board()).toBeVisible();
+
+  await page.keyboard.press('KeyP');
+  await page.getByRole('dialog', { name: 'Phone' }).getByRole('button', { name: 'Bug hunt' }).click();
+  const game = page.getByRole('dialog', { name: 'Bug hunt' });
+  await game.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(game.getByRole('button', { name: 'Play', exact: true })).toBeHidden();
+  await page.keyboard.press('Space');
+  await expect(game.getByText('Paused')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(game).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Phone' })).toBeHidden();
 });
 
 test('subagents stand with whoever called them, and leave when they are done', async () => {
@@ -428,6 +502,30 @@ test('a visitor sees everything and can change nothing', async ({ browser }) => 
   expect((await other.request.post('/api/tasks', { data: { title: 'Sneaky' } })).status()).toBe(403);
   expect((await other.request.post('/api/sessions', { data: { provider: 'claude-agent', path: '/' } })).status()).toBe(403);
   await other.close();
+});
+
+test('somebody who comes for the first time is shown around', async ({ browser }) => {
+  const first = await browser.newContext({ storageState: { cookies: (await context.storageState()).cookies, origins: [] } });
+  await first.addInitScript(() => {
+    if (window.top === window && !localStorage.getItem('agentverse.prefs')) localStorage.setItem('agentverse.prefs', JSON.stringify({ quality: 'low', adaptive: false, speak: false }));
+  });
+  const p = await first.newPage();
+  listen(p);
+  await p.goto('/');
+  await lit(p);
+  const welcome = p.getByRole('region', { name: 'Welcome' });
+  await expect(welcome).toContainText('Welcome to your office');
+  await welcome.getByRole('button', { name: 'Look around' }).click();
+  await expect(welcome).toBeHidden();
+  const steps = p.getByRole('region', { name: 'First steps' });
+  // What is there already is ticked off.
+  await expect(steps.getByRole('button', { name: 'Connect your first AI' })).toBeDisabled();
+  await steps.getByRole('button', { name: 'Switch to another AI or model' }).click();
+  await expect(p.getByRole('dialog', { name: 'Switch the AI' })).toBeVisible();
+  await p.keyboard.press('Escape');
+  await steps.getByRole('button', { name: 'Hide this' }).click();
+  await expect(steps).toBeHidden();
+  await first.close();
 });
 
 test('it fits on a phone', async ({ browser }) => {

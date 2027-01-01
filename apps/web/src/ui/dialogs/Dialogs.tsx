@@ -14,11 +14,14 @@ import { Icon } from '../icons.tsx';
 import { Ago, Button, Choice, Field, Rich, Switch, cx } from '../kit.tsx';
 import { Note, Pick, useEmployee, useNamed } from '../parts.tsx';
 import { Portrait } from '../portrait.tsx';
+import { soon } from '../soon.tsx';
 import { ConnectAi } from './ConnectAi.tsx';
-import { BugHunt } from './BugHunt.tsx';
 import { DialogForm, Modal, closeDialog } from './Modal.tsx';
-import { Photo } from './Photo.tsx';
 import { SwitchAi } from './SwitchAi.tsx';
+
+// These two bring parts of the game along, which nobody needs who only works at the dashboard.
+const Photo = soon(() => import('./Photo.tsx'));
+const BugHunt = soon(() => import('./BugHunt.tsx'));
 
 export default function Dialogs() {
   const d = useUi((s) => s.dialog), ais = useUi((s) => s.ais), c = useUi((s) => s.confirm);
@@ -140,7 +143,7 @@ function Hire({ roomId, provider }: { roomId: string | null; provider: string | 
     if (r && latest.current === text) {
       setIdea(r);
       setOwn({ name: null, title: null });
-      if (!r.by) toast({ tone: 'plain', title: 'No tool had time for that, so this is the best guess' }, 5000);
+      if (!r.by) toast({ tone: 'plain', title: 'No AI had time for that, so this is the best guess' }, 5000);
     }
     setAsking(false);
   };
