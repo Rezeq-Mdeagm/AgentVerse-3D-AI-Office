@@ -256,7 +256,7 @@ export async function createApp(office: Office): Promise<App> {
   route('POST', '/api/employees', 'manager', async (req) => people.hire(employeeCreateSchema.parse(req.body)));
   route('PATCH', '/api/employees/:id', 'manager', async (req) => people.edit(id(req), patchOf(employeePatchSchema, req.body) as never));
   route('DELETE', '/api/employees/:id', 'manager', async (req) => {
-    const { stop } = z.object({ stop: z.coerce.boolean().default(false) }).parse(req.query);
+    const { stop } = z.object({ stop: z.stringbool().default(false) }).parse(req.query);
     return (await people.employee(id(req))).role === 'session' ? library.putAway(id(req), stop) : people.letGo(id(req), stop);
   });
   route('POST', '/api/suggest', 'manager', async (req): Promise<Suggestion> => {

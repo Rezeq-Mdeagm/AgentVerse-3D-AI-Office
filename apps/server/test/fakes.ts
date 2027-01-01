@@ -57,6 +57,22 @@ export interface Say {
 }
 export type Script = (body: any, n: number) => Say;
 
+/** What the real services say about a form that leaves something open. Without this, a test passes with a form that never works outside. */
+function badForm(s: any, every: boolean): string | null {
+  if (!s || typeof s !== 'object') return null;
+  for (const k of ['maxLength', 'maxItems']) if (every ? k in s : k === 'maxItems' && k in s) return `For this type, property '${k}' is not supported`;
+  if (s.type === 'object') {
+    if (s.additionalProperties !== false) return "For 'object' type, 'additionalProperties' must be explicitly set to false";
+    const open = every && Object.keys(s.properties ?? {}).find((k) => !(s.required ?? []).includes(k));
+    if (open) return `'required' is required to be an array including every key in properties. Missing '${open}'`;
+  }
+  for (const [k, v] of Object.entries(s)) {
+    const bad = k === 'properties' ? Object.values(v as object).map((p) => badForm(p, every)).find(Boolean) : badForm(v, every);
+    if (bad) return bad;
+  }
+  return null;
+}
+
 /** Speaks the Anthropic Messages streaming protocol. */
 export function fakeAnthropic(script: Script): Promise<Fake> {
   let n = 0;
@@ -67,6 +83,8 @@ export function fakeAnthropic(script: Script): Promise<Fake> {
     if (method === 'GET' && path.startsWith('/v1/models')) return json(res, 200, { data: [model], has_more: false, first_id: model.id, last_id: model.id });
     if (path.includes('/count_tokens')) return json(res, 200, { input_tokens: 100 });
     if (!path.startsWith('/v1/messages')) return json(res, 404, { type: 'error', error: { type: 'not_found_error', message: path } });
+    const bad = badForm(body.output_config?.format?.schema, false);
+    if (bad) return json(res, 400, { type: 'error', error: { type: 'invalid_request_error', message: `output_config.format.schema: ${bad}` } });
     const say = script(body, n++);
     if (say.status) return json(res, say.status, { type: 'error', error: { type: 'api_error', message: 'fake failure' } });
     const id = `msg_${n}_${Math.random().toString(36).slice(2, 8)}`;
@@ -111,6 +129,8 @@ export function fakeOpenAi(script: Script): Promise<Fake> {
   return serve(async ({ path, body, headers }, res) => {
     if (headers.authorization !== 'Bearer test-key') return json(res, 401, { error: { message: 'Incorrect API key provided', type: 'invalid_request_error' } });
     if (path.startsWith('/v1/models')) return json(res, 200, { object: 'list', data: [{ id: 'gpt-6.2-sol', object: 'model', created: 2, owned_by: 'x' }, { id: 'gpt-6-luna', object: 'model', created: 1, owned_by: 'x' }, { id: 'gpt-realtime-2.1', object: 'model', created: 3, owned_by: 'x' }] });
+    const bad = body?.text?.format?.strict ? badForm(body.text.format.schema, true) : null;
+    if (bad) return json(res, 400, { error: { message: `Invalid schema for response_format: ${bad}`, type: 'invalid_request_error', param: 'text.format.schema', code: 'invalid_json_schema' } });
     const say = script(body, n++);
     if (say.status) return json(res, say.status, { error: { message: 'fake failure', type: 'server_error' } });
     res.writeHead(200, { 'content-type': 'text/event-stream' });

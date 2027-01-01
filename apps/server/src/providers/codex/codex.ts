@@ -5,6 +5,7 @@ import type { Log } from '../../lib/log.ts';
 import type { AgentProvider, AgentSession, CheckResult, Prepared, ProviderEvent, ProviderSettings, SessionContext, StoredSession } from '../types.ts';
 import { titleFrom } from '../pictures.ts';
 import { CODEX_SIZE, findCodex, installCodex } from './program.ts';
+import { strictSchema, withoutNulls } from '../strict.ts';
 import { CodexServer, type Params } from './rpc.ts';
 import { CodexSession, askOnce, type CodexDefaults } from './session.ts';
 import { CodexTranslator } from './translate.ts';
@@ -156,8 +157,8 @@ export class CodexProvider implements AgentProvider {
   async completeJson(prompt: string, schema: Record<string, unknown>, signal: AbortSignal, quick = false): Promise<unknown> {
     const s = await this.server(), model = await this.settings.get('defaultModel');
     const { thread } = await s.call('thread/start', { cwd: this.config.dataDir, ephemeral: true, approvalPolicy: 'never', sandbox: 'read-only', ...(model ? { model } : {}) });
-    const text = await askOnce(s, thread.id, prompt, { signal, more: { outputSchema: schema, ...(quick ? { effort: 'low' } : {}) } });
-    return JSON.parse(text);
+    const text = await askOnce(s, thread.id, prompt, { signal, more: { outputSchema: strictSchema(schema), ...(quick ? { effort: 'low' } : {}) } });
+    return withoutNulls(JSON.parse(text));
   }
 }
 

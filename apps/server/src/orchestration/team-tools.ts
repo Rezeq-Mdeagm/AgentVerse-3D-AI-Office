@@ -157,10 +157,10 @@ export function teamTools({ id: employeeId, role }: Pick<Employee, 'id' | 'role'
       return `The CEO answers: ${Object.values(r.answers ?? {}).join('; ')}`;
     }),
 
-    define('request_meeting', 'Call a meeting with colleagues when a decision needs several people. It starts once everyone is free.', z.object({ colleagues: z.array(z.string()).min(1).max(6), topic: z.string().min(1).max(500) }), async (a) => {
+    define('request_meeting', 'Call a meeting with colleagues when a decision needs several people. It starts once everyone is free.', z.object({ colleagues: z.array(z.string()).min(1).max(6), topic: z.string().min(1).max(500) }), async (a, signal) => {
       const from = await me();
       const others = await Promise.all(a.colleagues.map(colleague));
-      const no = await mayHandOver(`Hold a meeting with ${others.map((o) => o.name).join(', ')}`, a.topic, undefined);
+      const no = await mayHandOver(`Hold a meeting with ${others.map((o) => o.name).join(', ')}`, a.topic, signal);
       if (no) return { ok: false, text: no };
       await d.meetings().start({ topic: a.topic, participantIds: [from.id, ...others.map((o) => o.id)], projectId: from.projectId, rounds: 1 });
       return 'The meeting is set. It starts when everyone, including you, has finished their current turn.';

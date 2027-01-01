@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { transformJSONSchema } from '@anthropic-ai/sdk/lib/transform-json-schema';
 import type { ModelInfo } from '@anthropic-ai/sdk/resources/models';
 import OpenAI from 'openai';
 import { COMMON_EFFORTS, crestFor, type ModelOption, type ProviderCapabilities } from '@agentverse/shared';
@@ -94,7 +95,8 @@ export class AnthropicProvider implements AgentProvider {
 
   async completeJson(prompt: string, schema: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
     const c = await this.client(null);
-    const m = await (await this.sdk()).messages.create({ model: c.model, max_tokens: 4000, messages: [{ role: 'user', content: prompt }], output_config: { format: { type: 'json_schema', schema } } }, { signal });
+    const m = await (await this.sdk()).messages.create({ model: c.model, max_tokens: 4000, messages: [{ role: 'user', content: prompt }], output_config: { format: { type: 'json_schema', schema: transformJSONSchema(schema) } } }, { signal });
+    if (m.stop_reason === 'max_tokens') throw new Error('The answer was too long.');
     const text = m.content.find((b) => b.type === 'text');
     return JSON.parse(text?.type === 'text' ? text.text : '');
   }

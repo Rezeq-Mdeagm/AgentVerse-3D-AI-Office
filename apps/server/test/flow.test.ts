@@ -81,6 +81,14 @@ describe('work in the office, with scripted employees', () => {
     await o.until('task done', async () => (await o.store.tasks.get(first.id))?.status === 'done');
     // Asked only now, after the fact.
     await expect(o.tasks.waitFor(first.id)).resolves.toMatchObject({ status: 'done' });
+    // Whoever was stopped in the meantime no longer waits, and one who still does is not forgotten.
+    const later = await o.tasks.create({ title: 'Later' });
+    await expect(o.tasks.waitFor(later.id, AbortSignal.abort())).rejects.toThrow('Stopped waiting');
+    const gone = new AbortController(), stays = o.tasks.waitFor(later.id), leaves = o.tasks.waitFor(later.id, gone.signal);
+    gone.abort();
+    await expect(leaves).rejects.toThrow('Stopped waiting');
+    await o.tasks.cancel(later.id);
+    await expect(stays).resolves.toMatchObject({ status: 'cancelled' });
 
     const loose = await o.tasks.create({ title: 'Never started' });
     const after = await o.tasks.create({ title: 'Comes after', employeeId: alex.id, dependsOn: [loose.id] });
