@@ -45,7 +45,7 @@ export function Photo() {
   const canCopy = typeof ClipboardItem !== 'undefined' && !!navigator.clipboard, canShare = matchMedia('(pointer: coarse)').matches && !!navigator.canShare?.({ files: [new File([], 'a.png', { type: 'image/png' })] });
   return (
     <Modal wide title="Your photo" onClose={closeDialog}>
-      <div className="grid min-h-0 gap-4 overflow-y-auto px-5 py-4">
+      <div className="grid min-h-0 auto-rows-max gap-4 overflow-y-auto px-5 py-4">
         <div ref={frame} role="img" aria-label="The photo you have taken" className="grid justify-items-center rounded-md bg-well p-3 [&>canvas]:shadow-win" />
         <div className="grid gap-3">
           <Choice label="Look" value={look} options={(Object.keys(LOOKS) as Look[]).map((id) => ({ id, label: LOOKS[id].label }))} onChange={(v) => usePhoto.setState({ look: v })} />

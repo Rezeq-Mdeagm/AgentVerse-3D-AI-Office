@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { FLOOR_HEIGHT, seededRandom } from '@agentverse/shared';
 import { box, join } from '../kit/geo.ts';
-import { surfaceMaterial } from '../kit/materials.ts';
+import { outsideMaterial, snowfall, surfaceMaterial } from '../kit/materials.ts';
 import { game } from '../engine/state.ts';
 import { weather } from '../engine/weather.ts';
 import { propGeometry } from '../world/props.ts';
@@ -87,7 +87,7 @@ function Road({ plan, mood }: { plan: WorldPlan; mood: Mood }) {
     <group position={[cx, -0.03, cz]}>
       <mesh geometry={made.road} receiveShadow><meshStandardMaterial color={mood.lamps > 0.9 ? '#2b3142' : '#6c7686'} roughness={1} side={THREE.DoubleSide} /></mesh>
       <primitive object={made.dashes} />
-      <instancedMesh ref={cars} args={[propGeometry('car'), surfaceMaterial, PAINTS.length]} frustumCulled={false} />
+      <instancedMesh ref={cars} args={[propGeometry('car'), outsideMaterial, PAINTS.length]} frustumCulled={false} />
     </group>
   );
 }
@@ -100,7 +100,7 @@ function ParkLamps({ plan, mood }: { plan: WorldPlan; mood: Mood }) {
     const at: [number, number][] = [], M = 3.1;
     for (const z of [f.z - M, f.z + f.d + M]) for (let i = 0, n = Math.max(2, Math.round(f.w / 9)); i <= n; i++) at.push([f.x + (i / n) * f.w, z]);
     for (const x of [f.x - M, f.x + f.w + M]) for (let i = 1, n = Math.max(2, Math.round(f.d / 9)); i < n; i++) at.push([x, f.z + (i / n) * f.d]);
-    const poles = new THREE.InstancedMesh(propGeometry('parkLamp'), surfaceMaterial, at.length), globes = new THREE.InstancedMesh(globe, new THREE.MeshStandardMaterial({ color: '#fff6e0', roughness: 0.4 }), at.length);
+    const poles = new THREE.InstancedMesh(propGeometry('parkLamp'), outsideMaterial, at.length), globes = new THREE.InstancedMesh(globe, new THREE.MeshStandardMaterial({ color: '#fff6e0', roughness: 0.4 }), at.length);
     at.forEach(([x, z], i) => [poles, globes].forEach((o) => o.setMatrixAt(i, m4.compose(v.set(x, 0, z), q.identity(), s.set(1, 1, 1)))));
     for (const o of [poles, globes]) o.computeBoundingSphere();
     poles.castShadow = true;
@@ -128,7 +128,10 @@ function ParkLamps({ plan, mood }: { plan: WorldPlan; mood: Mood }) {
 export function Outside({ plan, amount, mood, level }: { plan: WorldPlan; amount: number; mood: Mood; level: number }) {
   const f = plan.foot, cx = f.x + f.w / 2, cz = f.z + f.d / 2, down = level * FLOOR_HEIGHT, lit = mood.lamps > 0;
   const grass = useRef<THREE.MeshStandardMaterial>(null);
-  useFrame(() => void grass.current?.color.set(mood.grass).lerp(SNOW, weather.snow * 0.82 * (1 - mood.lamps * 0.6)));
+  useFrame(() => {
+    snowfall.value = weather.snow * (1 - mood.lamps * 0.5);
+    grass.current?.color.set(mood.grass).lerp(SNOW, weather.snow * 0.82 * (1 - mood.lamps * 0.6));
+  });
   /** The floors below, seen from outside: you only ever look at their walls. */
   const below = useMemo(() => {
     if (!level) return null;
@@ -149,7 +152,7 @@ export function Outside({ plan, amount, mood, level }: { plan: WorldPlan; amount
   const things = useMemo(() => {
     const r = seededRandom(42), out: THREE.InstancedMesh[] = [];
     const scatter = (g: THREE.BufferGeometry, n: number, at: (i: number) => { x: number; z: number; sx: number; sy: number; sz: number; tint?: string }, shadow: boolean) => {
-      const mesh = new THREE.InstancedMesh(g, surfaceMaterial, n);
+      const mesh = new THREE.InstancedMesh(g, outsideMaterial, n);
       for (let i = 0; i < n; i++) {
         const p = at(i);
         mesh.setMatrixAt(i, m4.compose(v.set(p.x, 0, p.z), q.setFromAxisAngle(UP, shadow ? r() * 6 : Math.floor(r() * 4) * (Math.PI / 2)), s.set(p.sx, p.sy, p.sz)));

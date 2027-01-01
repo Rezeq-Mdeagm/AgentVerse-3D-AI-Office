@@ -11,7 +11,7 @@ export function PhotoBar() {
   const up = walls ? walls === 'up' : !cuts.now.some((x) => x > 0.5);
   // After a click with the mouse the keys belong to the camera again. Otherwise Space would press the same button once more.
   const letGo = (e: MouseEvent) => e.detail > 0 && (document.activeElement as HTMLElement | null)?.blur();
-  const side = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-3 font-head text-[15px] font-medium text-white hover:bg-white/15';
+  const side = 'inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-2 sm:px-3 font-head text-[15px] font-medium text-white hover:bg-white/15';
   return (
     <>
       <div aria-hidden className={cx('absolute inset-5 transition-opacity sm:inset-8', busy && 'opacity-0')}>

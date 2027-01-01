@@ -42,7 +42,8 @@ void main() {
     // From violet on the inside to red on the outside.
     float t = ( acos( clamp( dot( d, uBowAt ), -1.0, 1.0 ) ) - 0.62 ) / 0.085;
     vec3 hue = clamp( abs( fract( vec3( 0.78 * ( 1.0 - t ) ) + vec3( 0.0, 0.6667, 0.3333 ) ) * 6.0 - 3.0 ) - 1.0, 0.0, 1.0 );
-    c += hue * smoothstep( 0.0, 0.25, t ) * smoothstep( 1.0, 0.75, t ) * smoothstep( -0.02, 0.16, d.y ) * uBow * 0.34;
+    // Laid over the sky and not added to it: on bright blue, red and yellow would turn into white.
+    c = mix( c, hue * 0.8 + 0.12, smoothstep( 0.0, 0.22, t ) * smoothstep( 1.0, 0.78, t ) * smoothstep( -0.02, 0.16, d.y ) * uBow * 0.5 );
   }
   gl_FragColor = vec4( c, 1.0 );
   #include <colorspace_fragment>

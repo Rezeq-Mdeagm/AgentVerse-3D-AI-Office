@@ -255,7 +255,7 @@ export function BugHunt() {
   const steers = (code: string) => ['ArrowLeft', 'ArrowRight', keys.left, keys.right].includes(code);
   return (
     <Modal wide title="Bug hunt" onClose={closeDialog}>
-      <div className="grid min-h-0 gap-5 overflow-y-auto p-5 sm:grid-cols-[auto_1fr]">
+      <div className="grid min-h-0 auto-rows-max gap-5 overflow-y-auto p-5 sm:grid-cols-[360px_1fr]!">
         <div
           ref={stage}
           tabIndex={0}
@@ -277,7 +277,7 @@ export function BugHunt() {
           onPointerDown={point}
           onPointerMove={point}
           className="relative mx-auto touch-none overflow-hidden rounded-lg bg-[#111a30] focus-visible:outline-offset-4"
-          style={{ aspectRatio: `${FIELD.w} / ${FIELD.h}`, height: `min(${FIELD.h}px, 66dvh)` }}
+          style={{ aspectRatio: `${FIELD.w} / ${FIELD.h}`, width: `min(100%, ${FIELD.w}px, ${(66 * FIELD.w) / FIELD.h}dvh)` }}
         >
           <canvas ref={canvas} className={cx('size-full', state === 'on' && 'cursor-none')} />
           <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between px-3.5 py-2 text-white">
