@@ -90,6 +90,16 @@ export const sessionCreateSchema = z.object({
 });
 export type SessionCreate = z.input<typeof sessionCreateSchema>;
 
+/** Another tool takes over a conversation. */
+export const switchSchema = z.object({
+  provider: z.string().min(1).max(60),
+  model: z.string().trim().max(120).nullable().default(null),
+  effort: effort.default(null),
+  /** Tell the new tool what was said so far. */
+  bring: z.boolean().default(true),
+});
+export type SwitchInput = z.input<typeof switchSchema>;
+
 /** One session of a tool, by the tool's own id. */
 export const foundSessionSchema = z.object({ provider: z.string().min(1).max(60), id: z.string().min(1).max(200) });
 export const suggestSchema = z.object({

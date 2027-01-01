@@ -181,6 +181,8 @@ export interface SessionRecord {
   cwd: string;
   title: string;
   gitBranch: string | null;
+  /** The conversation this one goes on from, when another tool had it before. */
+  continues: Id | null;
   /** Another program has this session open right now, for example a terminal. */
   elsewhere: 'busy' | 'idle' | null;
   /** How much of the model's memory for this conversation is used, in tokens. */

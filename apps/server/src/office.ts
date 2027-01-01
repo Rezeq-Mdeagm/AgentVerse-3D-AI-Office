@@ -14,6 +14,7 @@ import type { Log } from './lib/log.ts';
 import { errorMessage } from './lib/errors.ts';
 import { Artifacts } from './orchestration/artifacts.ts';
 import { Attachments } from './orchestration/attachments.ts';
+import { Handover } from './orchestration/handover.ts';
 import { Library } from './orchestration/library.ts';
 import { Meetings } from './orchestration/meetings.ts';
 import { Notifications } from './orchestration/notifications.ts';
@@ -39,6 +40,7 @@ export interface Office {
   artifacts: Artifacts;
   attachments: Attachments;
   library: Library;
+  handover: Handover;
   meetings: Meetings;
   notifications: Notifications;
   planner: Planner;
@@ -87,6 +89,7 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
   const artifacts = new Artifacts(store, live, config.dataDir, log);
   const attachments = new Attachments(store, config.dataDir);
   const library = new Library({ store, bus: live, people, sessions, registry, settings, dataDir: config.dataDir, log });
+  const handover = new Handover({ store, bus: live, registry, people, sessions, library });
   const tasks = new TaskBoard({ store, bus: live, sessions, notify: notifications, settings, attachments, log });
   const meetings = new Meetings(store, live, sessions, people, (id) => tasks.pump(id), log);
   const view = async () => {
@@ -156,7 +159,7 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
 
   let leading = false, stopped = false;
   const office: Office = {
-    relay: bus, leads: () => leading, config, db, log, store, live, auth, secrets, registry, sessions, people, tasks, artifacts, attachments, library, meetings, notifications, planner, jobs, settings,
+    relay: bus, leads: () => leading, config, db, log, store, live, auth, secrets, registry, sessions, people, tasks, artifacts, attachments, library, handover, meetings, notifications, planner, jobs, settings,
 
     async saveSettings(p) {
       company = { ...company, ...p };

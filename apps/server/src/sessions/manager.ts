@@ -20,6 +20,7 @@ import { filesNote } from '../providers/pictures.ts';
 import { ASIDE_NOTE, REPORT_NOTE, SPOKEN_NOTE, roleUpdate, systemPrompt } from './persona.ts';
 import { summarizeTool } from './describe.ts';
 import { Story } from './story.ts';
+import { eventsIn, handoverNote } from './transcript.ts';
 
 export interface TurnResult {
   outcome: 'success' | 'interrupted' | 'error' | 'limit';
@@ -248,13 +249,14 @@ export class SessionManager {
     };
   }
 
-  private async start(e: Employee, record: SessionRecord, o: { about?: string; quiet?: boolean } = {}): Promise<Runtime> {
+  private async start(e: Employee, record: SessionRecord, o: { about?: string; quiet?: boolean; become?: Partial<Employee> } = {}): Promise<Runtime> {
     if (this.closed) throw conflict('The server is stopping.');
     const holder = record.providerSessionId && record.origin !== 'observed' ? [...this.live.values()].find((r) => r.record.providerSessionId === record.providerSessionId && r.employee.id !== e.id && r.record.origin !== 'observed') : undefined;
     if (holder) throw conflict(`${holder.employee.name} holds this session now.`, `Disconnect it from ${holder.employee.name} first, or start a new session.`);
     const provider = this.registry.get(record.provider);
     // What happened before comes first, so the history stays in order.
     if (record.providerSessionId) await this.importPast(e, record).catch((err) => this.log.warn({ err: errorMessage(err) }, 'could not read the history of a session'));
+    const story = record.continues ? await this.storyBefore(record) : null;
     const { ctx, bind } = await this.context(e, record, o.about ?? '');
     let session: AgentSession;
     try {
@@ -277,14 +279,14 @@ export class SessionManager {
     }
     const rt: Runtime = {
       employee: e, provider, record, session, turn: null, next: null, streaming: false, story: new Story(record.cwd), writing: new Map(), approvals: new Map(), helpers: new Map(), called: 0,
-      paused: false, meetingId: null, blocked: null, lastOutcome: null, lastTurnAt: null, detail: '', notes: this.pendingNotes.get(e.id) ?? [], closing: false, borrowedEffort: false,
+      paused: false, meetingId: null, blocked: null, lastOutcome: null, lastTurnAt: null, detail: '', notes: [...(story ? [story] : []), ...(this.pendingNotes.get(e.id) ?? [])], closing: false, borrowedEffort: false,
     };
     this.pendingNotes.delete(e.id);
     this.live.set(e.id, rt);
     const saved = await this.store.sessions.update(record.id, { state: 'ready', origin: record.origin, error: null, endedAt: null, ...(record.origin === 'observed' ? {} : { elsewhere: null }) });
     if (saved) rt.record = saved;
     this.bus.upsert('sessions', rt.record);
-    const emp = await this.store.employees.update(e.id, { sessionId: record.id });
+    const emp = await this.store.employees.update(e.id, { sessionId: record.id, ...o.become });
     if (emp) rt.employee = emp;
     if (!o.quiet) void this.bus.record({ type: 'session.started', provider: provider.id, model: record.model, providerSessionId: record.providerSessionId, origin: record.origin, cwd: record.cwd }, this.ctxOf(e, record, null));
     rt.detail = record.origin === 'observed' ? 'Watching for activity' : 'Ready for work';
@@ -297,14 +299,40 @@ export class SessionManager {
     return this.store.sessions.insert({ employeeId: e.id, provider: e.provider, model: e.model, providerSessionId: null, origin: 'launched', state: 'starting', title: '', usage: EMPTY_USAGE, costUsd: 0, ...over });
   }
 
+  /** What was said before this session took over. Null once it has been told, which is with its first message. */
+  private async storyBefore(record: SessionRecord): Promise<string | null> {
+    const { db, sessions } = this.store;
+    if ((await db.query(`SELECT 1 FROM events WHERE session_id = $1 AND type = 'message.sent' LIMIT 1`, [record.id])).length) return null;
+    const from = await sessions.get(record.continues!);
+    if (!from) return null;
+    // That one may have gone on from another one in turn.
+    const chain = [from.id];
+    for (let s: SessionRecord | null = from; s?.continues && chain.length < 12 && !chain.includes(s.continues); s = await sessions.get(s.continues)) chain.push(s.continues);
+    const events = await eventsIn(db, chain);
+    if (!events.some((e) => e.type === 'message.sent' || e.type === 'message.reply')) return null;
+    const who = await this.store.employees.get(from.employeeId);
+    // A small model on your own computer cannot remember a long story.
+    return handoverNote(events, { title: from.title || 'Conversation', name: who?.name ?? 'a colleague', tool: this.registry.has(from.provider) ? this.registry.get(from.provider).label : from.provider, model: from.model }, record.provider === 'ollama' || record.provider === 'compatible' ? 12_000 : 40_000);
+  }
+
+  /** Another tool answers for this person from now on, in the same folder. When it cannot start, they stay as they were. */
+  goOnWith(employeeId: string, become: Pick<Employee, 'provider' | 'model' | 'effort'>, continues: string | null): Promise<SessionRecord> {
+    return this.locks.run(employeeId, async () => {
+      const before = await this.employee(employeeId), e = { ...before, ...become };
+      const old = before.sessionId ? await this.store.sessions.get(before.sessionId) : null;
+      await this.stop(employeeId, 'disconnected', `Goes on with ${this.registry.get(become.provider).label}`, true);
+      return (await this.start(e, await this.newRecord(e, { cwd: old?.cwd ?? (await this.workspaceFor(e)), title: continues ? (old?.title ?? '') : '', continues }), { become, quiet: true })).record;
+    });
+  }
+
   /** Starts a fresh session. The old one stays stored and can be connected again. */
-  launch(employeeId: string, cwd?: string): Promise<SessionRecord> {
+  launch(employeeId: string, cwd?: string, continues: SessionRecord | null = null): Promise<SessionRecord> {
     return this.locks.run(employeeId, async () => {
       const e = await this.employee(employeeId);
       if (e.role === 'session' && e.sessionId) throw conflict(`${e.name} stands for one session.`, 'Start a new session in this folder instead. It gets someone of its own.');
       await this.stop(employeeId, 'disconnected', 'A new session was started');
       const dir = cwd ?? (await this.workspaceFor(e));
-      return (await this.start(e, await this.newRecord(e, { cwd: dir }))).record;
+      return (await this.start(e, await this.newRecord(e, { cwd: dir, ...(continues ? { continues: continues.id, title: continues.title } : {}) }), { quiet: !!continues })).record;
     });
   }
 
@@ -332,15 +360,17 @@ export class SessionManager {
     const now = this.live.get(employeeId)?.record;
     return (await this.store.sessions.where('WHERE employee_id = $1 ORDER BY last_active_at DESC LIMIT 60', [employeeId])).map((s) => (s.id === now?.id ? now : s));
   }
-  /** Goes back to an earlier session of the same employee. */
+  /** Goes back to an earlier session of the same employee. The tool it belongs to comes back with it. */
   switchTo(employeeId: string, sessionId: string): Promise<SessionRecord> {
     return this.locks.run(employeeId, async () => {
       const e = await this.employee(employeeId), s = await this.store.sessions.get(sessionId);
       if (!s || s.employeeId !== employeeId) throw notFound('That session');
       if (this.live.get(employeeId)?.record.id === sessionId) return this.live.get(employeeId)!.record;
-      if (s.provider !== e.provider) throw conflict(`That session belongs to ${this.registry.get(s.provider).label}, but ${e.name} runs on ${this.registry.get(e.provider).label} now.`, 'Change the provider back first.');
+      const become = s.provider === e.provider ? null : { provider: s.provider, model: s.model, effort: null };
+      if (become && e.role !== 'staff') throw conflict(`That session belongs to ${this.registry.get(s.provider).label}, which ${e.name} does not stand for.`);
+      if (become) this.registry.get(s.provider);
       await this.stop(employeeId, 'disconnected', 'Went back to an earlier session');
-      return (await this.start(e, { ...s, model: e.model, origin: s.origin === 'observed' ? 'attached' : s.origin })).record;
+      return (await this.start({ ...e, ...become }, { ...s, model: become ? s.model : e.model, origin: s.origin === 'observed' ? 'attached' : s.origin }, become ? { become } : {})).record;
     });
   }
 
