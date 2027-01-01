@@ -11,6 +11,7 @@ import { closePhone, closeWindow, isBusyUi, togglePhone, useUi } from '../state/
 export function escape(): void {
   const ui = useUi.getState(), mode = useGame.getState().mode;
   if (ui.menu || ui.elevator) return useUi.setState({ menu: false, elevator: false });
+  if (ui.view === 'office' && mode === 'photo') return withStage((s) => s.togglePhoto());
   // The phone lies on top of the windows.
   if (ui.phone.open) return closePhone();
   const top = [...ui.windows].sort((a, b) => b.z - a.z)[0];

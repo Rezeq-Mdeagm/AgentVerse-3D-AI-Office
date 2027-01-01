@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { audio } from './audio/engine.ts';
+import { useGame } from './game/engine/state.ts';
 import { watchBadges } from './state/badges.ts';
 import { usePrefs } from './state/prefs.ts';
 import { watchScores } from './state/scores.ts';
@@ -39,6 +40,8 @@ export function App() {
 
 function Inside() {
   const view = useUi((s) => s.view), dialog = useUi((s) => !!s.dialog || !!s.ais || !!s.confirm);
+  // Through the camera you see the office and nothing else. Windows stay as they are until you put it away.
+  const photo = useGame((s) => s.mode === 'photo') && view === 'office';
   // The 3D office is only loaded when somebody goes there, and then kept for quick returns.
   const [visited, setVisited] = useState(view === 'office');
   useEffect(() => {
@@ -62,9 +65,11 @@ function Inside() {
           <Office3D meanwhile={<div className="grid h-full place-items-center bg-paper text-ink2" role="status">Turning on the lights…</div>} />
         </div>
       )}
-      {view === 'office' ? <><Hud /><div className="pointer-events-none fixed right-3 top-3 z-20"><TopBar /></div></> : <Desk />}
-      <Windows />
-      <Phone />
+      {view === 'office' ? <><Hud />{!photo && <div className="pointer-events-none fixed right-3 top-3 z-20"><TopBar /></div>}</> : <Desk />}
+      <div className={photo ? 'invisible' : undefined} inert={photo}>
+        <Windows />
+        <Phone />
+      </div>
       <Command />
       <Menu />
       <Elevator />

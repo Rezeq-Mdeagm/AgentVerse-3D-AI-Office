@@ -77,7 +77,7 @@ export class Actor {
   private stride: number;
   private speed = 0;
   /** A short reaction to something the CEO did. It never touches the agent. */
-  reaction: { action: Action; at: number; until: number; touch: THREE.Vector3 | null; push: { x: number; z: number } | null; spin: number; yaw: number; face: string | null; phone: boolean } | null = null;
+  reaction: { action: Action; at: number; until: number; touch: THREE.Vector3 | null; push: { x: number; z: number } | null; spin: number; yaw: number; face: string | null; toward: THREE.Vector3 | null; phone: boolean } | null = null;
   /** The colleague they walk over to, and the place next to them. */
   visiting: { id: string; at: Point } | null = null;
   /** On the phone with a colleague who is too far away. */
@@ -332,6 +332,7 @@ export class Actor {
         // Whoever gets a high five turns around for it, even in the middle of work.
         const other = r?.face ? (game.actors.get(r.face) ?? game.guests.get(r.face)) : undefined;
         if (other) yaw = Math.atan2(other.pos.x - this.pos.x, other.pos.z - this.pos.z);
+        else if (r?.toward && place.kind !== 'meeting') yaw = Math.atan2(r.toward.x - this.pos.x, r.toward.z - this.pos.z);
         else if (r && !r.phone && r.action !== 'slapped' && r.action !== 'listen' && game.player && place.kind !== 'meeting') yaw = Math.atan2(game.player.pos.x - this.pos.x, game.player.pos.z - this.pos.z);
         this.yaw = turn(this.yaw, yaw, (r ? 11 : 6) * dt);
       }
@@ -372,17 +373,18 @@ export class Actor {
 
   /** People notice the CEO when they come close. */
   private glance(e: Employee, dt: number): void {
-    const p = game.player;
+    const p = game.player, lens = game.lens;
     let yaw = 0, pitch = 0;
     if (p && (e.status !== 'offline' || e.role === 'lead')) {
-      const dx = p.pos.x - this.pos.x, dz = p.pos.z - this.pos.z, d = Math.hypot(dx, dz);
-      if (e.role === 'lead') this.greet(e, d);
+      // Into the camera while you take photos, and otherwise at you.
+      const at = lens ?? p.pos, dx = at.x - this.pos.x, dz = at.z - this.pos.z, d = Math.hypot(dx, dz);
+      if (e.role === 'lead' && !lens) this.greet(e, d);
       const busy = e.status === 'working' || e.status === 'executing';
-      if (d < (busy ? 1.9 : 3.6) && d > 0.2) {
+      if (d < (lens ? 8 : busy ? 1.9 : 3.6) && d > 0.2) {
         const a = angleTo(this.yaw, Math.atan2(dx, dz));
         if (Math.abs(a) < 1.9) {
           yaw = Math.max(-1.15, Math.min(1.15, a)) * (busy ? 0.55 : 1);
-          pitch = Math.atan2(p.pos.y + 1.6 - this.headY, d) * 0.8;
+          pitch = Math.atan2((lens ? lens.y : p.pos.y + 1.6) - this.headY, d) * 0.8;
         }
       }
     }
@@ -410,10 +412,10 @@ export class Actor {
   say(text: string, seconds: number, to?: string): void {
     this.talkUntil = game.time + seconds;
     this.quip = { text, until: game.time + seconds, real: true };
-    if (to) this.reaction = { action: 'talk', at: game.time, until: game.time + seconds, touch: null, push: null, spin: 0, yaw: this.yaw, face: to, phone: false };
+    if (to) this.reaction = { action: 'talk', at: game.time, until: game.time + seconds, touch: null, push: null, spin: 0, yaw: this.yaw, face: to, toward: null, phone: false };
   }
-  react(action: Action, seconds: number, quip?: string, o: { face?: string; phone?: boolean; touch?: THREE.Vector3; push?: { x: number; z: number }; spin?: number } = {}): void {
-    this.reaction = { action, at: game.time, until: game.time + seconds, touch: o.touch ?? null, push: o.push ?? null, spin: o.spin ?? 0, yaw: this.yaw, face: o.face ?? null, phone: !!o.phone };
+  react(action: Action, seconds: number, quip?: string, o: { face?: string; /** A place that they turn to. */ toward?: THREE.Vector3; phone?: boolean; touch?: THREE.Vector3; push?: { x: number; z: number }; spin?: number } = {}): void {
+    this.reaction = { action, at: game.time, until: game.time + seconds, touch: o.touch ?? null, push: o.push ?? null, spin: o.spin ?? 0, yaw: this.yaw, face: o.face ?? null, toward: o.toward ?? null, phone: !!o.phone };
     if (quip) this.quip = { text: quip, until: game.time + Math.max(2.6, seconds) };
   }
 }

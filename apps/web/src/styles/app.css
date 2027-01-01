@@ -398,6 +398,18 @@
 .arrive-name {
   animation: arrive-name 2.4s ease-out both;
 }
+/* The flash of the camera, and it stays white until the picture is taken. */
+@keyframes photo-flash {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.85;
+  }
+}
+.photo-flash {
+  animation: photo-flash 0.07s linear both;
+}
 /* A message came in: the phone looks up from the edge of the screen and buzzes. */
 @keyframes phone-buzz {
   0%,

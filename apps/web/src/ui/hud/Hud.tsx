@@ -20,13 +20,15 @@ import { PersonLine, byNeed, lineOf, useNarrow } from '../parts.tsx';
 import { Portrait } from '../portrait.tsx';
 import { HoldToTalk } from '../windows/Talk.tsx';
 import { countText, tone, useCounts } from './TopBar.tsx';
+import { PhotoBar } from './PhotoBar.tsx';
 import { Touch } from './Touch.tsx';
 import { GESTURE_NAME, Wheel } from './Wheel.tsx';
 
 /** Everything that lies over the 3D office. */
 export default function Hud() {
-  const wheel = useUi((s) => s.wheel);
+  const wheel = useUi((s) => s.wheel), photo = useGame((s) => s.mode === 'photo');
   const coarse = useMemo(() => matchMedia('(pointer: coarse)').matches, []);
+  if (photo) return <div className="pointer-events-none fixed inset-0 z-20">{coarse && <Touch />}<PhotoBar /></div>;
   return (
     <div className="pointer-events-none fixed inset-0 z-20">
       {coarse && <Touch />}

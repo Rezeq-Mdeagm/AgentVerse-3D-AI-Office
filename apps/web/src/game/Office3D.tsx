@@ -1,5 +1,5 @@
 import { PerformanceMonitor } from '@react-three/drei';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Canvas, addAfterEffect, useFrame, useThree } from '@react-three/fiber';
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as THREE from 'three';
 import { useShallow } from 'zustand/react/shallow';
@@ -14,6 +14,7 @@ import { cat, petCat } from './engine/cat.ts';
 import { prank } from './engine/fun.ts';
 import { input } from './engine/input.ts';
 import { gestureAgain, goToPerson, goToRoom, interact, leaveScreens, lookAtScreens, isNear, rideTo, setWalkCamera, switchView, toggleOverview } from './engine/interact.ts';
+import { LOOKS, copyOf, takePhoto, togglePhoto, usePhoto } from './engine/photo.ts';
 import { lookThrough, personAt } from './engine/pick.ts';
 import { reach, setStage, visit, visitRoom } from '../state/stage.ts';
 import { groundFloor } from '../state/where.ts';
@@ -37,7 +38,7 @@ import { escape } from '../ui/keys.ts';
 import { COUNTERS, planWorld, type CounterUse } from './world/plan.ts';
 
 // Lets the browser console and the development screenshots move around.
-if (import.meta.env.DEV) Object.assign(window, { av: { game, useGame, useUi, useOffice, visit, visitRoom, lookAtScreens, setWalkCamera, rideTo, prank, rig, cat, petCat } });
+if (import.meta.env.DEV) Object.assign(window, { av: { game, useGame, useUi, useOffice, visit, visitRoom, lookAtScreens, setWalkCamera, rideTo, prank, rig, cat, petCat, togglePhoto, takePhoto, usePhoto } });
 
 /** The leads at the front desk, and one free counter while there is another tool to connect. */
 function countersOf(s: Pick<OfficeState, 'employees' | 'providers'>): CounterUse[] {
@@ -114,13 +115,21 @@ function Stage() {
   useEffect(() => {
     const off = [
       input.attach(gl.domElement),
-      input.on('interact', interact),
-      input.on('screens', () => lookAtScreens()),
-      input.on('jump', () => ['third', 'first'].includes(useGame.getState().mode) && game.player?.jump()),
+      // With the camera in your hands, they are not free for anything else.
+      input.on('interact', () => useGame.getState().mode !== 'photo' && interact()),
+      input.on('screens', () => useGame.getState().mode !== 'photo' && lookAtScreens()),
+      input.on('jump', () => {
+        const m = useGame.getState().mode;
+        if (m === 'photo') void takePhoto();
+        else if (m === 'third' || m === 'first') game.player?.jump();
+      }),
       input.on('camera', () => {
         const m = useGame.getState().mode;
-        if (m === 'focus' || m === 'overview') return;
-        setPref('camera', m === 'first' ? 'third' : 'first');
+        if (m === 'third' || m === 'first') setPref('camera', m === 'first' ? 'third' : 'first');
+      }),
+      input.on('photo', () => {
+        input.release();
+        togglePhoto();
       }),
       input.on('overview', toggleOverview),
       input.on('gesture', gestureAgain),
@@ -129,7 +138,7 @@ function Stage() {
     // Wherever it is switched, the view follows at once.
     off.push(usePrefs.subscribe((s, old) => s.camera !== old.camera && switchView(s.camera)));
     input.onEscape = escape;
-    setStage({ goToPerson, goToRoom, rideTo, leaveScreens, toggleOverview, isNear });
+    setStage({ goToPerson, goToRoom, rideTo, leaveScreens, toggleOverview, togglePhoto, isNear });
     const ownerOf = (key: string) => list(useOffice.getState().employees).find((e) => `${e.roomId}:${e.desk}` === key);
     input.onMove = (x, y) => {
       const { mode, focus } = useGame.getState();
@@ -145,6 +154,7 @@ function Stage() {
     };
     input.onClick = (x, y) => {
       const { mode, focus } = useGame.getState();
+      if (mode === 'photo') return;
       if (document.pointerLockElement) return interact();
       // On the way to a desk nobody can aim at a screen yet, and a miss would lead straight back.
       if (mode === 'focus' && !rig.arrived) return;
@@ -247,6 +257,35 @@ function Steady({ sharp, setSharp }: { sharp: number; setSharp: (v: number) => v
   return <PerformanceMonitor ms={300} iterations={12} bounds={(hz) => (hz > 100 ? [52, 95] : [38, 56])} onIncline={up} onDecline={down} />;
 }
 
+/** Takes the photo: a frame with more pixels than usual, copied before the browser clears it. */
+function Shutter() {
+  const get = useThree((s) => s.get);
+  useEffect(() => {
+    const press = () => new Promise<HTMLCanvasElement>((done) => {
+      const { gl, size, setDpr, invalidate } = get(), usual = gl.getPixelRatio();
+      setDpr(Math.min(3, Math.max(usual, 2400 / size.width)));
+      let n = 0;
+      const stop = addAfterEffect(() => {
+        // The first frame of the new size still waits for its buffers.
+        if (++n < 2) return invalidate();
+        stop();
+        const picture = copyOf(gl.domElement);
+        setDpr(usual);
+        done(picture);
+      });
+      invalidate();
+    });
+    usePhoto.setState({ press });
+    return () => usePhoto.setState({ press: null });
+  }, [get]);
+  return null;
+}
+/** The look you chose for your photos, over the office itself. */
+function PhotoLook() {
+  const on = useGame((s) => s.mode === 'photo'), look = usePhoto((s) => s.look);
+  return on ? LOOKS[look].layers.map(([how, color, strength]) => <div key={how} aria-hidden className="pointer-events-none absolute inset-0" style={{ background: color, opacity: strength, mixBlendMode: how }} />) : null;
+}
+
 /** You are working in another window. */
 function useAway(): boolean {
   const [away, set] = useState(false);
@@ -268,12 +307,12 @@ function useAway(): boolean {
   return away;
 }
 /** Behind another window the office is drawn 15 times a second. That leaves the computer to your work and its fan quiet. */
-function Seldom() {
+function Seldom({ hz }: { hz: number }) {
   const invalidate = useThree((s) => s.invalidate);
   useEffect(() => {
-    const t = setInterval(() => invalidate(), 1000 / 15);
+    const t = setInterval(() => invalidate(), 1000 / hz);
     return () => clearInterval(t);
-  }, [invalidate]);
+  }, [invalidate, hz]);
   return null;
 }
 
@@ -316,8 +355,10 @@ function Gifts({ children }: { children: ReactNode }) {
 export default function Office3D() {
   const quality = usePrefs((s) => QUALITY[drawnQuality(s)]), away = useAway();
   const [sharp, setSharp] = useState(1);
-  const hidden = useUi((s) => s.view !== 'office');
+  const hidden = useUi((s) => s.view !== 'office'), photo = useGame((s) => s.mode === 'photo');
   const [lost, setLost] = useState(false);
+  // While you play at the arcade machine, the game gets the computer.
+  const hz = useUi((s) => s.dialog?.kind === 'arcade') ? 6 : away ? 15 : 0;
   return (
     <Gifts>
       <Canvas
@@ -326,7 +367,7 @@ export default function Office3D() {
         dpr={Math.min(quality.dpr, Math.max(1, devicePixelRatio) * Math.min(1, quality.dpr)) * sharp}
         camera={{ fov: 52, near: 0.08, far: 600, position: [2, 3, 12] }}
         gl={{ antialias: quality.antialias && !quality.ao, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping }}
-        frameloop={hidden ? 'never' : away ? 'demand' : 'always'}
+        frameloop={hidden ? 'never' : hz ? 'demand' : 'always'}
         onCreated={({ gl }) => {
           setLost(false);
           gl.domElement.addEventListener('webglcontextlost', (e) => {
@@ -342,9 +383,11 @@ export default function Office3D() {
         <Suspense fallback={null}>
           <Stage />
         </Suspense>
-        {away ? <Seldom /> : <Steady sharp={sharp} setSharp={setSharp} />}
+        <Shutter />
+        {hz ? <Seldom hz={hz} /> : <Steady sharp={sharp} setSharp={setSharp} />}
       </Canvas>
-      {!hidden && <Labels />}
+      <PhotoLook />
+      {!hidden && !photo && <Labels />}
       {lost && <p className="absolute inset-0 grid place-items-center bg-ink text-white">The graphics card took a break. The picture comes back in a moment.</p>}
     </Gifts>
   );

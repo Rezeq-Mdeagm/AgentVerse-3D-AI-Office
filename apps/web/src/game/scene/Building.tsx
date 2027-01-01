@@ -7,6 +7,7 @@ import { frameMaterial, glassMaterial, surfaceMaterial, wallMaterial } from '../
 import { crestPlate, drawCrest } from '../kit/crest.ts';
 import { box, cyl, join, lighter, mix } from '../kit/geo.ts';
 import type { WallPiece, WorldPlan } from '../world/plan.ts';
+import { usePhoto } from '../engine/photo.ts';
 import { game, sound, useGame } from '../engine/state.ts';
 
 const m4 = new THREE.Matrix4(), v = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
@@ -161,11 +162,14 @@ function Walls({ plan }: { plan: WorldPlan }) {
   useFrame((_, dt) => {
     const p = game.player, cam = game.camera, now = cuts.now;
     if (!p || !cam || now.length !== plan.groups.length) return;
-    const mode = useGame.getState().mode, setting = usePrefs.getState().walls;
+    const mode = useGame.getState().mode, photo = usePhoto.getState().walls;
+    // For a photo they stay the way they are, unless you ask for something else.
+    if (mode === 'photo' && !photo) return;
+    const setting = mode === 'photo' ? photo! : usePrefs.getState().walls, above = mode === 'third' || mode === 'photo';
     const k = 1 - Math.exp(-9 * Math.min(dt, 0.1));
     let changed = false;
     plan.groups.forEach((g, i) => {
-      const want = mode === 'overview' || (setting === 'down' && mode === 'third') ? 1 : mode !== 'third' || setting === 'up' ? 0 : crosses(cam.position.x, cam.position.z, p.pos.x, p.pos.z, g) ? 1 : 0;
+      const want = mode === 'overview' || (setting === 'down' && above) ? 1 : !above || setting === 'up' ? 0 : crosses(cam.position.x, cam.position.z, p.pos.x, p.pos.z, g) ? 1 : 0;
       const d = want - now[i]!;
       if (Math.abs(d) < 0.002) {
         if (now[i] !== want) {
@@ -356,24 +360,27 @@ function Signs({ plan, company, fonts }: { plan: WorldPlan; company: string; fon
   );
 }
 
-/** Only seen in first person. From outside, the office has no roof so you can look in. */
+/** Seen from below: through your own eyes, or through the camera in your hands. From above, the office has no roof so you can look in. */
 function Ceiling({ plan }: { plan: WorldPlan }) {
-  const first = useGame((s) => s.mode === 'first');
-  const f = plan.foot;
+  const ref = useRef<THREE.Group>(null), f = plan.foot;
   const lamps = useMemo(() => {
     const out: THREE.BufferGeometry[] = [];
     for (let x = f.x + 1.6; x < f.x + f.w; x += 3) for (let z = f.z + 1.6; z < f.z + f.d; z += 3) out.push(box(1.2, 0.03, 0.3, { color: '#fffaf0', glow: 1, at: [x, 2.885, z] }));
     return join(out);
   }, [f]);
-  if (!first) return null;
+  useEffect(() => () => lamps.dispose(), [lamps]);
+  useFrame(() => {
+    const { mode } = useGame.getState(), at = game.lens;
+    if (ref.current) ref.current.visible = mode === 'first' || (!!at && at.y < 2.8 && at.x > f.x && at.x < f.x + f.w && at.z > f.z && at.z < f.z + f.d);
+  });
   return (
-    <>
+    <group ref={ref} visible={false}>
       <mesh position={[f.x + f.w / 2, 2.91, f.z + f.d / 2]} rotation-x={Math.PI / 2}>
         <planeGeometry args={[f.w, f.d]} />
         <meshStandardMaterial color={lighter('#dfe4ea', 0.3)} roughness={1} emissive="#e8edf4" emissiveIntensity={0.42} />
       </mesh>
       <mesh geometry={lamps} material={surfaceMaterial} />
-    </>
+    </group>
   );
 }
 

@@ -66,6 +66,12 @@ export class CameraRig {
   private goal: number | null = null;
   private tilt: number | null = null;
   private fov = 52;
+  /** The camera in your hands: where it is, how fast it goes, and how far it is zoomed in. */
+  private readonly lens = new THREE.Vector3();
+  private readonly drift = new THREE.Vector3();
+  private lensFov = 52;
+  /** Where you looked before you took it out. */
+  private was: { yaw: number; pitch: number } | null = null;
 
   /** True once the view has arrived after a change. */
   get arrived(): boolean {
@@ -85,6 +91,20 @@ export class CameraRig {
         const f = w.foot;
         this.pan.set(f.x + f.w / 2, 0, f.z + f.d / 2 + 0.6);
         this.height = clamp(Math.max((f.w + 7) / (0.957 * cam.aspect), (f.d + 6) / 1.02), 16, 120);
+      }
+      if (mode === 'photo') {
+        // It starts right where you were looking from, so nothing jumps.
+        dir.subVectors(this.look, this.eye).normalize();
+        this.was = { yaw: this.yaw, pitch: this.pitch };
+        this.yaw = Math.atan2(dir.x, dir.z);
+        this.pitch = -Math.asin(clamp(dir.y, -1, 1));
+        this.lens.copy(this.eye);
+        this.drift.set(0, 0, 0);
+        this.rest.x = this.rest.y = 0;
+        this.lensFov = this.fov;
+      } else if (this.last === 'photo' && this.was) {
+        ({ yaw: this.yaw, pitch: this.pitch } = this.was);
+        this.was = null;
       }
     } else if (this.last === null) this.smooth.copy(p.pos);
     this.last = mode;
@@ -108,6 +128,25 @@ export class CameraRig {
       eye.set(this.pan.x, this.height, this.pan.z + this.height * 0.52);
       look.set(this.pan.x, 0, this.pan.z);
       fov = 46;
+    } else if (mode === 'photo') {
+      const a = input.axis(), k = 1 - Math.exp(-26 * dt), stepX = (this.rest.x += turn.x) * k, stepY = (this.rest.y += turn.y) * k;
+      this.rest.x -= stepX;
+      this.rest.y -= stepY;
+      // Zoomed in, the same move of the hand turns less.
+      this.yaw -= stepX * (this.lensFov / 52);
+      this.pitch = clamp(this.pitch + stepY * (this.lensFov / 52), -1.45, 1.45);
+      this.lensFov = clamp(this.lensFov * (1 + zoom * 0.07), 16, 84);
+      const cp = Math.cos(this.pitch), fast = a.run ? 6.5 : 2.4;
+      dir.set(Math.sin(this.yaw) * cp, -Math.sin(this.pitch), Math.cos(this.yaw) * cp);
+      right.crossVectors(dir, up).normalize();
+      look.copy(dir).multiplyScalar(a.y * fast).addScaledVector(right, a.x * fast);
+      this.drift.lerp(look, 1 - Math.exp(-7 * dt));
+      this.lens.addScaledVector(this.drift, dt);
+      const f = w.foot;
+      this.lens.set(clamp(this.lens.x, f.x - 22, f.x + f.w + 22), clamp(this.lens.y, 0.12, 34), clamp(this.lens.z, f.z - 22, f.z + f.d + 22));
+      eye.copy(this.lens);
+      look.copy(eye).add(dir);
+      fov = this.lensFov;
     } else if (mode === 'focus' && focus?.endsWith(':ceo')) {
       // Your own three monitors, from your chair.
       const s = w.screens.find((x) => x.bare && x.kind === 'overview' && `${x.roomId}:ceo` === focus);
@@ -190,6 +229,7 @@ export class CameraRig {
     this.look.copy(look).lerp(this.fromLook, 1 - b);
     this.fov += (fov - this.fov) * (1 - Math.exp(-6 * dt));
     cam.position.copy(this.eye);
+    game.lens = mode === 'photo' ? cam.position : null;
     cam.up.copy(up);
     cam.lookAt(this.look);
     if (Math.abs(cam.fov - this.fov) > 0.01) {

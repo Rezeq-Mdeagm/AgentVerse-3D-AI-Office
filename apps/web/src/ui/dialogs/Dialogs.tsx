@@ -15,7 +15,9 @@ import { Ago, Button, Choice, Field, Rich, Switch, cx } from '../kit.tsx';
 import { Note, Pick, useEmployee, useNamed } from '../parts.tsx';
 import { Portrait } from '../portrait.tsx';
 import { ConnectAi } from './ConnectAi.tsx';
+import { BugHunt } from './BugHunt.tsx';
 import { DialogForm, Modal, closeDialog } from './Modal.tsx';
+import { Photo } from './Photo.tsx';
 import { SwitchAi } from './SwitchAi.tsx';
 
 export default function Dialogs() {
@@ -50,6 +52,10 @@ function One({ d }: { d: Dialog }) {
       return <SwitchAi id={d.employeeId} to={d.to} />;
     case 'badges':
       return <Badges />;
+    case 'photo':
+      return <Photo />;
+    case 'arcade':
+      return <BugHunt />;
   }
 }
 

@@ -127,7 +127,7 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
       f.at = game.time;
     }
 
-    const still = mode === 'overview' || mode === 'focus' || isBusyUi();
+    const still = mode === 'overview' || mode === 'focus' || mode === 'photo' || isBusyUi();
     p.update(dt, still ? { x: 0, y: 0, run: false } : input.axis(), rig.yaw, plan);
     rig.update(camera as THREE.PerspectiveCamera, dt);
     updateActors(people.current, plan, dt, game.time, camera.position, quality.detail);

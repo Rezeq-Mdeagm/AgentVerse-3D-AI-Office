@@ -2,14 +2,14 @@ import { create } from 'zustand';
 import { DEFAULT_APPEARANCE, type Appearance } from '@agentverse/shared';
 
 export type Quality = 'low' | 'medium' | 'high' | 'ultra';
-export type ActionKey = 'forward' | 'back' | 'left' | 'right' | 'run' | 'jump' | 'interact' | 'screens' | 'camera' | 'gesture' | 'talk' | 'command' | 'overview' | 'phone' | 'menu';
+export type ActionKey = 'forward' | 'back' | 'left' | 'right' | 'run' | 'jump' | 'interact' | 'screens' | 'camera' | 'gesture' | 'talk' | 'command' | 'overview' | 'phone' | 'photo' | 'menu';
 
 export const KEY_LABEL: Record<ActionKey, string> = {
   forward: 'Walk forward', back: 'Walk back', left: 'Walk left', right: 'Walk right', run: 'Run', jump: 'Jump', interact: 'Interact', screens: 'Look at screens',
-  camera: 'First person on or off', gesture: 'Same gesture again', talk: 'Hold to talk', command: 'Give a command', overview: 'Look from above', phone: 'Take out your phone', menu: 'Main menu',
+  camera: 'First person on or off', gesture: 'Same gesture again', talk: 'Hold to talk', command: 'Give a command', overview: 'Look from above', phone: 'Take out your phone', photo: 'Take out the camera', menu: 'Main menu',
 };
 export const DEFAULT_KEYS: Record<ActionKey, string> = {
-  forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', run: 'ShiftLeft', jump: 'Space', interact: 'KeyE', screens: 'KeyF', camera: 'KeyV', gesture: 'KeyG', talk: 'KeyT', command: 'Slash', overview: 'KeyM', phone: 'KeyP', menu: 'Escape',
+  forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', run: 'ShiftLeft', jump: 'Space', interact: 'KeyE', screens: 'KeyF', camera: 'KeyV', gesture: 'KeyG', talk: 'KeyT', command: 'Slash', overview: 'KeyM', phone: 'KeyP', photo: 'KeyC', menu: 'Escape',
 };
 
 export interface Prefs {
@@ -53,6 +53,8 @@ export interface Prefs {
   badges: Record<string, string>;
   /** The list of first steps was put away. */
   stepsDone: boolean;
+  /** Bug hunt: the AI whose badge you play with, and the most bugs you caught with each of them. */
+  arcade: { who: string | null; best: Record<string, number> };
 }
 
 const KEY = 'agentverse.prefs';
@@ -86,12 +88,19 @@ const defaults: Prefs = {
   alerts: false,
   badges: {},
   stepsDone: false,
+  arcade: { who: null, best: {} },
 };
+
+/** Your keys, and the standard ones for what is new. A new one that you already use for something else stays empty. */
+function withNewKeys(yours: Partial<Record<ActionKey, string>> = {}): Record<ActionKey, string> {
+  const taken = new Set(Object.values(yours));
+  return Object.fromEntries(Object.entries(DEFAULT_KEYS).map(([a, code]) => [a, yours[a as ActionKey] ?? (taken.has(code) ? '' : code)])) as Record<ActionKey, string>;
+}
 
 function load(): Prefs {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>;
-    return { ...defaults, ...saved, keys: { ...DEFAULT_KEYS, ...saved.keys }, volume: { ...defaults.volume, ...saved.volume }, me: { ...defaults.me, ...saved.me } };
+    return { ...defaults, ...saved, keys: withNewKeys(saved.keys), volume: { ...defaults.volume, ...saved.volume }, me: { ...defaults.me, ...saved.me } };
   } catch {
     return defaults;
   }

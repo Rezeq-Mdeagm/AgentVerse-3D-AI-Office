@@ -33,7 +33,7 @@ export const BADGES: Badge[] = [
   { id: 'judge', title: 'The judge', how: 'Choose the best answer of a council', icon: 'target' },
   { id: 'coffee', title: 'Kind boss', how: 'Bring somebody a coffee', icon: 'cup' },
   { id: 'cat', title: 'Cat person', how: 'Pet the office cat', icon: 'pat' },
-  { id: 'arcade', title: 'High score', how: 'Catch 20 bugs at the arcade machine', icon: 'ball' },
+  { id: 'arcade', title: 'High score', how: 'Catch 20 bugs in one round of Bug hunt', icon: 'bug' },
   { id: 'photo', title: 'Say cheese', how: 'Take a photo in the office', icon: 'camera' },
   { id: 'hoop', title: 'Nothing but net', how: 'Hit somebody with a paper ball', icon: 'file' },
   { id: 'owl', title: 'Night owl', how: 'Be here after midnight', icon: 'moon' },

@@ -270,6 +270,12 @@ class Sound {
       case 'pop':
         this.tone(this.at(pos, 'effects'), { freq: 420, to: 880, peak: 0.14, decay: 0.07 });
         return;
+      case 'shutter': {
+        const out = this.at(pos, 'effects', 3);
+        for (const [d, f] of [[0, 2900], [0.085, 2100]] as const) this.noise(out, { t: t + d, peak: 0.26, attack: 0.001, decay: 0.028, freq: f, q: 1.4 });
+        this.noise(out, { t: t + 0.03, peak: 0.07, attack: 0.02, decay: 0.05, freq: 900, to: 1700, q: 1 });
+        return;
+      }
       case 'meow': {
         // A voice that opens up and closes again, through a throat of one narrow filter.
         const s = c.createOscillator(), throat = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime, base = rnd(430, 520);

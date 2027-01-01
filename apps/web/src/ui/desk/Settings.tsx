@@ -108,7 +108,10 @@ function Graphics() {
       <Section title="Walls"><Choice label="Walls" value={p.walls} options={[{ id: 'cutaway', label: 'Sink when in the way' }, { id: 'up', label: 'Always up' }, { id: 'down', label: 'Always down' }]} onChange={(v) => setPref('walls', v)} /></Section>
       <Section title="Time of day"><Choice label="Time of day" value={p.daylight} options={[{ id: 'day', label: 'Day' }, { id: 'evening', label: 'Evening' }, { id: 'night', label: 'Night' }, { id: 'clock', label: 'Like outside' }]} onChange={(v) => setPref('daylight', v)} /></Section>
       <Section title="Weather"><Choice label="Weather" value={p.weather} options={[{ id: 'work', label: 'Shows how the work goes' }, { id: 'clear', label: 'Clear' }, { id: 'rain', label: 'Rain' }, { id: 'snow', label: 'Snow' }]} onChange={(v) => setPref('weather', v)} />{p.weather === 'work' && <p className="text-ink2">Clouds come up while somebody waits for you, and it rains after something went wrong. Once it is mended, look for the rainbow.</p>}</Section>
-      <Section title="Names"><Switch label="Show names and speech above people" checked={p.names} onChange={(v) => setPref('names', v)} /></Section>
+      <Section title="In the office">
+        <Switch label="Show names and speech above people" checked={p.names} onChange={(v) => setPref('names', v)} />
+        <Switch label="A cat lives here" hint="It sits down next to whoever waits for you, so you find them from far away. You can pet it." checked={p.cat} onChange={(v) => setPref('cat', v)} />
+      </Section>
       <Section title="Colours of the interface"><Choice label="Colours" value={p.theme} options={[{ id: 'system', label: 'Like the computer' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }]} onChange={(v) => setPref('theme', v)} /></Section>
     </>
   );

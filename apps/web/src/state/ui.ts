@@ -41,7 +41,10 @@ export type Dialog =
   | { kind: 'letgo'; employeeId: string }
   /** Another AI or another model for somebody, also in the middle of a conversation. `to` is the one you have in mind. */
   | { kind: 'ai'; employeeId: string; to?: string }
-  | { kind: 'badges' };
+  | { kind: 'badges' }
+  /** The photo you have just taken. */
+  | { kind: 'photo' }
+  | { kind: 'arcade' };
 
 export interface Toast {
   id: number;

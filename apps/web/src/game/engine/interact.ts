@@ -82,8 +82,11 @@ function use(u: Usable): void {
       return;
     }
     case 'arcade':
+      // You stand there and play as long as the game is open.
       sound('arcade', at);
-      p.play('type', 4);
+      p.play('type', 3600);
+      input.release();
+      useUi.setState({ dialog: { kind: 'arcade' } });
       return;
     case 'pingpong':
       sound('pingpong', at);
