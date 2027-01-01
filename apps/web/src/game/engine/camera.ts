@@ -4,6 +4,10 @@ import { input } from './input.ts';
 import { game, useGame, type CameraMode } from './state.ts';
 
 const up = new THREE.Vector3(0, 1, 0);
+// Filled anew in every frame. Making new ones would leave the garbage for a pause later on.
+const eye = new THREE.Vector3(), look = new THREE.Vector3(), dir = new THREE.Vector3(), right = new THREE.Vector3();
+/** Somebody who asked their computer for less movement does not get a view that stretches when they run. */
+const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
 
 /** Follows the player, looks through their eyes, over the whole office, or at one desk. */
@@ -14,6 +18,14 @@ export class CameraRig {
   /** Comes nearer for a moment when something happens between two people. */
   private near = 3.9;
   private closeUntil = 0;
+  /** How far back the view may go before a wall is in the way. */
+  private arm = Infinity;
+  /** Movement of the mouse that the view has not made yet. It follows within a few frames, which takes the jitter out. */
+  private readonly rest = { x: 0, y: 0 };
+  /** When you last looked around by yourself. */
+  private looked = -9;
+  private swing = 0;
+  private zoomed = -9;
   private readonly pan = new THREE.Vector3();
   private height = 27;
   private readonly eye = new THREE.Vector3();
@@ -53,7 +65,6 @@ export class CameraRig {
     this.lastFocus = focus;
 
     const turn = input.takeLook(), zoom = input.takeZoom();
-    const eye = new THREE.Vector3(), look = new THREE.Vector3();
     let fov = 52;
     // The body bobs and steps; the view should not.
     this.smooth.x += (p.pos.x - this.smooth.x) * (1 - Math.exp(-22 * dt));
@@ -91,8 +102,21 @@ export class CameraRig {
         fov = 50;
       }
     } else {
-      if (turn.x || turn.y) this.goal = this.tilt = null;
-      this.yaw -= turn.x;
+      const first = mode === 'first';
+      if (turn.x || turn.y) {
+        this.goal = this.tilt = null;
+        this.looked = game.time;
+      }
+      this.rest.x += turn.x;
+      this.rest.y += turn.y;
+      const follow = 1 - Math.exp(-(first ? 48 : 26) * dt), stepX = this.rest.x * follow, stepY = this.rest.y * follow;
+      this.rest.x -= stepX;
+      this.rest.y -= stepY;
+      this.yaw -= stepX;
+      // Without the mouse, the view comes along when you walk to the side.
+      const side = first || document.pointerLockElement || this.goal !== null || game.time - this.looked < 1.2 || !usePrefs.getState().follow ? 0 : input.axis().x * Math.min(1, p.speed / 2);
+      this.swing += (side - this.swing) * (1 - Math.exp(-3.2 * dt));
+      if (Math.abs(this.swing) > 0.002) this.yaw -= this.swing * 0.95 * dt;
       if (this.goal !== null) {
         const d = Math.atan2(Math.sin(this.goal - this.yaw), Math.cos(this.goal - this.yaw));
         this.yaw += d * (1 - Math.exp(-5 * dt));
@@ -103,24 +127,33 @@ export class CameraRig {
         this.pitch += d * (1 - Math.exp(-6 * dt));
         if (Math.abs(d) < 0.01) this.tilt = null;
       }
-      const first = mode === 'first';
-      this.pitch = clamp(this.pitch + turn.y, first ? -1.35 : -0.35, 1.35);
-      const cp = Math.cos(this.pitch), dir = new THREE.Vector3(Math.sin(this.yaw) * cp, -Math.sin(this.pitch), Math.cos(this.yaw) * cp);
+      this.pitch = clamp(this.pitch + stepY, first ? -1.35 : -0.35, 1.35);
+      const cp = Math.cos(this.pitch), hurry = calm ? 0 : clamp((p.speed - 2.4) / 2.6, 0, 1);
+      dir.set(Math.sin(this.yaw) * cp, -Math.sin(this.pitch), Math.cos(this.yaw) * cp);
       if (first) {
-        eye.copy(this.smooth).add(new THREE.Vector3(0, p.seat ? 1.24 : 1.66, 0)).addScaledVector(new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw)), 0.08);
+        eye.copy(this.smooth);
+        eye.x += Math.sin(this.yaw) * 0.08;
+        eye.y += p.seat ? 1.24 : 1.66;
+        eye.z += Math.cos(this.yaw) * 0.08;
         look.copy(eye).add(dir);
-        fov = 66;
+        fov = 66 + hurry * 5;
       } else {
         this.dist = clamp(this.dist * (1 + zoom * 0.1), 1.7, 10);
-        if (zoom) this.closeUntil = 0;
+        if (zoom) {
+          this.closeUntil = 0;
+          this.zoomed = game.time + 0.6;
+        }
         const wish = game.time < this.closeUntil ? Math.min(this.dist, 2.55) : this.dist;
-        this.near += (wish - this.near) * (1 - Math.exp(-(zoom ? 30 : 5) * dt));
-        const right = new THREE.Vector3().crossVectors(dir, up).normalize();
-        look.copy(this.smooth).add(new THREE.Vector3(0, p.seat ? 1.12 : 1.42, 0)).addScaledVector(right, -0.42);
-        let d = this.near;
-        if (usePrefs.getState().walls === 'up') d = Math.min(d, this.free(look, dir, d));
-        eye.copy(look).addScaledVector(dir, -d);
+        this.near += (wish - this.near) * (1 - Math.exp(-(game.time < this.zoomed ? 12 : 5) * dt));
+        right.crossVectors(dir, up).normalize();
+        look.copy(this.smooth).addScaledVector(right, -0.42);
+        look.y += p.seat ? 1.12 : 1.42;
+        // In front of a wall at once, and back again without haste.
+        const room = usePrefs.getState().walls === 'up' ? this.free(look, dir, this.near) : this.near;
+        this.arm = room < this.arm ? room : Math.min(this.near, this.arm + (room - this.arm) * (1 - Math.exp(-4.5 * dt)));
+        eye.copy(look).addScaledVector(dir, -this.arm);
         eye.y = Math.max(0.35, eye.y);
+        fov = 52 + hurry * 4.5;
       }
     }
 
@@ -138,13 +171,25 @@ export class CameraRig {
     }
   }
 
-  /** With full-height walls the camera must stay on this side of them. */
-  private free(from: THREE.Vector3, dir: THREE.Vector3, d: number): number {
-    for (let t = 0.4; t < d; t += 0.12) {
-      const x = from.x - dir.x * t, z = from.z - dir.z * t, y = from.y - dir.y * t;
-      if (y < 2.95 && game.world!.solids.some((s) => s.h > 2 && x > s.x0 - 0.14 && x < s.x1 + 0.14 && z > s.z0 - 0.14 && z < s.z1 + 0.14)) return Math.max(0.5, t - 0.16);
+  /** With full-height walls the camera must stay on this side of them: how far back it can go. */
+  private free(from: THREE.Vector3, d: THREE.Vector3, far: number): number {
+    let best = far;
+    for (const s of game.world!.solids) {
+      if (s.h <= 2) continue;
+      // Where the way back enters and leaves this stretch of wall.
+      let a = 0.4, b = best;
+      for (const [at, step, lo, hi] of [[from.x, -d.x, s.x0 - 0.14, s.x1 + 0.14], [from.z, -d.z, s.z0 - 0.14, s.z1 + 0.14]] as const) {
+        if (Math.abs(step) < 1e-5) {
+          if (at < lo || at > hi) a = Infinity;
+          continue;
+        }
+        const t0 = (lo - at) / step, t1 = (hi - at) / step;
+        a = Math.max(a, Math.min(t0, t1));
+        b = Math.min(b, Math.max(t0, t1));
+      }
+      if (a < b && from.y - d.y * a < 2.95) best = Math.max(0.5, a - 0.16);
     }
-    return d;
+    return best;
   }
   /** Swings to the side of you and somebody else, so both can be seen. `screens` is the way a desk faces, `y` the height where it happens. */
   watch(x: number, y: number, z: number, seconds = 0, screens: number | null = null): void {
@@ -170,6 +215,8 @@ export class CameraRig {
   face(x: number, z: number, beside = false): void {
     const p = game.player!.pos;
     this.goal = this.tilt = null;
+    this.rest.x = this.rest.y = this.swing = 0;
+    this.arm = Infinity;
     this.yaw = Math.atan2(x - p.x, z - p.z) - (beside ? 0.52 : 0);
     this.pitch = 0.3;
     if (beside) this.dist = Math.min(this.dist, 3.4);

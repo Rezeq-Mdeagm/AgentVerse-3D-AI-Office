@@ -7,7 +7,7 @@ import { list, useOffice } from '../../state/office.ts';
 import { usePrefs } from '../../state/prefs.ts';
 import { dismissToast, openPhone, toast, useUi, type FileTab, type Toast } from '../../state/ui.ts';
 import { Icon, type IconName } from '../icons.tsx';
-import { Ago, Empty, cx } from '../kit.tsx';
+import { Ago, Empty, Rich, cx } from '../kit.tsx';
 import { BadgeMark } from '../badges.tsx';
 import { useEmployee } from '../parts.tsx';
 import { Portrait } from '../portrait.tsx';
@@ -128,7 +128,7 @@ function Sticky({ t }: { t: Toast }) {
       {t.badge && <BadgeMark icon={t.badge} size={36} />}
       <div className="min-w-0 flex-1">
         <p className="break-words font-head text-[15.5px] font-semibold leading-5">{t.title}</p>
-        {t.body && <p className="mt-0.5 line-clamp-3 break-words text-[14px] leading-4.5">{t.body}</p>}
+        {t.body && <p className="mt-0.5 line-clamp-3 break-words text-[14px] leading-4.5"><Rich text={t.body} /></p>}
         {e && <button type="button" className="mt-1 font-head text-[14.5px] font-medium underline" onClick={() => {
           dismissToast(t.id);
           follow(e.id, t.tab ?? 'talk');

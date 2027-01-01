@@ -11,7 +11,7 @@ import { Badges } from '../badges.tsx';
 import { AutonomyPick, EffortPick, LookEditor, ModelPick } from '../forms.tsx';
 import { HUMOR } from '../windows/Profile.tsx';
 import { Icon } from '../icons.tsx';
-import { Ago, Button, Choice, Field, Switch, cx } from '../kit.tsx';
+import { Ago, Button, Choice, Field, Rich, Switch, cx } from '../kit.tsx';
 import { Note, Pick, useEmployee, useNamed } from '../parts.tsx';
 import { Portrait } from '../portrait.tsx';
 import { ConnectAi } from './ConnectAi.tsx';
@@ -451,7 +451,7 @@ function Connect({ id }: { id: string }) {
         </div>
       </div>
       <footer className="grid gap-2 border-t border-rule bg-well px-5 py-3">
-        {error && <p role="alert" className="text-stamp">{error.message} {error.hint}</p>}
+        {error && <p role="alert" className="text-stamp"><Rich text={`${error.message} ${error.hint ?? ''}`} /></p>}
         <p className="text-[14px] text-ink2">Take over: AgentVerse continues the session, and you control it from here. Close it in the terminal first. Watch only: it goes on where it runs now, and you see what happens and can ask about it.</p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button look="quiet" icon="redo" className="mr-auto" onClick={load}>Look again</Button>

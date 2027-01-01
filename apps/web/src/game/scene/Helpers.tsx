@@ -97,6 +97,8 @@ export function Helpers({ plan }: { plan: WorldPlan }) {
       sync(people);
       last.current = people;
     }
+    a.visible = b.visible = notes.current.size > 0;
+    if (!a.visible) return;
     const { mode, focus } = useGame.getState(), t = game.time;
     let i = 0, k = 0;
     for (const [key, n] of notes.current) {

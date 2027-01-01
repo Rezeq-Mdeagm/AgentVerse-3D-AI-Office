@@ -6,7 +6,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { crestFor, type Room } from '@agentverse/shared';
 import { live } from '../net/live.ts';
 import { list, useCanManage, useOffice, type OfficeState } from '../state/office.ts';
-import { setPref, usePrefs, type Quality } from '../state/prefs.ts';
+import { setPref, usePrefs } from '../state/prefs.ts';
 import { MONITORS, go, handFiles, openMonitor, toast, useUi } from '../state/ui.ts';
 import { forgetPlaces } from './engine/actors.ts';
 import { rig } from './engine/camera.ts';
@@ -27,7 +27,7 @@ import { Lights, MOODS, moodFor } from './scene/Lights.tsx';
 import { Outside } from './scene/Outside.tsx';
 import { Life } from './scene/People.tsx';
 import { DeskScreens, WallScreens, ownScreenAt, screenAt } from './scene/Screens.tsx';
-import { QUALITY } from './scene/quality.ts';
+import { LEVELS, QUALITY, drawnQuality, worthATry } from './scene/quality.ts';
 import { holdsFiles } from '../ui/attach.tsx';
 import { escape } from '../ui/keys.ts';
 import { COUNTERS, planWorld, type CounterUse } from './world/plan.ts';
@@ -57,7 +57,7 @@ function useFonts(): boolean {
 }
 
 function Stage() {
-  const { gl, camera, scene } = useThree();
+  const { gl, scene } = useThree(), quality = usePrefs((s) => QUALITY[drawnQuality(s)]);
   useEffect(() => {
     // One frame draws the scene several times. The positions of thousands of bones are worked out only once.
     let last = -1;
@@ -72,7 +72,15 @@ function Stage() {
       scene.onBeforeRender = () => undefined;
     };
   }, [gl, scene]);
-  useFrame(() => void drawn.now++, -3);
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = false;
+    return () => void (gl.shadowMap.autoUpdate = true);
+  }, [gl]);
+  useFrame(() => {
+    drawn.now++;
+    // Shadows are a second picture of everything. Every other time is enough, nobody sees them being 16 milliseconds late.
+    if (quality.detail > 1 || drawn.now % 2 === 0) gl.shadowMap.needsUpdate = true;
+  }, -3);
   if (import.meta.env.DEV) Object.assign(window, { avGl: gl });
   const chosen = useGame((s) => s.floorId);
   const floor = useOffice((s) => (chosen && s.floors[chosen]) || groundFloor(s));
@@ -89,14 +97,13 @@ function Stage() {
   }, [shape]);
   game.world = plan;
   const company = useOffice((s) => s.settings.companyName);
-  const prefs = usePrefs(useShallow((s) => ({ quality: s.quality, daylight: s.daylight })));
-  const quality = QUALITY[prefs.quality];
+  const daylight = usePrefs((s) => s.daylight);
   const [clock, tick] = useState(0);
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 60_000);
     return () => clearInterval(t);
   }, []);
-  const mood = useMemo(() => MOODS[moodFor(prefs.daylight)], [prefs.daylight, clock]);
+  const mood = useMemo(() => MOODS[moodFor(daylight)], [daylight, clock]);
   const fonts = useFonts();
   const hovered = useRef<number | null>(null);
 
@@ -201,24 +208,67 @@ function Watching() {
   return null;
 }
 
-const LEVELS: Quality[] = ['low', 'medium', 'high', 'ultra'];
-/** Keeps the picture fluent: first with fewer pixels, then with a lower quality level. */
+let told = false;
+/** Keeps the picture fluent: first with fewer pixels, then with a lower level. What you chose stays your choice: when there is room again the level goes back up. */
 function Steady({ sharp, setSharp }: { sharp: number; setSharp: (v: number) => void }) {
-  const adaptive = usePrefs((s) => s.adaptive);
+  const adaptive = usePrefs((s) => s.adaptive), [warm, setWarm] = useState(false), easy = useRef(0);
   useEffect(() => {
     if (!adaptive) setSharp(1);
   }, [adaptive, setSharp]);
-  if (!adaptive) return null;
-  return (
-    <PerformanceMonitor ms={300} iterations={12} bounds={(hz) => (hz > 100 ? [52, 95] : [38, 56])} onIncline={() => setSharp(Math.min(1, sharp + 0.1))} onDecline={() => {
-      if (sharp > 0.62) return setSharp(sharp - 0.15);
-      const now = usePrefs.getState().quality, lower = LEVELS[LEVELS.indexOf(now) - 1];
-      if (!lower) return;
-      setPref('quality', lower);
-      setSharp(1);
-      toast({ tone: 'plain', title: `Graphics are on ${lower} now, so the picture stays fluent`, body: 'You can change this in the settings.' }, 7000);
-    }} />
-  );
+  useEffect(() => {
+    // While the office is built, the first pictures take long on every computer. That says nothing yet.
+    const t = setTimeout(() => setWarm(true), 5000);
+    return () => clearTimeout(t);
+  }, []);
+  if (!adaptive || !warm) return null;
+  const up = () => {
+    if (sharp < 1) return setSharp(Math.min(1, sharp + 0.1));
+    const p = usePrefs.getState(), now = drawnQuality(p), next = LEVELS[LEVELS.indexOf(now) + 1]!;
+    if (now === p.quality || !worthATry(next, p) || ++easy.current < 5) return;
+    easy.current = 0;
+    setPref('eased', next === p.quality ? null : next);
+  };
+  const down = () => {
+    easy.current = 0;
+    if (sharp > 0.62) return setSharp(sharp - 0.15);
+    const p = usePrefs.getState(), now = drawnQuality(p), lower = LEVELS[LEVELS.indexOf(now) - 1];
+    if (!lower) return;
+    usePrefs.setState({ eased: lower, heavy: { ...p.heavy, [now]: { times: (p.heavy[now]?.times ?? 0) + 1, at: Date.now() } } });
+    setSharp(1);
+    if (!told) toast({ tone: 'plain', title: `The office is drawn on ${lower} for now, so the picture stays fluent`, body: 'You can change this in the settings, under Graphics.' }, 7000);
+    told = true;
+  };
+  return <PerformanceMonitor ms={300} iterations={12} bounds={(hz) => (hz > 100 ? [52, 95] : [38, 56])} onIncline={up} onDecline={down} />;
+}
+
+/** You are working in another window. */
+function useAway(): boolean {
+  const [away, set] = useState(false);
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const out = () => void (t = setTimeout(() => set(true), 6000));
+    const back = () => {
+      clearTimeout(t);
+      set(false);
+    };
+    window.addEventListener('blur', out);
+    for (const e of ['focus', 'pointermove', 'keydown'] as const) window.addEventListener(e, back);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener('blur', out);
+      for (const e of ['focus', 'pointermove', 'keydown'] as const) window.removeEventListener(e, back);
+    };
+  }, []);
+  return away;
+}
+/** Behind another window the office is drawn 15 times a second. That leaves the computer to your work and its fan quiet. */
+function Seldom() {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    const t = setInterval(() => invalidate(), 1000 / 15);
+    return () => clearInterval(t);
+  }, [invalidate]);
+  return null;
 }
 
 /** Files from your computer: let go of them over somebody, and they wait in your message to that person. */
@@ -258,7 +308,7 @@ function Gifts({ children }: { children: ReactNode }) {
 }
 
 export default function Office3D() {
-  const quality = usePrefs((s) => QUALITY[s.quality]);
+  const quality = usePrefs((s) => QUALITY[drawnQuality(s)]), away = useAway();
   const [sharp, setSharp] = useState(1);
   const hidden = useUi((s) => s.view !== 'office');
   const [lost, setLost] = useState(false);
@@ -270,7 +320,7 @@ export default function Office3D() {
         dpr={Math.min(quality.dpr, Math.max(1, devicePixelRatio) * Math.min(1, quality.dpr)) * sharp}
         camera={{ fov: 52, near: 0.08, far: 600, position: [2, 3, 12] }}
         gl={{ antialias: quality.antialias && !quality.ao, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping }}
-        frameloop={hidden ? 'never' : 'always'}
+        frameloop={hidden ? 'never' : away ? 'demand' : 'always'}
         onCreated={({ gl }) => {
           setLost(false);
           gl.domElement.addEventListener('webglcontextlost', (e) => {
@@ -286,7 +336,7 @@ export default function Office3D() {
         <Suspense fallback={null}>
           <Stage />
         </Suspense>
-        <Steady sharp={sharp} setSharp={setSharp} />
+        {away ? <Seldom /> : <Steady sharp={sharp} setSharp={setSharp} />}
       </Canvas>
       {!hidden && <Labels />}
       {lost && <p className="absolute inset-0 grid place-items-center bg-ink text-white">The graphics card took a break. The picture comes back in a moment.</p>}

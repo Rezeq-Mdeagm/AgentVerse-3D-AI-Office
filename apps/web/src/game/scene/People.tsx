@@ -198,6 +198,8 @@ function Signals() {
   useFrame(() => {
     const o = ref.current;
     if (!o) return;
+    o.visible = signals.length > 0;
+    if (!o.visible) return void tails.current.clear();
     let n = 0;
     for (const s of signals.slice(0, SIGNALS)) {
       const tail = tails.current.get(s) ?? [];
@@ -242,16 +244,24 @@ function Loose() {
   useFrame((_, dt) => {
     const a = paper.current, b = party.current, c = air.current;
     if (!a || !b || !c) return;
-    c.count = planes.length;
-    planes.forEach((x, i) => {
-      c.setMatrixAt(i, m4.compose(x.pos, q.setFromUnitVectors(FORWARD, x.dir), v.setScalar(1.35)));
-      c.setColorAt(i, x.color);
-    });
-    c.instanceMatrix.needsUpdate = true;
-    if (c.instanceColor) c.instanceColor.needsUpdate = true;
-    a.count = balls.length;
-    balls.forEach((x, i) => a.setMatrixAt(i, m4.compose(x.pos, q.setFromEuler(e.set(x.spin, x.spin * 0.7, 0)), one)));
-    a.instanceMatrix.needsUpdate = true;
+    c.visible = planes.length > 0;
+    a.visible = balls.length > 0;
+    b.visible = flecks.length > 0;
+    if (c.visible) {
+      c.count = planes.length;
+      planes.forEach((x, i) => {
+        c.setMatrixAt(i, m4.compose(x.pos, q.setFromUnitVectors(FORWARD, x.dir), v.setScalar(1.35)));
+        c.setColorAt(i, x.color);
+      });
+      c.instanceMatrix.needsUpdate = true;
+      if (c.instanceColor) c.instanceColor.needsUpdate = true;
+    }
+    if (a.visible) {
+      a.count = balls.length;
+      balls.forEach((x, i) => a.setMatrixAt(i, m4.compose(x.pos, q.setFromEuler(e.set(x.spin, x.spin * 0.7, 0)), one)));
+      a.instanceMatrix.needsUpdate = true;
+    }
+    if (!b.visible) return;
     for (let i = flecks.length - 1; i >= 0; i--) {
       const f = flecks[i]!;
       if (game.time - f.born > 4.5) {
@@ -314,8 +324,11 @@ function Touches() {
       }
     }
     r.count = n;
-    r.instanceMatrix.needsUpdate = true;
-    if (r.instanceColor) r.instanceColor.needsUpdate = true;
+    r.visible = n > 0;
+    if (n) {
+      r.instanceMatrix.needsUpdate = true;
+      if (r.instanceColor) r.instanceColor.needsUpdate = true;
+    }
     const l = game.landing, t = l ? (game.time - l.born) / 0.75 : 2, g = game.gift ? game.actors.get(game.gift) : undefined;
     o.visible = !!g || t < 1;
     if (g) {

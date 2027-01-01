@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiFailure } from '../../net/api.ts';
 import { useUi } from '../../state/ui.ts';
-import { Button, IconButton, cx } from '../kit.tsx';
+import { Button, IconButton, Rich, cx } from '../kit.tsx';
 
 /** A modal built on the browser's own dialog, so focus stays inside and Escape closes it. */
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
@@ -48,7 +48,7 @@ export function DialogForm({ title, action, busyText, onSubmit, children, wide, 
       <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
         <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-5 py-4">{children}</div>
         <footer className="grid gap-2 border-t border-rule bg-well px-5 py-3">
-          {error && <p role="alert" className="text-stamp">{error.message}{error.hint && <span className="block text-ink2">{error.hint}</span>}</p>}
+          {error && <p role="alert" className="text-stamp"><Rich text={error.message} />{error.hint && <span className="block text-ink2"><Rich text={error.hint} /></span>}</p>}
           <div className="flex flex-wrap items-center justify-end gap-2">
             {extra && <div className="mr-auto">{extra}</div>}
             <Button look="quiet" onClick={closeDialog}>Cancel</Button>

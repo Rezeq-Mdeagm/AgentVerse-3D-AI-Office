@@ -38,7 +38,7 @@ export function moodFor(p: Prefs['daylight']): keyof typeof MOODS {
 export function Lights({ mood, quality, plan }: { mood: Mood; quality: QualitySettings; plan: WorldPlan }) {
   const { gl, scene } = useThree();
   const sun = useRef<THREE.DirectionalLight>(null);
-  const lamps = useRef<(THREE.PointLight | null)[]>([]);
+  const lamps = useRef<(THREE.PointLight | null)[]>([]), next = useRef(0), near = useRef<WorldPlan['rooms']>([]);
   const env = useMemo(() => {
     const p = new THREE.PMREMGenerator(gl);
     const room = new RoomEnvironment();
@@ -53,6 +53,7 @@ export function Lights({ mood, quality, plan }: { mood: Mood; quality: QualitySe
       env.dispose();
     };
   }, [env, scene]);
+  useEffect(() => void (next.current = 0), [plan]);
   useEffect(() => {
     scene.environmentIntensity = mood.env;
     scene.fog = new THREE.Fog(mood.fog, 62, 175);
@@ -69,9 +70,13 @@ export function Lights({ mood, quality, plan }: { mood: Mood; quality: QualitySe
     l.target.updateMatrixWorld();
     if (mood.lamps) {
       // A few lamps light the rooms nearest to you.
-      const near = [...plan.rooms].sort((a, b) => (a.x + a.w / 2 - p.pos.x) ** 2 + (a.z + a.d / 2 - p.pos.z) ** 2 - ((b.x + b.w / 2 - p.pos.x) ** 2 + (b.z + b.d / 2 - p.pos.z) ** 2));
+      if (game.time > next.current) {
+        next.current = game.time + 0.25;
+        const d = (r: WorldPlan['rooms'][number]) => (r.x + r.w / 2 - p.pos.x) ** 2 + (r.z + r.d / 2 - p.pos.z) ** 2;
+        near.current = [...plan.rooms].sort((a, b) => d(a) - d(b)).slice(0, 3);
+      }
       lamps.current.forEach((lamp, i) => {
-        const r = near[i];
+        const r = near.current[i];
         if (!lamp) return;
         if (i === 3) lamp.position.set(p.pos.x, 2.7, p.pos.z);
         else if (r) lamp.position.set(r.x + r.w / 2, 2.6, r.z + r.d / 2);

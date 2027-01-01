@@ -6,7 +6,7 @@ import { ApiFailure, api } from '../../net/api.ts';
 import { useOffice } from '../../state/office.ts';
 import { go, useUi } from '../../state/ui.ts';
 import { Icon, type IconName } from '../icons.tsx';
-import { Button, IconButton, Markdown, cx } from '../kit.tsx';
+import { Button, IconButton, Markdown, Rich, cx } from '../kit.tsx';
 import { FoundList, useFinder } from '../finder.tsx';
 import { Note } from '../parts.tsx';
 import { HoldToTalk } from '../windows/Talk.tsx';
@@ -117,7 +117,7 @@ function Panel({ first }: { first: string }) {
           <IconButton icon="close" label="Close" onClick={close} />
         </form>
 
-        {error && <div className="px-4 pb-3"><Note tone="trouble">{error.message} {error.hint}</Note></div>}
+        {error && <div className="px-4 pb-3"><Note tone="trouble"><Rich text={`${error.message} ${error.hint ?? ''}`} /></Note></div>}
         {found.length > 0 && !plan && !busy && !error && <FoundList items={found} onPick={close} className="border-t border-rule px-2 py-2" />}
         {!plan && !busy && !error && !found.length && (
           <div className="grid gap-1 border-t border-rule bg-well px-4 py-3">

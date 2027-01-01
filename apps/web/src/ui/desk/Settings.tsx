@@ -6,6 +6,7 @@ import { isOwner, list, useCanManage, useOffice } from '../../state/office.ts';
 import { DEFAULT_KEYS, KEY_LABEL, keyName, setPref, usePrefs, type ActionKey, type Quality } from '../../state/prefs.ts';
 import { ask, attempt, toast, useUi } from '../../state/ui.ts';
 import { visit } from '../../state/stage.ts';
+import { drawnQuality } from '../../game/scene/quality.ts';
 import { AiBoard } from '../ais.tsx';
 import { LookEditor } from '../forms.tsx';
 import { Button, Choice, Field, IconButton, Meter, Slider, Switch, cx } from '../kit.tsx';
@@ -99,11 +100,11 @@ function Company({ owner }: { owner: boolean }) {
 /* ---------- graphics ---------- */
 
 function Graphics() {
-  const p = usePrefs();
+  const p = usePrefs(), now = drawnQuality(p);
   const NOTE: Record<Quality, string> = { low: 'No shadows, fewer live screens. For older laptops.', medium: 'Shadows and live screens nearby.', high: 'Soft light in corners, glow and sharper pictures.', ultra: 'Everything, also far away. Needs a strong graphics card.' };
   return (
     <>
-      <Section title="Quality"><Choice label="Quality" value={p.quality} options={[{ id: 'low', label: 'Low' }, { id: 'medium', label: 'Medium' }, { id: 'high', label: 'High' }, { id: 'ultra', label: 'Ultra' }]} onChange={(v) => setPref('quality', v)} /><p className="text-ink2">{NOTE[p.quality]}</p><Switch label="Lower it by itself when the picture stutters" checked={p.adaptive} onChange={(v) => setPref('adaptive', v)} /></Section>
+      <Section title="Quality"><Choice label="Quality" value={p.quality} options={[{ id: 'low', label: 'Low' }, { id: 'medium', label: 'Medium' }, { id: 'high', label: 'High' }, { id: 'ultra', label: 'Ultra' }]} onChange={(v) => usePrefs.setState({ quality: v, eased: null, heavy: {} })} /><p className="text-ink2">{NOTE[p.quality]}{now !== p.quality && ` Right now the office is drawn on ${now}, because this computer could not keep up. It goes up again when there is room.`}</p><Switch label="Lower it by itself when the picture stutters" checked={p.adaptive} onChange={(v) => setPref('adaptive', v)} /></Section>
       <Section title="Walls"><Choice label="Walls" value={p.walls} options={[{ id: 'cutaway', label: 'Sink when in the way' }, { id: 'up', label: 'Always up' }, { id: 'down', label: 'Always down' }]} onChange={(v) => setPref('walls', v)} /></Section>
       <Section title="Time of day"><Choice label="Time of day" value={p.daylight} options={[{ id: 'day', label: 'Day' }, { id: 'evening', label: 'Evening' }, { id: 'night', label: 'Night' }, { id: 'clock', label: 'Like outside' }]} onChange={(v) => setPref('daylight', v)} /></Section>
       <Section title="Names"><Switch label="Show names and speech above people" checked={p.names} onChange={(v) => setPref('names', v)} /></Section>
@@ -188,6 +189,7 @@ function Controls() {
         <Slider label="Speed" min={0.3} max={2.5} step={0.1} value={p.sensitivity} onChange={(x) => setPref('sensitivity', x)} show={(x) => `${x.toFixed(1)}x`} />
         <Switch label="Up is down" checked={p.invertY} onChange={(x) => setPref('invertY', x)} />
         <Choice label="View while walking" value={p.camera} options={[{ id: 'third', label: 'Third person' }, { id: 'first', label: 'First person' }]} onChange={(x) => setPref('camera', x)} />
+        <Switch label="Turn the view when you walk to the side without the mouse" checked={p.follow} onChange={(x) => setPref('follow', x)} />
         <Button small className="justify-self-start" onClick={() => (setPref('introSeen', 0), toast({ tone: 'done', title: 'The tips show up in the office again' }, 3000))}>Show the tips again</Button>
       </Section>
     </>

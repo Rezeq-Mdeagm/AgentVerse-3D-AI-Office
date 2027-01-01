@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiFailure, api, type Me } from '../net/api.ts';
 import { live } from '../net/live.ts';
 import { useOffice } from '../state/office.ts';
-import { Button, Field } from './kit.tsx';
+import { Button, Code, Field, Rich } from './kit.tsx';
 import { Portrait } from './portrait.tsx';
 import { Wordmark } from './wordmark.tsx';
 import { crestFor, randomAppearance, type Appearance } from '@agentverse/shared';
@@ -10,7 +10,7 @@ import { crestFor, randomAppearance, type Appearance } from '@agentverse/shared'
 const look = (n: string, more: Partial<Appearance> = {}): Appearance => ({ ...randomAppearance(`door-${n}`), ...more });
 const lead = (tool: string, head: Appearance['head']) => ({ look: look(tool, { head, outfitColor: crestFor(tool).color }), tool });
 const person = (name: string) => ({ look: look(name), tool: undefined });
-const CREW = [person('Alex'), lead('claude-agent', 'screen'), person('Daniel'), lead('codex', 'book'), person('Mina'), lead('gemini', 'globe'), person('Theo')];
+const CREW = [person('Alex'), lead('claude-agent', 'sun'), person('Daniel'), lead('codex', 'bubble'), person('Mina'), lead('antigravity', 'star'), person('Theo')];
 
 /** Lets people in: first run, sign-in, then the office. */
 export function Gate({ children }: { children: ReactNode }) {
@@ -41,7 +41,7 @@ export function Gate({ children }: { children: ReactNode }) {
   if (failed) return (
     <Porch>
       <h1 className="text-[26px]">The office is closed</h1>
-      <p className="text-ink2">The AgentVerse server does not answer. Start it with <code className="font-mono text-[13px]">npm start</code> in its folder, then try again.</p>
+      <p className="text-ink2">The AgentVerse server does not answer. Start it with <Code text="npm start" /> in its folder, then try again.</p>
       <Button look="primary" onClick={load} className="justify-self-start">Try again</Button>
     </Porch>
   );
@@ -83,7 +83,7 @@ function useForm(send: () => Promise<unknown>, done: () => void) {
   };
   return { error, busy, submit };
 }
-const Problem = ({ e }: { e: ApiFailure | null }) => e && <p role="alert" className="rounded-md bg-stamp-soft px-3 py-2 text-stamp">{e.message}{e.hint && <span className="block text-ink2">{e.hint}</span>}</p>;
+const Problem = ({ e }: { e: ApiFailure | null }) => e && <p role="alert" className="rounded-md bg-stamp-soft px-3 py-2 text-stamp"><Rich text={e.message} />{e.hint && <span className="block text-ink2"><Rich text={e.hint} /></span>}</p>;
 
 function SignIn({ company, done }: { company: string; done: () => void }) {
   const [name, setName] = useState(''), [password, setPassword] = useState('');
@@ -107,7 +107,7 @@ function Setup({ code, done }: { code: boolean; done: () => void }) {
     <form onSubmit={f.submit} className="grid gap-4">
       <div className="grid gap-1">
         <h1 className="text-[26px]">Open your office</h1>
-        <p className="text-ink2">You are the CEO. The sessions of Claude Code and Codex on this computer move in by themselves, one room for every folder. Your account stays on your own server.</p>
+        <p className="text-ink2">You are the CEO. Claude, ChatGPT, Gemini and the others work here as people you can walk up to and talk with. The sessions of Claude Code and Codex on this computer move in by themselves, one room for every folder. Your account stays on your own server.</p>
       </div>
       <Field label="Your name">{(id) => <input id={id} className="field" autoComplete="name" autoFocus required maxLength={60} value={v.displayName} onChange={put('displayName')} />}</Field>
       <Field label="Company name">{(id) => <input id={id} className="field" autoComplete="organization" required maxLength={60} value={v.companyName} onChange={put('companyName')} />}</Field>

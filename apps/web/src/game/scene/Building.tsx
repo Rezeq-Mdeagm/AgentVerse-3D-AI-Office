@@ -199,10 +199,11 @@ const doorGlass = new THREE.MeshStandardMaterial({ color: '#cfe6f2', roughness: 
 function Doors({ plan }: { plan: WorldPlan }) {
   const n = plan.doors.length * 2;
   const frames = useRef<THREE.InstancedMesh>(null), panes = useRef<THREE.InstancedMesh>(null);
-  const open = useRef<Float32Array>(new Float32Array(plan.doors.length));
+  const open = useRef<Float32Array>(new Float32Array(plan.doors.length)), sunk = useRef<Float32Array>(new Float32Array(plan.doors.length));
   const wants = useRef<boolean[]>([]);
   useEffect(() => {
     open.current = new Float32Array(plan.doors.length).fill(-1);
+    sunk.current = new Float32Array(plan.doors.length).fill(-1);
     wants.current = [];
   }, [plan]);
   useFrame((_, dt) => {
@@ -217,9 +218,12 @@ function Doors({ plan }: { plan: WorldPlan }) {
       }
       if (wants.current[i] !== undefined && wants.current[i] !== want) sound(want ? 'door-open' : 'door-close', v.set(d.x, 1, d.z).clone());
       wants.current[i] = want;
-      const o = open.current, was = o[i]!, cut = cuts.now[d.group] ?? 0;
-      const next = was < 0 ? (want ? 1 : 0) : was + ((want ? 1 : 0) - was) * (1 - Math.exp(-7 * dt));
+      const o = open.current, was = o[i]!, cut = cuts.now[d.group] ?? 0, to = want ? 1 : 0;
+      // Most doors rest most of the time. Only those that move are sent to the graphics card.
+      if (was === to && sunk.current[i] === cut) return;
+      const next = was < 0 || Math.abs(to - was) < 0.002 ? to : was + (to - was) * (1 - Math.exp(-7 * dt));
       o[i] = next;
+      sunk.current[i] = cut;
       changed = true;
       const yaw = Math.atan2(d.nx, d.nz);
       const rx = Math.cos(yaw), rz = -Math.sin(yaw);

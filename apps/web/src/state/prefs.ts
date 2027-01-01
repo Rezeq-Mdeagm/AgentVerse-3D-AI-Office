@@ -16,8 +16,14 @@ export interface Prefs {
   quality: Quality;
   /** Lowers the resolution, then the quality, when the frame rate stays low. */
   adaptive: boolean;
+  /** The level this computer can keep up with, when that is less than what you chose. */
+  eased: Quality | null;
+  /** Levels that were too much for it: how often, and when last. */
+  heavy: Partial<Record<Quality, { times: number; at: number }>>;
   walls: 'cutaway' | 'up' | 'down';
   camera: 'third' | 'first';
+  /** The view turns with you when you walk to the side without the mouse. */
+  follow: boolean;
   daylight: 'clock' | 'day' | 'evening' | 'night';
   sensitivity: number;
   invertY: boolean;
@@ -50,8 +56,11 @@ export const INTRO = 4;
 const defaults: Prefs = {
   quality: 'high',
   adaptive: true,
+  eased: null,
+  heavy: {},
   walls: 'cutaway',
   camera: 'third',
+  follow: true,
   daylight: 'day',
   sensitivity: 1,
   invertY: false,
