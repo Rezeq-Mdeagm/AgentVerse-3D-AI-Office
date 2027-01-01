@@ -11,7 +11,7 @@ import serveStatic from '@fastify/static';
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance, type FastifyReply, type FastifyRequest, type HTTPMethods } from 'fastify';
 import { z } from 'zod';
 import {
-  approvalDecisionSchema, baseName, commandSchema, credentialsSchema, departmentSchema, employeeCreateSchema, employeePatchSchema, floorSchema, foundSessionSchema, meetingSchema, messageSchema, planSchema, projectPatchSchema,
+  approvalDecisionSchema, baseName, bestSchema, commandSchema, credentialsSchema, departmentSchema, employeeCreateSchema, employeePatchSchema, floorSchema, foundSessionSchema, meetingSchema, messageSchema, planSchema, projectPatchSchema,
   projectSchema, providerConfigSchema, reviewSchema, roomCreateSchema, roomSchema, sessionCreateSchema, sessionStartSchema, settingsPatchSchema, setupSchema, speakSchema, suggestSchema, switchSchema, taskActionSchema, taskCreateSchema,
   taskPatchSchema, userSchema,
   type AgentFile, type ApiError, type CommandAction, type Role, type SaidFound, type Snapshot, type Suggestion, type User,
@@ -386,6 +386,8 @@ export async function createApp(office: Office): Promise<App> {
   route('POST', '/api/approvals/:id', 'manager', async (req) => sessions.decide(id(req), approvalDecisionSchema.parse(req.body)));
   route('POST', '/api/meetings', 'manager', async (req) => office.meetings.start(meetingSchema.parse(req.body)));
   route('POST', '/api/meetings/:id/end', 'manager', async (req) => office.meetings.end(id(req)));
+  route('POST', '/api/meetings/:id/best', 'manager', async (req) => office.meetings.choose(id(req), bestSchema.parse(req.body).employeeId));
+  route('GET', '/api/scores', 'viewer', async () => office.meetings.scores());
   route('POST', '/api/notifications/read', 'viewer', async (req) => office.notifications.read(z.object({ ids: z.union([z.literal('all'), z.array(z.uuid()).max(500)]) }).parse(req.body).ids));
   route('POST', '/api/command/interpret', 'manager', async (req) => office.planner.interpret(commandSchema.parse(req.body).text), { max: 60 });
   route('POST', '/api/command/execute', 'manager', async (req) => office.planner.execute(actionsSchema.parse(req.body).actions as CommandAction[]));

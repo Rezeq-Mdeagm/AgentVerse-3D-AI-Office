@@ -7,7 +7,7 @@ const snake = (s: string): string => s.replace(/[A-Z]/g, (c) => '_' + c.toLowerC
 const camel = (s: string): string => s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 
 /** Columns stored as jsonb; everything else is passed through as is. */
-const JSON_COLS = new Set(['appearance', 'deskStyle', 'voice', 'stats', 'usage', 'dependsOn', 'steps', 'detail', 'participantIds', 'turns', 'payload', 'value', 'prefs', 'item', 'context', 'attachments']);
+const JSON_COLS = new Set(['appearance', 'deskStyle', 'voice', 'stats', 'usage', 'dependsOn', 'steps', 'detail', 'participantIds', 'turns', 'payload', 'value', 'prefs', 'item', 'context', 'attachments', 'best']);
 const encode = (key: string, v: unknown): unknown => (v !== null && v !== undefined && JSON_COLS.has(key) ? JSON.stringify(v) : v);
 
 /** A small typed table. Column names only ever come from code, never from a request. */

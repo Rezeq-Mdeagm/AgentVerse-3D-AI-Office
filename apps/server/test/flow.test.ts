@@ -172,6 +172,26 @@ describe('work in the office, with scripted employees', () => {
     expect(o.sessions.meetingOf(people[0]!.id)).toBeNull();
   });
 
+  it('keeps score of whose answers you liked best', async () => {
+    const people = await Promise.all([o.hire({ name: 'Alex' }), o.hire({ name: 'Sarah' })]);
+    const council = async () => {
+      const m = await o.meetings.start({ topic: 'Tabs or spaces?', participantIds: people.map((p) => p.id), projectId: null, rounds: 1, kind: 'council', blind: true });
+      await expect(o.meetings.choose(m.id, people[0]!.id)).rejects.toThrow('Not everybody has answered yet');
+      await o.until('council over', async () => (await o.store.meetings.get(m.id))?.status === 'ended');
+      return m;
+    };
+    const first = await council();
+    expect(first).toMatchObject({ blind: true, best: null });
+    expect((await o.meetings.choose(first.id, people[1]!.id)).best).toEqual({ employeeId: people[1]!.id, provider: 'scripted', among: ['scripted'] });
+    expect(await o.meetings.scores()).toEqual([{ provider: 'scripted', wins: 1, councils: 1 }]);
+    // The AI that answered gets the point, whatever that person has been switched to since.
+    await o.store.employees.update(people[0]!.id, { provider: 'codex' });
+    expect((await o.meetings.choose(first.id, people[0]!.id)).best?.provider).toBe('scripted');
+    await o.meetings.choose(first.id, null);
+    expect(await o.meetings.scores()).toEqual([]);
+    await expect(o.meetings.choose(first.id, (await o.hire({ name: 'Theo' })).id)).rejects.toThrow('did not answer');
+  });
+
   it('keeps the session and files when an employee is removed', async () => {
     const alex = await o.hire({ name: 'Alex' });
     await o.tasks.create({ title: 'Build it', employeeId: alex.id });

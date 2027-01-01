@@ -210,7 +210,11 @@ export const meetingSchema = z.object({
   rounds: z.number().int().min(1).max(4).default(2),
   /** In a council everybody answers on their own, so you can compare what different agents say. */
   kind: z.enum(['talk', 'council']).default('talk'),
+  /** Hides who said what until you have chosen the best answer. */
+  blind: z.boolean().default(false),
 });
+/** The best answer of a council. Null takes the choice back. */
+export const bestSchema = z.object({ employeeId: id.nullable() });
 
 export const providerConfigSchema = z.object({
   /** null removes the stored key. */
