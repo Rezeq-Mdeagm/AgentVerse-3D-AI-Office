@@ -16,7 +16,7 @@ import { input } from '../engine/input.ts';
 import { findTarget, sameTarget } from '../engine/interact.ts';
 import { Player } from '../engine/player.ts';
 import { clearGuests, play, signals, updateTeamwork } from '../engine/teamwork.ts';
-import { game, runDue, sound, useGame } from '../engine/state.ts';
+import { game, inParts, runDue, sound, stepFor, useGame } from '../engine/state.ts';
 import type { WorldPlan } from '../world/plan.ts';
 import type { QualitySettings } from './quality.ts';
 
@@ -61,7 +61,7 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
   useEffect(() => () => body.b.dispose(), [body]);
   const cups = useMemo(() => new Map<string, THREE.Mesh>(), []), phones = useMemo(() => new Map<string, THREE.Mesh>(), []);
   const motion = useRef<Motion>({ action: 'idle', seated: false, t: 0, clock: 0, speed: 0, stride: 0, lookYaw: 0, lookPitch: 0, speaking: false, seed: 0.4 });
-  const actionAt = useRef(0), nextTarget = useRef(0), frames = useRef({ n: 0, at: 0 }), aim = useMemo(() => new THREE.Vector3(), []);
+  const actionAt = useRef(0), nextTarget = useRef(0), took = useRef(0), aim = useMemo(() => new THREE.Vector3(), []);
 
   useEffect(() => {
     game.player ??= new Player();
@@ -113,26 +113,20 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
   }, []);
 
   useFrame(({ camera }, raw) => {
-    const dt = Math.min(raw, 0.08) * game.pace, p = game.player;
+    const dt = (game.step = stepFor(raw, took.current) * game.pace), p = game.player;
+    took.current = raw;
     if (!p || !people.current || !me.current) return;
     game.time += dt;
     runDue();
     game.camera = camera as THREE.PerspectiveCamera;
     const { mode, focus } = useGame.getState();
-    const f = frames.current;
-    f.n++;
-    if (game.time - f.at > 1) {
-      useGame.setState({ fps: Math.round(f.n / (game.time - f.at)) });
-      f.n = 0;
-      f.at = game.time;
-    }
-
     const still = mode === 'overview' || mode === 'focus' || mode === 'photo' || isBusyUi();
-    p.update(dt, still ? { x: 0, y: 0, run: false } : input.axis(), rig.yaw, plan);
+    const want = still ? { x: 0, y: 0, run: false } : input.axis();
+    inParts(dt, (d) => p.update(d, want, rig.yaw, plan));
     rig.update(camera as THREE.PerspectiveCamera, dt);
     updateActors(people.current, plan, dt, game.time, camera.position, quality.detail);
     updateTeamwork(people.current, plan, dt);
-    moveBalls(dt);
+    inParts(dt, moveBalls);
     movePlanes();
 
     // The CEO
@@ -260,8 +254,8 @@ const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(
 /** Paper balls and confetti. */
 function Loose() {
   const paper = useRef<THREE.InstancedMesh>(null), party = useRef<THREE.InstancedMesh>(null), air = useRef<THREE.InstancedMesh>(null);
-  useFrame((_, dt) => {
-    const a = paper.current, b = party.current, c = air.current;
+  useFrame(() => {
+    const a = paper.current, b = party.current, c = air.current, dt = game.step;
     if (!a || !b || !c) return;
     c.visible = planes.length > 0;
     a.visible = balls.length > 0;

@@ -136,8 +136,8 @@ export function Cat({ plan }: { plan: WorldPlan }) {
   const love = useMemo(heart, []), shown = useRef<THREE.InstancedMesh>(null), now = useRef<Pose | null>(null), blink = useRef(3), turned = useRef(0);
   useEffect(() => () => love.dispose(), [love]);
 
-  useFrame((_, raw) => {
-    const dt = Math.min(raw, 0.08) * game.pace, t = game.time;
+  useFrame(() => {
+    const dt = game.step, t = game.time;
     updateCat(plan, dt);
     const { root, body, head, eyes, legs, tail } = made, here = cat.world === plan;
     root.visible = here;
