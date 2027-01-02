@@ -5,6 +5,7 @@ import { useCanManage, useOffice } from '../../state/office.ts';
 import { attempt, useUi } from '../../state/ui.ts';
 import { Icon } from '../icons.tsx';
 import { Ago, Button, Meter, cx } from '../kit.tsx';
+import { ToolIcon } from '../portrait.tsx';
 
 /** Which conversation this is, how full its memory is, and the way to the other ones. */
 export function SessionBar({ e }: { e: Employee }) {
@@ -37,13 +38,13 @@ export function SessionBar({ e }: { e: Employee }) {
 }
 
 function Conversations({ e, s, may, sumUp }: { e: Employee; s: SessionRecord | undefined; may: boolean; sumUp: (() => Promise<unknown>) | null }) {
-  const [all, setAll] = useState<SessionRecord[] | null>(null), [title, setTitle] = useState(s?.title ?? ''), can = useOffice((x) => x.providers[e.provider]?.capabilities);
+  const [all, setAll] = useState<SessionRecord[] | null>(null), [title, setTitle] = useState(s?.title ?? ''), providers = useOffice((x) => x.providers), can = providers[e.provider]?.capabilities, several = new Set(all?.map((x) => x.provider)).size > 1;
   useEffect(() => {
     let on = true;
     if (e.role !== 'session') void api.sessionsOf(e.id).then((r) => on && setAll(r), () => undefined);
     return () => void (on = false);
   }, [e.id, e.role, e.sessionId]);
-  const others = all?.filter((x) => x.id !== e.sessionId && x.provider === e.provider) ?? [];
+  const others = all?.filter((x) => x.id !== e.sessionId && (x.provider === e.provider || providers[x.provider]?.state === 'ready')) ?? [];
   const rename = () => {
     const v = title.trim();
     if (!s || !v || v === s.title) return setTitle(s?.title ?? '');
@@ -71,7 +72,8 @@ function Conversations({ e, s, may, sumUp }: { e: Employee; s: SessionRecord | u
           <ul className="grid gap-0.5">
             {others.map((x) => (
               <li key={x.id}>
-                <button type="button" disabled={!may} onClick={() => attempt(() => api.startSession(e.id, { mode: 'open', sessionId: x.id }), 'Back in that conversation')} className="flex w-full items-baseline gap-2 rounded-md px-2 py-1 text-left enabled:hover:bg-sheet">
+                <button type="button" disabled={!may} onClick={() => attempt(() => api.startSession(e.id, { mode: 'open', sessionId: x.id }), 'Back in that conversation')} className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left enabled:hover:bg-sheet">
+                  {several && <ToolIcon id={x.provider} size={19} />}
                   <span className="min-w-0 flex-1 truncate">{x.title || 'Without a title'}</span>
                   <span className="shrink-0 text-[13.5px] text-ink2"><Ago at={x.lastActiveAt} /></span>
                 </button>

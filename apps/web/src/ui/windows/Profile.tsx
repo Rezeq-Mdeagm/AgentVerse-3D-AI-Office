@@ -2,18 +2,19 @@ import { useEffect, useMemo, useState } from 'react';
 import { CLOTH_COLORS, statusLabel, type DeskStyle, type Employee, type EmployeePatch } from '@agentverse/shared';
 import { forSpeech } from '@agentverse/shared';
 import { preview } from '../../audio/voice.ts';
-import { ApiFailure, api } from '../../net/api.ts';
+import { api } from '../../net/api.ts';
 import { list, useCanManage, useOffice } from '../../state/office.ts';
 import { ask, attempt, problem, toast, useUi } from '../../state/ui.ts';
-import { AutonomyPick, EffortPick, LookEditor, ModelPick, ProviderPick, Swatches, VoicePick } from '../forms.tsx';
+import { AiChip } from '../ais.tsx';
+import { AutonomyPick, EffortPick, LookEditor, ModelPick, Swatches, VoicePick } from '../forms.tsx';
 import { Ago, Button, Field, cx } from '../kit.tsx';
 import { Fact, Note, Pick, Section, useNamed } from '../parts.tsx';
 import { ToolIcon } from '../portrait.tsx';
 import { putAway, takeOver } from './EmployeeFile.tsx';
 
-type Draft = Pick2<Employee, 'name' | 'title' | 'departmentId' | 'projectId' | 'roomId' | 'desk' | 'personality' | 'humor' | 'responsibilities' | 'appearance' | 'deskStyle' | 'voice' | 'provider' | 'model' | 'effort' | 'autonomy'>;
+type Draft = Pick2<Employee, 'name' | 'title' | 'departmentId' | 'projectId' | 'roomId' | 'desk' | 'personality' | 'humor' | 'responsibilities' | 'appearance' | 'deskStyle' | 'voice' | 'model' | 'effort' | 'autonomy'>;
 type Pick2<T, K extends keyof T> = { [P in K]: T[P] };
-const FIELDS = ['name', 'title', 'departmentId', 'projectId', 'roomId', 'desk', 'personality', 'humor', 'responsibilities', 'appearance', 'deskStyle', 'voice', 'provider', 'model', 'effort', 'autonomy'] as const;
+const FIELDS = ['name', 'title', 'departmentId', 'projectId', 'roomId', 'desk', 'personality', 'humor', 'responsibilities', 'appearance', 'deskStyle', 'voice', 'model', 'effort', 'autonomy'] as const;
 const draftOf = (e: Employee): Draft => Object.fromEntries(FIELDS.map((k) => [k, e[k]])) as unknown as Draft;
 export const HUMOR: Record<Employee['humor'], string> = { cheerful: 'Cheerful', dry: 'Dry', dramatic: 'Dramatic', shy: 'Shy', grumpy: 'Grumpy' };
 
@@ -37,7 +38,7 @@ export default function Profile({ e, wide }: { e: Employee; wide: boolean }) {
   const provider = useOffice((s) => s.providers[e.provider]);
   const staff = e.role === 'staff', lead = e.role === 'lead';
 
-  const save = async (confirmProviderChange = false): Promise<void> => {
+  const save = async (): Promise<void> => {
     const patch = Object.fromEntries(changed.map((k) => [k, d[k]])) as EmployeePatch;
     if ('roomId' in patch && !('desk' in patch)) patch.desk = null;
     try {
@@ -47,11 +48,10 @@ export default function Profile({ e, wide }: { e: Employee; wide: boolean }) {
         delete patch.title;
         if (!Object.keys(patch).length) return toast({ tone: 'done', title: 'Saved' }, 2500);
       }
-      await api.editEmployee(e.id, { ...patch, ...(confirmProviderChange ? { confirmProviderChange } : {}) });
+      await api.editEmployee(e.id, patch);
       toast({ tone: 'done', title: 'Saved' }, 2500);
     } catch (x) {
-      if (x instanceof ApiFailure && x.code === 'confirm_provider_change') ask({ title: x.message, body: x.hint ?? '', action: 'Change the provider', danger: false, run: () => save(true) });
-      else problem(x);
+      problem(x);
     }
   };
 
@@ -81,9 +81,9 @@ export default function Profile({ e, wide }: { e: Employee; wide: boolean }) {
         </Section>
 
         <Section title="Agent">
-          {staff ? <ProviderPick value={d.provider} onChange={(p) => setD((s) => ({ ...s, provider: p, model: p === base.provider ? base.model : null, effort: p === base.provider ? base.effort : null }))} /> : <p className="flex items-center gap-2"><ToolIcon id={e.provider} size={24} />{lead ? `Stands for ${provider?.label ?? e.provider}` : `A session of ${provider?.label ?? e.provider}`}</p>}
-          <ModelPick provider={d.provider} value={d.model} onChange={(model) => setD((s) => ({ ...s, model }))} />
-          <EffortPick provider={d.provider} model={d.model} value={d.effort} onChange={set('effort')} />
+          <div className="flex flex-wrap items-center gap-3"><AiChip e={e} className="border-rule! bg-well! text-ink!" /><span className="min-w-0 flex-1 text-[14.5px] text-ink2">{lead ? `Stands for ${provider?.label ?? e.provider}.` : staff ? 'Press it to let another AI think for them, with or without what was said so far.' : `A session of ${provider?.label ?? e.provider}. Another AI can go on with it.`}</span></div>
+          <ModelPick provider={e.provider} value={d.model} onChange={(model) => setD((s) => ({ ...s, model }))} />
+          <EffortPick provider={e.provider} model={d.model} value={d.effort} onChange={set('effort')} />
           <div className="grid gap-1.5"><span className="font-head text-[15px] font-medium">What needs your permission</span><AutonomyPick value={d.autonomy} onChange={set('autonomy')} /></div>
         </Section>
 

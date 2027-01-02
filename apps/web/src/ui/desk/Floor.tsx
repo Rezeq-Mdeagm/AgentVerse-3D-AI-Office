@@ -3,7 +3,7 @@ import { EMPLOYEE_STATUSES, PRIORITY_LABEL, STATUS_LABEL, describeEvent, effortL
 import { visit, visitRoom } from '../../state/stage.ts';
 import { api } from '../../net/api.ts';
 import { list, useCanManage, useOffice } from '../../state/office.ts';
-import { attempt, go, openEmployee, useUi, type DeskPage } from '../../state/ui.ts';
+import { attempt, connectAi, go, openEmployee, useUi, type DeskPage } from '../../state/ui.ts';
 import { Ago, Button, Empty, IconButton, StatusIcon, StatusText, cx } from '../kit.tsx';
 import { PersonLink, Section, Steps, useNamed } from '../parts.tsx';
 import { Portrait } from '../portrait.tsx';
@@ -73,7 +73,7 @@ export function Floor() {
               <ul>{people.map((e) => <Row key={e.id} e={e} />)}</ul>
             </div>
           ))}
-          {!people.length && (n.total ? <Empty title="Nobody matches these filters"><Button small onClick={() => setF(NONE)}>Remove the filters</Button></Empty> : <Empty title="Your office is empty">Connect Claude Code or another tool in the settings. Its sessions move in by themselves, and you can hire people.</Empty>)}
+          {!people.length && (n.total ? <Empty title="Nobody matches these filters"><Button small onClick={() => setF(NONE)}>Remove the filters</Button></Empty> : <Empty title="Your office is empty"><p>Connect an AI first. The sessions you already have move in by themselves, and you can hire people.</p><Button look="primary" icon="plus" className="mt-3" onClick={() => connectAi()}>Connect Claude, ChatGPT, Gemini…</Button></Empty>)}
           <Former />
         </section>
         <NeedsYou />
@@ -203,7 +203,7 @@ function Facts() {
       <Fact n={String(f.projects)} label={many(f.projects, 'active project', 'active projects')} to="projects" />
       <Fact n={String(f.done)} label={`${many(f.done, 'task', 'tasks')} done${f.mean ? `, ${formatDuration(f.mean)} on average` : ''}`} to="tasks" />
       <Fact n={String(f.failed)} label="failed" to="tasks" />
-      <Fact n={formatTokens(f.tokens)} label={`tokens, about ${formatUsd(f.cost)}${f.unknown ? ' and more' : ''}`} to="usage" />
+      <Fact n={formatTokens(f.tokens)} label={`tokens, ${f.cost < 0.01 ? '' : 'about '}${formatUsd(f.cost)}${f.unknown ? ' and more' : ''}`} to="usage" />
     </div>
   );
 }

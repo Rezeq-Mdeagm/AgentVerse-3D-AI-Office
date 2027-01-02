@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { migrate, openDb } from '../src/db/db.ts';
 import { createLog } from '../src/lib/log.ts';
 import { folderOf } from '../src/orchestration/library.ts';
+import { titleFrom } from '../src/providers/pictures.ts';
 import type { StoredSession } from '../src/providers/types.ts';
 import { sweep, testOffice, type TestOffice } from './harness.ts';
 
@@ -215,6 +216,17 @@ describe('sessions on this computer', () => {
     expect(folderOf('/code/shop/.claude/worktrees/feature-x')).toBe('/code/shop');
     expect(folderOf('C:\\code\\shop\\.claude\\worktrees\\feature-x\\src')).toBe('C:\\code\\shop');
     expect(folderOf('/code/shop')).toBe('/code/shop');
+  });
+});
+
+describe('titles of sessions', () => {
+  it('say what a session is about, without what the office wrote around it', () => {
+    expect(titleFrom('[Office note: The office was closed for a while.]\n\nFix the login')).toBe('Fix the login');
+    expect(titleFrom('[Attached file:\n- plan.png (image/png, 3 KB), which you can see: /tmp/plan.png]')).toBe('Attached files');
+    expect(titleFrom('You are in a meeting with Alex (Backend Developer), Lea (Code Reviewer).\nTopic: When do we ship?\n\nYou speak first.\n\nIt is your turn.')).toBe('Meeting: When do we ship?');
+    // Codex gives the first message back as a single line.
+    expect(titleFrom('You are in a meeting with Alex (Backend Developer). Topic: When do we ship? Said so far: Alex: Soon.')).toBe('Meeting: When do we ship?');
+    expect(titleFrom('The CEO asks several colleagues the same question, to compare what each of you says. You do not see the answers of the others.\nQuestion: Tuesday or Friday?\n\nAnswer it yourself, as well as you can.')).toBe('Meeting: Tuesday or Friday?');
   });
 });
 

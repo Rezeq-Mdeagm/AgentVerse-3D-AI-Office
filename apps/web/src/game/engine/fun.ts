@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Employee } from '@agentverse/shared';
+import { earn } from '../../state/badges.ts';
 import { useOffice } from '../../state/office.ts';
 import { CONTACT, type Action } from '../character/pose.ts';
 import type { Actor } from './actors.ts';
@@ -223,6 +224,7 @@ function act(kind: Prank, id: string): void {
     if (g.sound) sound(g.sound, touch, id);
     if (g.color) burst(touch, g.color);
     if (kind === 'bump') confetti(touch, 14, 0.55);
+    if (kind === 'highfive' || kind === 'coffee') earn(kind);
     if (kind === 'coffee') later(g.theirs[1] - g.hit!, () => a.react('drink', 6));
   });
 }
@@ -296,6 +298,7 @@ export function moveBalls(dt: number): void {
         b.vel.y = 1;
         sound('paper', b.pos, a.id);
         react(a.id, 'paper');
+        earn('hoop');
         break;
       }
     }

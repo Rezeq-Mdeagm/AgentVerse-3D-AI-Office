@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Vector3 } from 'three';
 import type { Notification, NotificationKind } from '@agentverse/shared';
 import { game, sound } from '../../game/engine/state.ts';
 import { api } from '../../net/api.ts';
@@ -7,7 +6,8 @@ import { list, useOffice } from '../../state/office.ts';
 import { usePrefs } from '../../state/prefs.ts';
 import { dismissToast, openPhone, toast, useUi, type FileTab, type Toast } from '../../state/ui.ts';
 import { Icon, type IconName } from '../icons.tsx';
-import { Ago, Empty, cx } from '../kit.tsx';
+import { Ago, Empty, Rich, cx } from '../kit.tsx';
+import { BadgeMark } from '../badges.tsx';
 import { useEmployee } from '../parts.tsx';
 import { Portrait } from '../portrait.tsx';
 
@@ -22,7 +22,7 @@ const KIND: Record<NotificationKind, { icon: IconName; tone: Toast['tone']; tab:
   idle: { icon: 'cup', tone: 'plain', tab: 'work' },
   system: { icon: 'bell', tone: 'plain', tab: 'talk' },
 };
-const HERE = new Vector3();
+const HERE = { x: 0, y: 0, z: 0 };
 const BADGE: Record<Toast['tone'], string> = { done: 'bg-marker text-white dark:text-carbon', 'needs-you': 'bg-hilite text-[#1d2740]', trouble: 'bg-stamp text-white dark:text-carbon', plain: 'bg-ink3 text-white' };
 
 /** Shows on the phone what a message is about. */
@@ -124,9 +124,10 @@ function Sticky({ t }: { t: Toast }) {
   return (
     <div className={cx('rise-in pointer-events-auto flex w-full items-start gap-2.5 rounded-sm px-3.5 py-3 shadow-[0_1px_1px_rgb(15_21_34/0.18),0_10px_18px_-10px_rgb(15_21_34/0.6)]', PAPER[t.tone])}>
       {e && <Portrait tool={e.provider} look={e.appearance} size={34} />}
+      {t.badge && <BadgeMark icon={t.badge} size={36} />}
       <div className="min-w-0 flex-1">
         <p className="break-words font-head text-[15.5px] font-semibold leading-5">{t.title}</p>
-        {t.body && <p className="mt-0.5 line-clamp-3 break-words text-[14px] leading-4.5">{t.body}</p>}
+        {t.body && <p className="mt-0.5 line-clamp-3 break-words text-[14px] leading-4.5"><Rich text={t.body} /></p>}
         {e && <button type="button" className="mt-1 font-head text-[14.5px] font-medium underline" onClick={() => {
           dismissToast(t.id);
           follow(e.id, t.tab ?? 'talk');

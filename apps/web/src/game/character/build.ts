@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { crestFor, seededRandom, type Appearance } from '@agentverse/shared';
 import { ball, box, capsule, darker, finish, lighter, mix, pipe, ring, segs, slab, withDetail, type Look, type Vec3 } from '../kit/geo.ts';
+import { crestPlate } from '../kit/crest.ts';
 import { personMaterial } from '../kit/materials.ts';
 import { collar, thingHead } from './heads.ts';
 
@@ -352,24 +353,6 @@ function headParts(a: Appearance): THREE.BufferGeometry[] {
 
 /* ---------- body ---------- */
 
-/** The crest of the tool, as a pin about 8 cm high: a white rim, the outline in its colour and the sign on it. */
-export function crestPin(tool: string): THREE.BufferGeometry[] {
-  const c = crestFor(tool), unit = 0.0034;
-  const at = ([x, y]: [number, number], k = 1): [number, number] => [(x - 12) * unit * k, (12 - y) * unit * k];
-  const parts = [
-    slab(c.shape.map((p) => at(p, 1.14)), 0.004, { color: '#ffffff', rough: 0.35, glow: 0.12 }),
-    slab(c.shape.map((p) => at(p)), 0.007, { color: c.color, rough: 0.4, glow: 0.16 }),
-  ];
-  const pen = 2 * unit;
-  for (const line of c.mark) {
-    for (let i = 1; i < line.length; i++) {
-      const [ax, ay] = at(line[i - 1]!), [bx, by] = at(line[i]!);
-      parts.push(box(Math.hypot(bx - ax, by - ay) + pen, pen, 0.002, { color: '#ffffff', rough: 0.35, glow: 0.3, at: [(ax + bx) / 2, (ay + by) / 2, 0.008], rot: [0, 0, Math.atan2(by - ay, bx - ax)] }));
-    }
-  }
-  return parts;
-}
-
 function bodyParts(a: Appearance, badge: boolean, tool: string | null): THREE.BufferGeometry[] {
   const b = a.build, top = a.outfitColor, inner = a.accentColor, skin = a.skin, legs = a.outfit === 'suit' ? top : a.trousers;
   const jacket = a.outfit === 'suit' || a.outfit === 'blazer';
@@ -455,7 +438,9 @@ function bodyParts(a: Appearance, badge: boolean, tool: string | null): THREE.Bu
     for (let f = 0; f < 4; f++) parts.push(bindTo(capsule(0.0098, 0.044 - Math.abs(f - 1.4) * 0.006, { ...hs, sides: 7, at: [sx - 0.003 * k, 0.752 + Math.abs(f - 1.4) * 0.003, 0.0265 - f * 0.0178], rot: [(1.5 - f) * -0.05, 0, 0.12 * -k] }), (_x, y) => (y > 0.77 ? [[hand, 0.6], [curl, 0.4]] : [[curl, 1]])));
     H(capsule(0.0108, 0.036, { ...hs, sides: 7, at: [sx - 0.006 * k, 0.796, 0.0395], rot: [-0.55, 0, 0.14 * -k] }));
   }
-  parts.push(loft([{ y: 1.5, rx: 0.047, rz: 0.05, z: -0.006, c: skin, rough: 0.6, w: [['head', 1]] }, { y: 1.46, rx: 0.048, rz: 0.05, z: -0.003, c: skin, rough: 0.6, w: [['head', 0.4], ['neck', 0.6]] }, { y: 1.41, rx: 0.052, rz: 0.053, c: skin, rough: 0.6, w: [['neck', 0.6], ['chest', 0.4]] }, { y: 1.37, rx: 0.066, rz: 0.06, c: skin, rough: 0.6, w: [['chest', 1]] }], { sides: 14 }));
+  // A thing stands on a dark neck, like a lamp on its foot.
+  const neck = a.head && a.head !== 'person' ? '#2a3040' : skin;
+  parts.push(loft([{ y: 1.5, rx: 0.047, rz: 0.05, z: -0.006, c: neck, rough: 0.6, w: [['head', 1]] }, { y: 1.46, rx: 0.048, rz: 0.05, z: -0.003, c: neck, rough: 0.6, w: [['head', 0.4], ['neck', 0.6]] }, { y: 1.41, rx: 0.052, rz: 0.053, c: neck, rough: 0.6, w: [['neck', 0.6], ['chest', 0.4]] }, { y: 1.37, rx: 0.066, rz: 0.06, c: neck, rough: 0.6, w: [['chest', 1]] }], { sides: 14 }));
 
   /* Details that say what the clothes are. */
   const chest = (g: THREE.BufferGeometry) => parts.push(bindTo(g, (_x, y) => (y > 1.16 ? [['chest', 1]] : y > 1.04 ? [['chest', (y - 1.04) / 0.12], ['spine', 1 - (y - 1.04) / 0.12]] : [['spine', 0.5], ['hips', 0.5]])));
@@ -501,7 +486,7 @@ function bodyParts(a: Appearance, badge: boolean, tool: string | null): THREE.Bu
   if (badge && tool) {
     // High on the left side of the chest, turned the way the cloth turns there.
     const x = 0.088 * b, y = 1.282, turn = Math.atan((front(x - 0.02, y) - front(x + 0.02, y)) / 0.04);
-    for (const g of crestPin(tool)) {
+    for (const g of crestPlate(crestFor(tool))) {
       g.rotateY(turn);
       g.translate(x, y, front(x, y) + 0.01);
       chest(g);

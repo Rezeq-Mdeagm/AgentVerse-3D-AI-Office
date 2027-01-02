@@ -5,8 +5,8 @@ import { live } from '../../net/live.ts';
 import { shownFloor, useGame } from '../../game/engine/state.ts';
 import { list, useCanManage, useOffice } from '../../state/office.ts';
 import { keyName, setPref, usePrefs } from '../../state/prefs.ts';
-import { visit } from '../../state/stage.ts';
-import { attempt, closePhone, dismissToast, go, openEmployee, openPhone, openSettings, phoneBack, useUi, type PhoneApp, type Toast } from '../../state/ui.ts';
+import { photograph, visit } from '../../state/stage.ts';
+import { attempt, closePhone, connectAi, dismissToast, go, openEmployee, openPhone, openSettings, phoneBack, useUi, type PhoneApp, type Toast } from '../../state/ui.ts';
 import { FoundList, useFinder } from '../finder.tsx';
 import { Icon, type IconName } from '../icons.tsx';
 import { Ago, Empty, IconButton, StatusText, cx, useNow } from '../kit.tsx';
@@ -148,6 +148,10 @@ function Home() {
     { label: 'Notifications', icon: 'bell', color: '#cf4a43', n: unread, run: () => openPhone('notices') },
     { label: 'Go to', icon: 'walk', color: '#2b7fc3', run: () => openPhone('places') },
     ...(may ? [{ label: 'Command', icon: 'flag' as const, color: '#1d2740', run: () => useUi.setState({ command: { open: true, text: '' } }) }] : []),
+    ...(may ? [{ label: 'Your AIs', icon: 'link' as const, color: '#c05530', run: () => connectAi() }] : []),
+    { label: 'Camera', icon: 'camera', color: '#2b8a86', run: () => (closePhone(), photograph()) },
+    { label: 'Bug hunt', icon: 'bug', color: '#5b3fa0', run: () => useUi.setState({ dialog: { kind: 'arcade' } }) },
+    { label: 'Badges', icon: 'star', color: '#a8742a', run: () => useUi.setState({ dialog: { kind: 'badges' } }) },
     { label: 'Dashboard', icon: 'board', color: '#52617d', run: () => go('desk') },
     { label: 'Settings', icon: 'gear', color: '#52617d', run: () => openSettings('agents') },
   ];

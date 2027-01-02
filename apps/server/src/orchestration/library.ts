@@ -272,16 +272,16 @@ export class Library {
     });
   }
 
-  /** Begins a new session in a folder. Someone new stands for it. */
-  async begin(b: z.output<typeof sessionCreateSchema>, from: Sender): Promise<Employee> {
+  /** Begins a new session in a folder. Someone new stands for it. It can go on from the conversation another tool had. */
+  async begin(b: z.output<typeof sessionCreateSchema>, from: Sender, continues: SessionRecord | null = null): Promise<Employee> {
     const project = b.projectId ? await this.store.projects.get(b.projectId) : await this.people.folderProject(await this.people.checkFolder(b.path), true);
     if (!project) throw notFound('That project');
     if (!(await this.exists(project.workspacePath))) throw conflict(`The folder ${project.workspacePath} no longer exists.`);
     await this.show(project.workspacePath, true);
-    const e = await this.people.addSession({ provider: b.provider, projectId: project.id, title: headline(b.text, 90) || 'New session', stored: null, cwd: project.workspacePath, model: b.model, effort: b.effort, autonomy: b.autonomy });
+    const e = await this.people.addSession({ provider: b.provider, projectId: project.id, title: headline(b.text, 90) || continues?.title || 'New session', stored: null, cwd: project.workspacePath, model: b.model, effort: b.effort, autonomy: b.autonomy });
     try {
       if (b.text || b.attachments.length) await this.sessions.deliver(e.id, { text: b.text, mode: 'instruction', from, attachments: b.attachments });
-      else await this.sessions.launch(e.id, project.workspacePath);
+      else await this.sessions.launch(e.id, project.workspacePath, continues);
     } catch (err) {
       // Nobody should sit there for a session that never began.
       await this.people.dropSession(e.id);

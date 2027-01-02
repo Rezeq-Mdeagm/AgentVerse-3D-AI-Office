@@ -5,26 +5,30 @@ import { leaveScreens, lookAtScreens, toggleOverview } from '../../game/engine/i
 import { ride, visit, visitRoom } from '../../state/stage.ts';
 import { floorIdOf, floorsOf, roomOf } from '../../state/where.ts';
 import { input } from '../../game/engine/input.ts';
-import { game, useGame } from '../../game/engine/state.ts';
+import { prank } from '../../game/engine/fun.ts';
+import { game, later, useGame } from '../../game/engine/state.ts';
+import { BADGES } from '../../state/badges.ts';
 import { list, useCanManage, useOffice } from '../../state/office.ts';
 import { INTRO, keyName, setPref, usePrefs } from '../../state/prefs.ts';
-import { openSettings, useUi } from '../../state/ui.ts';
-import { useTools } from '../forms.tsx';
-import { LeadPortrait } from '../portrait.tsx';
+import { connectAi, useUi } from '../../state/ui.ts';
+import { AiFaces, useReady } from '../ais.tsx';
 import { FoundList, openSessions, useFinder } from '../finder.tsx';
 import { Icon } from '../icons.tsx';
 import { useDropFor } from '../attach.tsx';
-import { Button, IconButton, Key, cx } from '../kit.tsx';
-import { PersonLine, byNeed, useNarrow } from '../parts.tsx';
+import { Button, IconButton, Key, Meter, StatusIcon, cx } from '../kit.tsx';
+import { PersonLine, byNeed, lineOf, useNarrow } from '../parts.tsx';
+import { Portrait } from '../portrait.tsx';
 import { HoldToTalk } from '../windows/Talk.tsx';
 import { countText, tone, useCounts } from './TopBar.tsx';
+import { PhotoBar } from './PhotoBar.tsx';
 import { Touch } from './Touch.tsx';
 import { GESTURE_NAME, Wheel } from './Wheel.tsx';
 
 /** Everything that lies over the 3D office. */
 export default function Hud() {
-  const wheel = useUi((s) => s.wheel);
+  const wheel = useUi((s) => s.wheel), photo = useGame((s) => s.mode === 'photo');
   const coarse = useMemo(() => matchMedia('(pointer: coarse)').matches, []);
+  if (photo) return <div className="pointer-events-none fixed inset-0 z-20">{coarse && <Touch />}<PhotoBar /></div>;
   return (
     <div className="pointer-events-none fixed inset-0 z-20">
       {coarse && <Touch />}
@@ -34,6 +38,7 @@ export default function Hud() {
       <Aim />
       <Prompt />
       <Ears />
+      <FirstSteps />
       <Intro />
       {wheel && <Wheel id={wheel} />}
     </div>
@@ -54,10 +59,11 @@ interface Group {
 function Board() {
   const all = useOffice((s) => s.employees), rooms = useOffice((s) => s.rooms), floors = useOffice((s) => s.floors), meetings = useOffice((s) => s.meetings), company = useOffice((s) => s.settings.companyName);
   const narrow = useNarrow(900), may = useCanManage();
-  const [open, setOpen] = useState(!narrow), [find, setFind] = useState(''), [folded, setFolded] = useState<Record<string, boolean>>({});
-  // While you read somebody's screens, the list makes room for them.
-  const reading = useGame((s) => s.mode === 'focus');
-  useEffect(() => setOpen(!narrow && !reading), [narrow, reading]);
+  const [find, setFind] = useState(''), [folded, setFolded] = useState<Record<string, boolean>>({});
+  // The list stays the way you left it. On a phone, and while you read somebody's screens, it makes room and opens only for a look.
+  const small = useGame((s) => s.mode === 'focus') || narrow, [peek, setPeek] = useState(false), kept = usePrefs((s) => s.roster);
+  useEffect(() => setPeek(false), [small]);
+  const open = small ? peek : kept;
   const n = useCounts(), found = useFinder(find, 12);
   const groups = useMemo(() => {
     const by = new Map<string, Group>();
@@ -74,7 +80,7 @@ function Board() {
   const many = Object.keys(floors).length > 1;
   return (
     <section aria-label="Employees" className={cx('pointer-events-auto absolute left-3 top-3 flex max-h-[min(74vh,46rem)] max-sm:top-17 max-sm:max-h-[44vh] flex-col overflow-hidden rounded-lg bg-sheet shadow-win', open ? 'w-[276px]' : '')}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-3 px-3 py-2 text-left hover:bg-well">
+      <button type="button" aria-expanded={open} onClick={() => (small ? setPeek(!open) : setPref('roster', !open))} className="flex items-center gap-3 px-3 py-2 text-left hover:bg-well">
         <span className="min-w-0 flex-1"><b className="block truncate font-head text-[17px] font-semibold leading-5.5">{company}</b><span className={cx('block text-[13.5px] leading-4.5', n['needs-you'] ? 'font-medium' : 'text-ink2')}>{countText(n)}</span></span>
         <Icon name="chevron" className={cx('shrink-0 text-ink2 transition-transform', open && 'rotate-180')} />
       </button>
@@ -94,7 +100,8 @@ function Board() {
                     </button>
                     <button type="button" aria-expanded={!shut} aria-label={shut ? `Show the people in ${name}` : `Hide the people in ${name}`} onClick={() => setFolded((f) => ({ ...f, [g.id]: !shut }))} className="flex items-center gap-0.5 rounded px-1 text-[13px] tabular-nums text-ink3 hover:text-ink">{shut && g.people.length}<Icon name="chevron" size={16} className={cx('transition-transform', !shut && 'rotate-180')} /></button>
                   </div>
-                  {!shut && <ul>{g.people.slice(0, 30).map((e) => <Colleague key={e.id} e={e} />)}</ul>}
+                  {!shut && <Counters people={g.people.filter((e) => e.role === 'lead')} />}
+                  {!shut && <ul>{g.people.filter((e) => e.role !== 'lead').slice(0, 30).map((e) => <Colleague key={e.id} e={e} />)}</ul>}
                 </div>
               );
             })}
@@ -111,6 +118,23 @@ function Board() {
     </section>
   );
 }
+
+/** The AIs at the front desk, by their faces. What they look like says more than a line of text. */
+function Counters({ people }: { people: Employee[] }) {
+  if (!people.length) return null;
+  return <ul className="grid grid-cols-4! gap-0.5 px-1 pb-1">{[...people].sort((a, b) => (a.desk ?? 99) - (b.desk ?? 99)).map((e) => <Counter key={e.id} e={e} />)}</ul>;
+}
+const Counter = memo(function Counter({ e }: { e: Employee }) {
+  const drop = useDropFor(e.id), now = tone(e), calm = now === 'quiet' || now === 'done';
+  return (
+    <li {...drop.on} className={cx('rounded-md', drop.over && 'outline-2 -outline-offset-2 outline-dashed outline-pen')}>
+      <button type="button" title={`Go to ${e.name}: ${lineOf(e)}`} aria-label={`${e.name}, ${lineOf(e)}`} onClick={() => visit(e.id)} className={cx('grid w-full justify-items-center gap-0.5 rounded-md px-0.5 py-1 hover:bg-well', now === 'needs-you' && 'bg-hilite-soft hover:bg-hilite/45!')}>
+        <span className="relative"><Portrait tool={e.provider} look={e.appearance} size={42} />{!calm && <span className="absolute -right-1 -top-1 rounded-full ring-2 ring-sheet"><StatusIcon status={e.status} size={17} lead /></span>}</span>
+        <span className="w-full truncate text-center font-head text-[12.5px] font-medium leading-4">{e.name}</span>
+      </button>
+    </li>
+  );
+});
 
 const Colleague = memo(function Colleague({ e }: { e: Employee }) {
   const drop = useDropFor(e.id);
@@ -175,6 +199,8 @@ function Prompt() {
   const { target, mode, sitting, focus, gesture } = useGame(), may = useCanManage();
   const keys = usePrefs((s) => s.keys), busy = useUi((s) => s.menu || s.elevator || s.command.open || !!s.wheel || !!s.dialog);
   const e = useOffice((s) => (target?.kind === 'employee' ? s.employees[target.id] : undefined));
+  // A window on the right leaves less room. The keys stay in the middle of what is left, beside the microphone and its hint.
+  const room = useUi((s) => Math.min(...s.windows.filter((w) => !w.full && w.y + w.h > innerHeight - 80).map((w) => w.x)));
   if (busy) return null;
   const row: { key: string; label: string; run: () => void }[] = [];
   const up = { key: keyName(keys.interact), label: 'Stand up', run: () => input.press('interact') };
@@ -188,7 +214,7 @@ function Prompt() {
   else if (target?.kind === 'usable') row.push({ key: keyName(target.usable.key === 'F' ? keys.screens : keys.interact), label: target.usable.label, run: () => input.press(target.usable.key === 'F' ? 'screens' : 'interact') });
   if (!row.length) return null;
   return (
-    <div className="absolute inset-x-0 bottom-6 grid justify-items-center gap-2 max-sm:pl-17 max-sm:pr-3">
+    <div className="absolute inset-x-0 bottom-6 grid justify-items-center gap-2 max-sm:pl-17 max-sm:pr-3" style={room > 540 && room < innerWidth ? { right: 'auto', width: room, paddingInline: `${e ? 18 : 4.5}rem 0.75rem` } : undefined}>
       {mode === 'focus' && <p className="rounded-md bg-[#0f1522]/80 px-3 py-1 text-[14.5px] text-white">Click a screen to open it large</p>}
       {mode === 'overview' && <p className="rounded-md bg-[#0f1522]/80 px-3 py-1 text-[14.5px] text-white">Click a person or a room to go there</p>}
       <div className="pointer-events-auto flex flex-wrap justify-center gap-2">
@@ -230,41 +256,86 @@ function Ears() {
 
 /* ---------- the first minute ---------- */
 
-/** Which AIs are at the front desk already, with the look each of them has. */
-function Team() {
-  const ready = useTools().filter((p) => p.state === 'ready'), may = useCanManage();
+/** A key as it lies on your keyboard. */
+const Cap = ({ k, wide }: { k: string; wide?: boolean }) => <kbd className={cx('grid h-8 place-items-center rounded-md border border-b-3 border-rule bg-sheet font-head text-[14px] font-semibold text-ink', wide ? 'px-2.5' : 'w-8')}>{keyName(k)}</kbd>;
+
+function Intro() {
+  const done = usePrefs((s) => s.introSeen >= INTRO), keys = usePrefs((s) => s.keys), menu = useUi((s) => s.menu || !!s.ais || !!s.dialog), may = useCanManage();
+  const ready = useReady(), leads = useOffice((s) => s.employees), lead = useMemo(() => list(leads).filter((e) => e.role === 'lead').sort((a, b) => (a.desk ?? 99) - (b.desk ?? 99))[0], [leads]);
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  if (done || menu) return null;
+  const close = () => setPref('introSeen', INTRO);
+  const rows: [string, string][] = [[keys.interact, 'what you can do with whoever is next to you'], [keys.screens, 'look at their screens'], [keys.phone, 'your phone: write, approve and review from anywhere'], [keys.camera, 'first person on or off'], [keys.overview, 'the office from above'], [keys.command, 'tell the whole office what to do']];
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2" role="group" aria-label="Your AI team">
-      {ready.map((p) => <span key={p.id} className="flex items-center gap-1.5 text-[14.5px]"><LeadPortrait id={p.id} size={30} />{p.label}</span>)}
-      {may && <button type="button" className="text-[14.5px] text-pen underline" onClick={() => openSettings('agents')}>{ready.length ? 'Connect another AI' : 'Connect an AI'}</button>}
-    </div>
+    <section aria-label="Welcome" className="rise-in pointer-events-auto absolute bottom-6 left-1/2 max-h-[calc(100dvh-5.5rem)] w-[min(46rem,calc(100vw-1.5rem))] -translate-x-1/2 overflow-y-auto rounded-2xl bg-sheet shadow-win max-sm:bottom-3">
+      <div className="grid gap-5 p-5 sm:grid-cols-[1.05fr_1fr]">
+        <div className="grid content-start gap-3">
+          <h2 className="text-[25px]">Welcome to your office</h2>
+          <p>Everybody in here is a real AI at work. Every folder you worked in is a room, and the people at the front desk are your AIs. Walk up to one and ask for anything.</p>
+          <div className="grid gap-2 rounded-xl bg-well p-3">
+            <b className="font-head text-[15.5px] font-semibold">{ready.length ? 'Here already' : 'Nobody is here yet'}</b>
+            {ready.length > 0 && <AiFaces size={38} />}
+            {may && <Button small look={ready.length ? 'plain' : 'primary'} icon="plus" className="justify-self-start" onClick={() => connectAi()}>{ready.length ? 'Connect another AI' : 'Connect Claude, ChatGPT, Gemini…'}</Button>}
+          </div>
+        </div>
+        {coarse ? <p className="self-center">Walk with the stick on the left and drag anywhere else to look around. Tap a person to talk, or a name in the list to go there.</p> : (
+          <div className="grid content-start gap-3">
+            <div className="flex items-end gap-4">
+              <div className="grid w-26 shrink-0 grid-cols-3! gap-1">
+                <span /><Cap k={keys.forward} /><span />
+                <Cap k={keys.left} /><Cap k={keys.back} /><Cap k={keys.right} />
+              </div>
+              <p className="pb-1 text-[14.5px] text-ink2">Walk. {keyName(keys.run)} runs, {keyName(keys.jump)} jumps. Click into the office to look around with the mouse, {keyName(keys.menu)} gives it back.</p>
+            </div>
+            <ul className="grid gap-1">{rows.map(([k, what]) => <li key={k} className="flex items-center gap-2.5 text-[14.5px]"><Cap k={k} wide={keyName(k).length > 1} /><span className="min-w-0 flex-1">{what}</span></li>)}</ul>
+          </div>
+        )}
+      </div>
+      <footer className="flex flex-wrap items-center gap-2 border-t border-rule bg-well px-5 py-3">
+        {lead && <Button look="primary" icon="chat" onClick={() => (close(), visit(lead.id))}>Say hello to {lead.name}</Button>}
+        {/* The mouse stays free, because the first steps that appear now want to be clicked. */}
+        <Button look={lead ? 'plain' : 'primary'} icon="walk" onClick={close}>Look around</Button>
+      </footer>
+    </section>
   );
 }
 
-function Intro() {
-  const done = usePrefs((s) => s.introSeen >= INTRO), keys = usePrefs((s) => s.keys), menu = useUi((s) => s.menu);
-  const coarse = matchMedia('(pointer: coarse)').matches;
-  if (done || menu) return null;
-  const k = (c: string) => <Key>{keyName(c)}</Key>;
+/** What is worth trying first. Each line leads there, and is ticked off when it really happened. */
+function FirstSteps() {
+  const have = usePrefs((s) => s.badges), away = usePrefs((s) => s.stepsDone), met = usePrefs((s) => s.introSeen >= INTRO), may = useCanManage(), narrow = useNarrow(1000);
+  const busy = useUi((s) => s.menu || !!s.wheel || !!s.dialog || !!s.ais || s.phone.open || s.windows.length > 0), focus = useGame((s) => s.mode === 'focus');
+  const people = useOffice((s) => s.employees), lead = list(people).find((e) => e.role === 'lead');
+  const [open, setOpen] = useState(!narrow);
+  const steps = BADGES.filter((b) => b.step), n = steps.filter((b) => have[b.id]).length;
+  if (away || !met || !may || busy || focus) return null;
+  const run: Record<string, () => void> = {
+    connect: () => connectAi(),
+    hello: () => (lead ? visit(lead.id) : connectAi()),
+    switch: () => (lead ? useUi.setState({ dialog: { kind: 'ai', employeeId: lead.id } }) : connectAi()),
+    task: () => useUi.setState({ dialog: { kind: 'task' } }),
+    council: () => useUi.setState({ dialog: { kind: 'meeting', council: true } }),
+    highfive: () => lead && (visit(lead.id, false), later(1.2, () => prank('highfive', lead.id))),
+  };
   return (
-    <section aria-label="How to move" className="pointer-events-auto absolute bottom-24 left-1/2 grid w-[min(30rem,calc(100vw-1.5rem))] -translate-x-1/2 gap-3 rounded-lg bg-sheet p-4 shadow-win">
-      <h2 className="text-[20px]">Welcome to your office</h2>
-      <p>Every folder you worked in is a room, and everybody in it is one of your sessions. The people at the front desk stand for your tools. Ask them anything.</p>
-      <Team />
-      {coarse ? <p>Walk with the stick on the left and drag anywhere else to look around. Tap a person to talk, or a name in the list to go there.</p> : (
-        <ul className="grid gap-1.5 leading-7">
-          <li>{k(keys.forward)} {k(keys.left)} {k(keys.back)} {k(keys.right)} walk, {k(keys.run)} runs, {k(keys.jump)} jumps</li>
-          <li>Click into the office to look around with the mouse. {k(keys.menu)} gives the mouse back.</li>
-          <li>Next to someone, {k(keys.interact)} shows what you can do and {k(keys.screens)} shows their screens.</li>
-          <li>Click any name in a list, and you stand next to that person. {k(keys.gesture)} is for a high five.</li>
-          <li>{k(keys.phone)} takes out your phone: write, approve and review from anywhere.</li>
-          <li>{k(keys.camera)} turns first person on or off, {k(keys.overview)} shows the office from above.</li>
-        </ul>
+    <section aria-label="First steps" className="pointer-events-auto absolute right-3 top-17 w-64 rounded-lg bg-sheet shadow-win max-sm:hidden">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-well">
+        <span className="min-w-0 flex-1"><b className="block font-head text-[16px] font-semibold leading-5">{n === steps.length ? 'You know your way around' : 'First steps'}</b><Meter value={n} max={steps.length} warn={2} label="First steps done" className="mt-1.5" /></span>
+        <span className="text-[13.5px] tabular-nums text-ink2">{n} of {steps.length}</span>
+        <Icon name="chevron" className={cx('shrink-0 text-ink2 transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <div className="border-t border-rule p-1">
+          <ul>
+            {steps.map((b) => (
+              <li key={b.id}><button type="button" disabled={!!have[b.id]} onClick={run[b.id]} className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[15px] enabled:hover:bg-well">
+                <span className={cx('grid size-5.5 shrink-0 place-items-center rounded-full', have[b.id] ? 'bg-marker text-white dark:text-carbon' : 'border-2 border-rule text-ink3')}>{have[b.id] ? <Icon name="check" size={14} strokeWidth={2.6} /> : <Icon name={b.icon} size={13} />}</span>
+                <span className={have[b.id] ? 'text-ink2 line-through' : ''}>{b.how}</span>
+              </button></li>
+            ))}
+          </ul>
+          <div className="flex justify-between px-1 pb-0.5 pt-1"><button type="button" className="rounded px-1.5 text-[14px] text-pen hover:underline" onClick={() => useUi.setState({ dialog: { kind: 'badges' } })}>All badges</button><button type="button" className="rounded px-1.5 text-[14px] text-ink2 hover:text-ink hover:underline" onClick={() => setPref('stepsDone', true)}>{n === steps.length ? 'Done' : 'Hide this'}</button></div>
+        </div>
       )}
-      <Button look="primary" className="justify-self-start" onClick={() => {
-        setPref('introSeen', INTRO);
-        if (game.player) input.capture();
-      }}>Look around</Button>
     </section>
   );
 }

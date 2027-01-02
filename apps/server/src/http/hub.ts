@@ -1,7 +1,7 @@
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
-import type { AgentEvent, ClientMessage, EntityName, LiveDelta, ServerMessage, Snapshot, User } from '@agentverse/shared';
+import { VERSION, type AgentEvent, type ClientMessage, type EntityName, type LiveDelta, type ServerMessage, type Snapshot, type User } from '@agentverse/shared';
 import type { Office } from '../office.ts';
 import { errorMessage } from '../lib/errors.ts';
 
@@ -81,7 +81,7 @@ export class Hub {
       if (m.t === 'ping') this.sendTo(c, { t: 'pong' });
       else if (m.t === 'watch' && Array.isArray(m.employeeIds)) c.watching = new Set(m.employeeIds.slice(0, 200).map(String));
     });
-    this.sendTo(c, { t: 'hello', user, version: '0.3.0', serverTime: new Date().toISOString() });
+    this.sendTo(c, { t: 'hello', user, version: VERSION, serverTime: new Date().toISOString() });
     this.load(c);
   }
 

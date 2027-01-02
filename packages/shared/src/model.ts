@@ -181,6 +181,8 @@ export interface SessionRecord {
   cwd: string;
   title: string;
   gitBranch: string | null;
+  /** The conversation this one goes on from, when another tool had it before. */
+  continues: Id | null;
   /** Another program has this session open right now, for example a terminal. */
   elsewhere: 'busy' | 'idle' | null;
   /** How much of the model's memory for this conversation is used, in tokens. */
@@ -454,8 +456,24 @@ export interface Notification {
 export type MeetingStatus = 'gathering' | 'active' | 'ended' | 'failed';
 export interface MeetingTurn {
   employeeId: Id | null;
+  /** The AI that spoke. Whoever it was may have been switched to another one since. */
+  provider?: ProviderId;
   text: string;
   at: IsoTime;
+}
+/** The answer you liked most in a council, and the AIs it was compared with (itself included). */
+export interface BestAnswer {
+  employeeId: Id;
+  provider: ProviderId;
+  among: ProviderId[];
+}
+/** How one AI has done in your councils. */
+export interface Score {
+  provider: ProviderId;
+  /** How often its answer was the best one. */
+  wins: number;
+  /** In how many councils with a winner it took part. */
+  councils: number;
 }
 export interface Meeting {
   id: Id;
@@ -471,6 +489,9 @@ export interface Meeting {
   turns: MeetingTurn[];
   summary: string | null;
   error: string | null;
+  /** A council in which you only learn who said what after you have chosen. */
+  blind: boolean;
+  best: BestAnswer | null;
   createdAt: IsoTime;
   endedAt: IsoTime | null;
 }

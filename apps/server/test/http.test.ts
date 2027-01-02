@@ -190,7 +190,7 @@ describe('the live connection', () => {
     const s = (snap as { snapshot: Snapshot }).snapshot;
     expect(s.rooms.map((r) => r.kind)).toEqual(['lobby', 'ceo', 'meeting', 'kitchen', 'recreation']);
     expect(s.floors).toMatchObject([{ name: 'Ground floor', level: 0 }]);
-    expect(s.providers.map((p) => p.id)).toEqual(['claude-agent', 'codex', 'anthropic', 'openai', 'gemini', 'gemini-cli', 'copilot', 'opencode', 'acp', 'compatible', 'scripted']);
+    expect(s.providers.map((p) => p.id)).toEqual(['claude-agent', 'codex', 'anthropic', 'openai', 'gemini', 'antigravity', 'gemini-cli', 'copilot', 'grok-cli', 'qwen', 'opencode', 'acp', 'grok', 'deepseek', 'mistral', 'openrouter', 'ollama', 'compatible', 'scripted']);
     const e = (await call('POST', '/api/employees', { name: 'Alex', title: 'Dev', provider: 'scripted', autonomy: 'full' }, cookie)).body;
     a.ws.send(JSON.stringify({ t: 'watch', employeeIds: [e.id] }));
     await call('POST', '/api/tasks', { title: 'Go', employeeId: e.id }, cookie);

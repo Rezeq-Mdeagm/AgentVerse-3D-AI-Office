@@ -11,12 +11,12 @@ import { ball, box, cyl, join, ring } from '../kit/geo.ts';
 import { surfaceMaterial } from '../kit/materials.ts';
 import { toLocal, updateActors } from '../engine/actors.ts';
 import { rig } from '../engine/camera.ts';
-import { balls, bursts, confetti, flecks, moveBalls, movePlanes, planes } from '../engine/fun.ts';
+import { balls, bursts, confetti, flecks, moveBalls, movePlanes, planes, react } from '../engine/fun.ts';
 import { input } from '../engine/input.ts';
 import { findTarget, sameTarget } from '../engine/interact.ts';
 import { Player } from '../engine/player.ts';
 import { clearGuests, play, signals, updateTeamwork } from '../engine/teamwork.ts';
-import { game, runDue, sound, useGame } from '../engine/state.ts';
+import { game, inParts, runDue, sound, stepFor, useGame } from '../engine/state.ts';
 import type { WorldPlan } from '../world/plan.ts';
 import type { QualitySettings } from './quality.ts';
 
@@ -61,7 +61,7 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
   useEffect(() => () => body.b.dispose(), [body]);
   const cups = useMemo(() => new Map<string, THREE.Mesh>(), []), phones = useMemo(() => new Map<string, THREE.Mesh>(), []);
   const motion = useRef<Motion>({ action: 'idle', seated: false, t: 0, clock: 0, speed: 0, stride: 0, lookYaw: 0, lookPitch: 0, speaking: false, seed: 0.4 });
-  const actionAt = useRef(0), nextTarget = useRef(0), frames = useRef({ n: 0, at: 0 }), aim = useMemo(() => new THREE.Vector3(), []);
+  const actionAt = useRef(0), nextTarget = useRef(0), took = useRef(0), aim = useMemo(() => new THREE.Vector3(), []);
 
   useEffect(() => {
     game.player ??= new Player();
@@ -93,27 +93,40 @@ export function Life({ plan, quality }: { plan: WorldPlan; quality: QualitySetti
     }
   }), []);
 
+  // A badge is for you. A party is for somebody who did well, such as the one with the best answer of a council.
+  useEffect(() => {
+    const badge = () => game.player && confetti(new THREE.Vector3(game.player.pos.x, game.player.pos.y + 2, game.player.pos.z), 60, 0.8);
+    const party = (ev: Event) => {
+      const id = (ev as CustomEvent<string>).detail, a = game.actors.get(id);
+      if (!a) return;
+      const at = new THREE.Vector3(a.pos.x, a.headY + 0.3, a.pos.z);
+      confetti(at, 140);
+      sound('cheer', at, id);
+      react(id, 'praise');
+    };
+    window.addEventListener('agentverse:badge', badge);
+    window.addEventListener('agentverse:party', party);
+    return () => {
+      window.removeEventListener('agentverse:badge', badge);
+      window.removeEventListener('agentverse:party', party);
+    };
+  }, []);
+
   useFrame(({ camera }, raw) => {
-    const dt = Math.min(raw, 0.08) * game.pace, p = game.player;
+    const dt = (game.step = stepFor(raw, took.current) * game.pace), p = game.player;
+    took.current = raw;
     if (!p || !people.current || !me.current) return;
     game.time += dt;
     runDue();
     game.camera = camera as THREE.PerspectiveCamera;
     const { mode, focus } = useGame.getState();
-    const f = frames.current;
-    f.n++;
-    if (game.time - f.at > 1) {
-      useGame.setState({ fps: Math.round(f.n / (game.time - f.at)) });
-      f.n = 0;
-      f.at = game.time;
-    }
-
-    const still = mode === 'overview' || mode === 'focus' || isBusyUi();
-    p.update(dt, still ? { x: 0, y: 0, run: false } : input.axis(), rig.yaw, plan);
+    const still = mode === 'overview' || mode === 'focus' || mode === 'photo' || isBusyUi();
+    const want = still ? { x: 0, y: 0, run: false } : input.axis();
+    inParts(dt, (d) => p.update(d, want, rig.yaw, plan));
     rig.update(camera as THREE.PerspectiveCamera, dt);
     updateActors(people.current, plan, dt, game.time, camera.position, quality.detail);
     updateTeamwork(people.current, plan, dt);
-    moveBalls(dt);
+    inParts(dt, moveBalls);
     movePlanes();
 
     // The CEO
@@ -198,6 +211,8 @@ function Signals() {
   useFrame(() => {
     const o = ref.current;
     if (!o) return;
+    o.visible = signals.length > 0;
+    if (!o.visible) return void tails.current.clear();
     let n = 0;
     for (const s of signals.slice(0, SIGNALS)) {
       const tail = tails.current.get(s) ?? [];
@@ -239,19 +254,27 @@ const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(
 /** Paper balls and confetti. */
 function Loose() {
   const paper = useRef<THREE.InstancedMesh>(null), party = useRef<THREE.InstancedMesh>(null), air = useRef<THREE.InstancedMesh>(null);
-  useFrame((_, dt) => {
-    const a = paper.current, b = party.current, c = air.current;
+  useFrame(() => {
+    const a = paper.current, b = party.current, c = air.current, dt = game.step;
     if (!a || !b || !c) return;
-    c.count = planes.length;
-    planes.forEach((x, i) => {
-      c.setMatrixAt(i, m4.compose(x.pos, q.setFromUnitVectors(FORWARD, x.dir), v.setScalar(1.35)));
-      c.setColorAt(i, x.color);
-    });
-    c.instanceMatrix.needsUpdate = true;
-    if (c.instanceColor) c.instanceColor.needsUpdate = true;
-    a.count = balls.length;
-    balls.forEach((x, i) => a.setMatrixAt(i, m4.compose(x.pos, q.setFromEuler(e.set(x.spin, x.spin * 0.7, 0)), one)));
-    a.instanceMatrix.needsUpdate = true;
+    c.visible = planes.length > 0;
+    a.visible = balls.length > 0;
+    b.visible = flecks.length > 0;
+    if (c.visible) {
+      c.count = planes.length;
+      planes.forEach((x, i) => {
+        c.setMatrixAt(i, m4.compose(x.pos, q.setFromUnitVectors(FORWARD, x.dir), v.setScalar(1.35)));
+        c.setColorAt(i, x.color);
+      });
+      c.instanceMatrix.needsUpdate = true;
+      if (c.instanceColor) c.instanceColor.needsUpdate = true;
+    }
+    if (a.visible) {
+      a.count = balls.length;
+      balls.forEach((x, i) => a.setMatrixAt(i, m4.compose(x.pos, q.setFromEuler(e.set(x.spin, x.spin * 0.7, 0)), one)));
+      a.instanceMatrix.needsUpdate = true;
+    }
+    if (!b.visible) return;
     for (let i = flecks.length - 1; i >= 0; i--) {
       const f = flecks[i]!;
       if (game.time - f.born > 4.5) {
@@ -314,8 +337,11 @@ function Touches() {
       }
     }
     r.count = n;
-    r.instanceMatrix.needsUpdate = true;
-    if (r.instanceColor) r.instanceColor.needsUpdate = true;
+    r.visible = n > 0;
+    if (n) {
+      r.instanceMatrix.needsUpdate = true;
+      if (r.instanceColor) r.instanceColor.needsUpdate = true;
+    }
     const l = game.landing, t = l ? (game.time - l.born) / 0.75 : 2, g = game.gift ? game.actors.get(game.gift) : undefined;
     o.visible = !!g || t < 1;
     if (g) {

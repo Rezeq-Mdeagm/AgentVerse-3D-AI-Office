@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { effortLabel, type Employee } from '@agentverse/shared';
+import { effortLabel, providerNamed, type Employee } from '@agentverse/shared';
 import { api } from '../../net/api.ts';
 import { useOffice } from '../../state/office.ts';
 import { attempt, useUi } from '../../state/ui.ts';
-import { effortsFor, useModels } from '../forms.tsx';
+import { aiName, useReady, wayOf } from '../ais.tsx';
 import { cx } from '../kit.tsx';
+import { effortsFor, useModels } from '../models.ts';
 
 /* What you can type in a message box: "/" for things to do, as in a terminal, and "@" for a file of
  * their folder. Commands the office does not know are sent to the agent, which may know them itself. */
@@ -32,6 +33,7 @@ export function commandsFor(e: Employee, can: { compact: boolean; model: boolean
     { name: 'report', hint: 'Ask for a short status report' },
     { name: 'stop', hint: `Stop what ${e.name} is doing` },
     ...(can.compact ? [{ name: 'compact', hint: 'Sum up the conversation to make room' }] : []),
+    { name: 'ai', hint: 'Go on with another AI, such as Claude or Gemini', argument: true },
     ...(can.model ? [{ name: 'model', hint: 'Change the model', argument: true }] : []),
     ...(can.effort ? [{ name: 'effort', hint: 'Change how hard they think', argument: true }] : []),
     { name: 'council', hint: 'Ask several AIs the same question, side by side', argument: true },
@@ -55,6 +57,11 @@ export async function runCommand(e: Employee, name: string, argument: string): P
     case 'compact':
       await attempt(() => api.compact(e.id), 'Summing up the conversation');
       return true;
+    case 'ai': {
+      const all = useOffice.getState().providers, to = argument ? providerNamed(argument, (id) => all[id]?.state === 'ready') : null;
+      useUi.setState({ dialog: { kind: 'ai', employeeId: e.id, ...(to ? { to } : {}) } });
+      return true;
+    }
     case 'model':
       if (!argument) return false;
       return (await attempt(() => api.editEmployee(e.id, { model: value }), value ? `The model is now ${value}` : 'Back to the default model')) !== undefined;
@@ -74,7 +81,7 @@ export async function runCommand(e: Employee, name: string, argument: string): P
 
 /** What fits what is being typed at the cursor. */
 export function useSuggestions(e: Employee, text: string, caret: number): Suggestion[] {
-  const p = useOffice((s) => s.providers[e.provider]), models = useModels(e.provider);
+  const p = useOffice((s) => s.providers[e.provider]), models = useModels(e.provider), ais = useReady();
   const head = text.slice(0, caret);
   const file = /(?:^|\s)@([^\s@]{0,120})$/.exec(head)?.[1];
   const [files, setFiles] = useState<{ q: string; found: string[] } | null>(null);
@@ -95,11 +102,11 @@ export function useSuggestions(e: Employee, text: string, caret: number): Sugges
   if (typed !== undefined && text === head) {
     return known.filter((c) => c.name.startsWith(typed)).map((c) => (c.argument ? { key: c.name, label: `/${c.name}`, hint: c.hint, insert: `/${c.name} `, from: 0 } : { key: c.name, label: `/${c.name}`, hint: c.hint, insert: `/${c.name}`, from: 0, run: true }));
   }
-  const value = /^\/(model|effort) (\S*)$/.exec(head);
+  const value = /^\/(ai|model|effort) (\S*)$/.exec(head);
   if (value && text === head) {
-    const all = value[1] === 'model' ? [{ id: 'default', label: 'Default model' }, ...(models ?? [])] : [{ id: 'default', label: 'Default effort' }, ...effortsFor(p, models, e.model).map((l) => ({ id: l, label: effortLabel(l) }))];
+    const all = value[1] === 'ai' ? ais.filter((a) => a.id !== e.provider).map((a) => ({ id: a.id, label: `${aiName(a.id, a.label)}: ${wayOf(a.id)}` })) : value[1] === 'model' ? [{ id: 'default', label: 'Default model' }, ...(models ?? [])] : [{ id: 'default', label: 'Default effort' }, ...effortsFor(p, models, e.model).map((l) => ({ id: l, label: effortLabel(l) }))];
     const q = value[2]!.toLowerCase();
-    return all.filter((o) => o.id.toLowerCase().includes(q) || o.label.toLowerCase().includes(q)).slice(0, 12).map((o) => ({ key: o.id, label: o.id, hint: o.label, insert: `/${value[1]} ${o.id}`, from: 0, run: true }));
+    return all.filter((o) => o.id.toLowerCase().includes(q) || o.label.toLowerCase().includes(q)).slice(0, 20).map((o) => ({ key: o.id, label: o.id, hint: o.label, insert: `/${value[1]} ${o.id}`, from: 0, run: true }));
   }
   return [];
 }

@@ -1,15 +1,17 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { transformJSONSchema } from '@anthropic-ai/sdk/lib/transform-json-schema';
 import type { ModelInfo } from '@anthropic-ai/sdk/resources/models';
 import OpenAI from 'openai';
 import { COMMON_EFFORTS, crestFor, type ModelOption, type ProviderCapabilities } from '@agentverse/shared';
 import type { AgentProvider, AgentSession, CheckResult, ProviderSettings, SessionContext } from './types.ts';
 import { AnthropicClient } from './loop/anthropic.ts';
-import { ChatClient, REASONS, ResponsesClient } from './loop/openai.ts';
+import { REASONS, ResponsesClient } from './loop/openai.ts';
 import { GeminiApi, GeminiClient, geminiJson, geminiModels, geminiWindow } from './loop/gemini.ts';
 import { LoopSession, explain } from './loop/session.ts';
 import { AppError } from '../lib/errors.ts';
 
-const LOOP: ProviderCapabilities = {
+/** What every model can do that the office drives itself. */
+export const LOOP: ProviderCapabilities = {
   tools: true,
   interrupt: true,
   pause: 'between-steps',
@@ -26,6 +28,8 @@ const LOOP: ProviderCapabilities = {
 };
 
 const TIMEOUT = 15_000;
+/** The newest Gemini model that everybody can use, also without paying, and the one before it for keys that do not have it yet. */
+const GEMINI_DEFAULT = 'gemini-helium', GEMINI_BEFORE = 'gemini-3.8-flash';
 
 export class AnthropicProvider implements AgentProvider {
   readonly id = 'anthropic';
@@ -44,7 +48,7 @@ export class AnthropicProvider implements AgentProvider {
 
   private async sdk(): Promise<Anthropic> {
     const apiKey = await this.settings.get('apiKey');
-    if (!apiKey) throw new AppError(409, 'No Anthropic API key is set.', { hint: 'Add one in the settings, under Tools and keys.' });
+    if (!apiKey) throw new AppError(409, 'No Anthropic API key is set.', { hint: 'Add one in the settings, under Your AIs.' });
     return new Anthropic({ apiKey, authToken: null, baseURL: (await this.settings.get('baseUrl')) ?? undefined, maxRetries: 3 });
   }
 
@@ -53,7 +57,7 @@ export class AnthropicProvider implements AgentProvider {
       return {
         state: 'needs_setup',
         detail: 'No API key yet.',
-        setup: ['Create a key at https://platform.claude.com/settings/keys', 'Enter it in the settings under Tools and keys, or put ANTHROPIC_API_KEY in the .env file and restart.'],
+        setup: ['Create a key at https://platform.claude.com/settings/keys', 'Enter it in the settings under Your AIs, or put ANTHROPIC_API_KEY in the .env file and restart.'],
       };
     }
     try {
@@ -91,7 +95,8 @@ export class AnthropicProvider implements AgentProvider {
 
   async completeJson(prompt: string, schema: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
     const c = await this.client(null);
-    const m = await (await this.sdk()).messages.create({ model: c.model, max_tokens: 4000, messages: [{ role: 'user', content: prompt }], output_config: { format: { type: 'json_schema', schema } } }, { signal });
+    const m = await (await this.sdk()).messages.create({ model: c.model, max_tokens: 4000, messages: [{ role: 'user', content: prompt }], output_config: { format: { type: 'json_schema', schema: transformJSONSchema(schema) } } }, { signal });
+    if (m.stop_reason === 'max_tokens') throw new Error('The answer was too long.');
     const text = m.content.find((b) => b.type === 'text');
     return JSON.parse(text?.type === 'text' ? text.text : '');
   }
@@ -102,7 +107,7 @@ export class OpenAiProvider implements AgentProvider {
   readonly label = 'OpenAI API';
   readonly description = 'GPT models through the OpenAI Responses API. AgentVerse runs the tools: files, commands and web search.';
   readonly docsUrl = 'https://developers.openai.com/api/docs';
-  readonly lead = { name: 'OpenAI', head: 'radio' as const, color: crestFor('openai').color };
+  readonly lead = { name: 'GPT API', head: 'radio' as const, color: crestFor('openai').color };
   readonly capabilities = LOOP;
   readonly fields: AgentProvider['fields'] = ['apiKey', 'defaultModel'];
   private readonly settings: ProviderSettings;
@@ -114,7 +119,7 @@ export class OpenAiProvider implements AgentProvider {
 
   async sdk(): Promise<OpenAI> {
     const apiKey = await this.settings.get('apiKey');
-    if (!apiKey) throw new AppError(409, 'No OpenAI API key is set.', { hint: 'Add one in the settings, under Tools and keys.' });
+    if (!apiKey) throw new AppError(409, 'No OpenAI API key is set.', { hint: 'Add one in the settings, under Your AIs.' });
     return new OpenAI({ apiKey, baseURL: (await this.settings.get('baseUrl')) ?? undefined, maxRetries: 3 });
   }
 
@@ -123,7 +128,7 @@ export class OpenAiProvider implements AgentProvider {
       return {
         state: 'needs_setup',
         detail: 'No API key yet.',
-        setup: ['Create a key at https://platform.openai.com/api-keys', 'Enter it in the settings under Tools and keys, or put OPENAI_API_KEY in the .env file and restart.'],
+        setup: ['Create a key at https://platform.openai.com/api-keys', 'Enter it in the settings under Your AIs, or put OPENAI_API_KEY in the .env file and restart.'],
       };
     }
     try {
@@ -172,12 +177,12 @@ export class GeminiProvider implements AgentProvider {
 
   private async api(): Promise<GeminiApi> {
     const apiKey = await this.settings.get('apiKey');
-    if (!apiKey) throw new AppError(409, 'No Gemini API key is set.', { hint: 'Add one in the settings, under Tools and keys.' });
+    if (!apiKey) throw new AppError(409, 'No Gemini API key is set.', { hint: 'Add one in the settings, under Your AIs.' });
     return new GeminiApi(apiKey, await this.settings.get('baseUrl'));
   }
 
   private async model(wanted: string | null): Promise<string> {
-    return (wanted ?? (await this.settings.get('defaultModel')) ?? 'gemini-3.8-flash').replace(/^models\//, '');
+    return (wanted ?? (await this.settings.get('defaultModel')) ?? GEMINI_DEFAULT).replace(/^models\//, '');
   }
 
   async check(): Promise<CheckResult> {
@@ -185,7 +190,7 @@ export class GeminiProvider implements AgentProvider {
       return {
         state: 'needs_setup',
         detail: 'No API key yet.',
-        setup: ['Create a key at https://aistudio.google.com/apikey', 'Enter it in the settings under Tools and keys, or put GEMINI_API_KEY in the .env file and restart.'],
+        setup: ['Create a key at https://aistudio.google.com/apikey', 'Enter it in the settings under Your AIs, or put GEMINI_API_KEY in the .env file and restart.'],
       };
     }
     try {
@@ -202,12 +207,15 @@ export class GeminiProvider implements AgentProvider {
 
   private async client(wanted: string | null): Promise<GeminiClient> {
     const api = await this.api();
-    const id = await this.model(wanted);
-    const window = await geminiWindow(api, id, AbortSignal.timeout(TIMEOUT)).catch((e: unknown) => {
-      if ((e as { status?: number }).status === 404) throw new AppError(400, `The model ${id} is not available to this API key.`);
-      if ((e as { status?: number }).status === 401) throw new AppError(409, explain(e));
-      return null;
-    });
+    let id = await this.model(wanted), window: number | null = null;
+    try {
+      window = await geminiWindow(api, id, AbortSignal.timeout(TIMEOUT));
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      if (status === 404 && id === GEMINI_DEFAULT && !wanted) id = GEMINI_BEFORE;
+      else if (status === 404) throw new AppError(400, `The model ${id} is not available to this API key.`);
+      if (status === 401) throw new AppError(409, explain(e));
+    }
     return new GeminiClient(api, id, window);
   }
 
@@ -216,56 +224,10 @@ export class GeminiProvider implements AgentProvider {
   }
 
   async completeJson(prompt: string, schema: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
-    return geminiJson(await this.api(), await this.model(null), prompt, schema, signal);
-  }
-}
-
-export class CompatibleProvider implements AgentProvider {
-  readonly id = 'compatible';
-  readonly label = 'Other (OpenAI-compatible)';
-  readonly description = 'Any server that speaks the Chat Completions protocol, such as Ollama, LM Studio, vLLM, OpenRouter or Groq.';
-  readonly docsUrl = null;
-  readonly lead = { name: 'Guest', head: 'crate' as const, color: crestFor('compatible').color };
-  readonly capabilities = { ...LOOP, webSearch: false };
-  readonly fields: AgentProvider['fields'] = ['baseUrl', 'apiKey', 'defaultModel'];
-  private readonly settings: ProviderSettings;
-  private readonly env: NodeJS.ProcessEnv;
-  constructor(settings: ProviderSettings, env: NodeJS.ProcessEnv) {
-    this.settings = settings;
-    this.env = env;
-  }
-
-  private async sdk(): Promise<OpenAI> {
-    const baseURL = await this.settings.get('baseUrl');
-    if (!baseURL) throw new AppError(409, 'No server address is set.', { hint: 'Add one in the settings, under Tools and keys.' });
-    return new OpenAI({ baseURL, apiKey: (await this.settings.get('apiKey')) ?? 'not-needed', maxRetries: 2 });
-  }
-
-  async check(): Promise<CheckResult> {
-    if (!(await this.settings.get('baseUrl'))) {
-      return { state: 'needs_setup', detail: 'No server address yet.', setup: ['Start your model server. For Ollama the address is http://localhost:11434/v1', 'Enter the address, and a key if the server needs one.', 'Choose a model that supports tool calling.'] };
-    }
-    try {
-      const n = (await (await this.sdk()).models.list({ timeout: TIMEOUT, maxRetries: 0 })).data.length;
-      return { state: 'ready', detail: `The server answers and lists ${n} model${n === 1 ? '' : 's'}.`, setup: [] };
-    } catch (e) {
-      return { state: 'error', detail: explain(e), setup: ['Check that the server is running and the address ends in /v1.'] };
-    }
-  }
-
-  async models(): Promise<ModelOption[]> {
-    return (await (await this.sdk()).models.list({ timeout: TIMEOUT })).data.map((m) => ({ id: m.id, label: m.id }));
-  }
-
-  open(ctx: SessionContext): Promise<AgentSession> {
-    return LoopSession.open(
-      ctx,
-      async (m) => {
-        const model = m ?? (await this.settings.get('defaultModel'));
-        if (!model) throw new AppError(400, 'Choose a model for this employee first.');
-        return new ChatClient(await this.sdk(), model);
-      },
-      this.env,
-    );
+    const api = await this.api(), id = await this.model(null);
+    return geminiJson(api, id, prompt, schema, signal).catch((e: unknown) => {
+      if ((e as { status?: number }).status !== 404 || id !== GEMINI_DEFAULT) throw e;
+      return geminiJson(api, GEMINI_BEFORE, prompt, schema, signal);
+    });
   }
 }

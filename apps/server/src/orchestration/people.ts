@@ -42,6 +42,20 @@ interface Want {
 }
 type NewEmployee = z.output<typeof employeeCreateSchema>;
 
+/** How leads were called and dressed in earlier versions: name, head and colour. */
+const FORMER_LEADS: Record<string, [name: string, head: string, color: string]> = {
+  'claude-agent': ['Claude', 'screen', '#7a4fc0'],
+  anthropic: ['Claude API', 'bulb', '#a3499c'],
+  codex: ['Codex', 'book', '#2157a8'],
+  openai: ['OpenAI', 'radio', '#1c82b8'],
+  gemini: ['Gemini API', 'globe', '#1f7d58'],
+  'gemini-cli': ['Gemini', 'lens', '#4f8a1f'],
+  copilot: ['Copilot', 'visor', '#465466'],
+  opencode: ['OpenCode', 'braces', '#c05f17'],
+  acp: ['Visitor', 'plug', '#b53e62'],
+  compatible: ['Guest', 'crate', '#8a6a4f'],
+};
+
 /** Employees, floors, rooms, departments and projects. */
 export class People {
   /** Desks and names are given out one at a time, so two people never get the same one. */
@@ -200,6 +214,19 @@ export class People {
     });
   }
 
+  /** Leads who still look the way the office once dressed them get the look that their tool has now. Whoever you changed yourself stays as they are. */
+  freshenLeads(): Promise<void> {
+    return this.locks.run('staff', async () => {
+      for (const e of await this.store.employees.where(`WHERE role = 'lead' AND archived_at IS NULL`)) {
+        const old = FORMER_LEADS[e.provider];
+        if (!old || !this.registry.has(e.provider) || e.appearance.head !== old[1] || e.appearance.outfitColor !== old[2]) continue;
+        const p = this.registry.get(e.provider), name = e.name === old[0] && !(await this.byName(p.lead.name)) ? p.lead.name : e.name;
+        const after = await this.store.employees.update(e.id, { name, title: e.title.endsWith(' lead') ? `${p.label} lead` : e.title, appearance: { ...e.appearance, head: p.lead.head, outfitColor: p.lead.color } });
+        if (after) this.bus.upsert('employees', after);
+      }
+    });
+  }
+
   /** Someone who stands for a session. The same session always gets the same face, and the same name while that is free. */
   addSession(s: { provider: string; projectId: string; title: string; stored: StoredSession | null; cwd: string; model?: string | null; effort?: string | null; autonomy?: Employee['autonomy'] }): Promise<Employee> {
     return this.locks.run('staff', async () => {
@@ -254,8 +281,8 @@ export class People {
     }
     const provider = patch.provider !== undefined && patch.provider !== before.provider ? patch.provider : null;
     if (provider) {
-      if (before.role === 'lead') throw badRequest(`${before.name} stands for ${this.registry.get(before.provider).label}.`, 'Every connected tool has its own lead.');
-      if (before.role === 'session') throw badRequest(`${before.name} stands for a session of ${this.registry.get(before.provider).label}, which another tool cannot continue.`, 'Start a new session with the other tool instead.');
+      if (before.role === 'lead') throw badRequest(`${before.name} stands for ${this.registry.get(before.provider).label}.`, 'Every connected AI has somebody of its own at the front desk.');
+      if (before.role === 'session') throw badRequest(`${before.name} stands for a session of ${this.registry.get(before.provider).label}, which another AI cannot open.`, 'Use "Switch the AI" in the conversation. The other one then begins a session that knows what was said.');
       this.registry.get(provider);
       if (before.sessionId && !confirmProviderChange) throw new AppError(409, `Changing the provider disconnects ${before.name}'s current session.`, { code: 'confirm_provider_change', hint: 'The session itself is kept and can be connected again later.' });
       if (this.sessions.isLive(id)) await this.sessions.disconnect(id);
@@ -478,7 +505,7 @@ export class People {
   async removeRoom(id: string): Promise<void> {
     const r = await this.store.rooms.get(id);
     if (!r) throw notFound('That room');
-    if (isOpen(r)) throw badRequest('The front desk stays, because the leads of your tools stand there.');
+    if (isOpen(r)) throw badRequest('The front desk stays, because your AIs stand there.');
     await this.store.db.query('UPDATE employees SET room_id = NULL, desk = NULL WHERE room_id = $1', [id]);
     await this.store.rooms.remove(id);
     this.bus.remove('rooms', id);

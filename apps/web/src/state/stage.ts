@@ -10,6 +10,8 @@ export interface Stage {
   rideTo(floorId: string): void;
   leaveScreens(): void;
   toggleOverview(): void;
+  /** Takes the camera out, or puts it away. */
+  togglePhoto(): void;
   /** Whether you stand close enough to talk without a phone. */
   isNear(id: string): boolean;
 }
@@ -42,6 +44,11 @@ export function reach(id: string): void {
 export function ride(floorId: string): void {
   go('office');
   whenReady((s) => (s.rideTo(floorId), true));
+}
+/** Takes the camera out, from wherever you are. */
+export function photograph(): void {
+  go('office');
+  whenReady((s) => (s.togglePhoto(), true));
 }
 export function visitRoom(id: string): void {
   go('office');

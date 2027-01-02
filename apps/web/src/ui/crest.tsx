@@ -1,4 +1,4 @@
-import { crestFor, type Point } from '@agentverse/shared';
+import { PEN, crestFor, type Point } from '@agentverse/shared';
 
 const points = (list: Point[]): string => list.map(([x, y]) => `${x},${y}`).join(' ');
 
@@ -8,14 +8,16 @@ export function CrestArt({ tool, ring = true }: { tool: string; ring?: boolean }
   return (
     <>
       <polygon points={points(c.shape)} fill={c.color} stroke={ring ? '#ffffff' : 'none'} strokeWidth="1.800" strokeLinejoin="round" paintOrder="stroke" />
-      <g fill="none" stroke="#ffffff" strokeWidth="1.900" strokeLinecap="round" strokeLinejoin="round">
+      <g fill="#ffffff">{c.fill.map((area, i) => <polygon key={i} points={points(area)} />)}</g>
+      <g fill={c.color}>{c.cut.map((area, i) => <polygon key={i} points={points(area)} />)}</g>
+      <g fill="none" stroke="#ffffff" strokeWidth={PEN} strokeLinecap="round" strokeLinejoin="round">
         {c.mark.map((line, i) => <polyline key={i} points={points(line)} />)}
       </g>
     </>
   );
 }
 
-/** A crest on its own, with the name of the family of models for those who cannot see it. */
+/** A crest on its own, with the name of the AI for those who cannot see it. */
 export function Crest({ tool, size = 18, label, className = '' }: { tool: string; size?: number; label?: string; className?: string }) {
   const name = label ?? crestFor(tool).family;
   return (

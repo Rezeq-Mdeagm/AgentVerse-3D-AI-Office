@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { formatDuration, formatTokens, formatUsd, type UsageBucket, type UsageReport } from '@agentverse/shared';
+import { WAYS, formatDuration, formatTokens, formatUsd, type UsageBucket, type UsageReport } from '@agentverse/shared';
 import { api } from '../../net/api.ts';
 import { useOffice } from '../../state/office.ts';
 import { attempt, openEmployee, openSettings } from '../../state/ui.ts';
@@ -21,6 +21,8 @@ export default function UsagePage() {
     const t = setTimeout(() => void attempt(() => api.usage(+days)).then((x) => (x && setR(x), setBusy(false))), r ? 400 : 0);
     return () => clearTimeout(t);
   }, [days, turns]);
+  // The names that people know, also for an AI that is not connected any more.
+  const byAi = useMemo(() => r?.byProvider.map((b) => ({ ...b, label: WAYS[b.key]?.name ?? b.label })) ?? [], [r]);
   const byDay = useMemo(() => (r ? fill(r.byDay, r.sinceDays) : []), [r]);
   if (!r) return <p className="text-ink2">Adding up…</p>;
   const none = !r.total.turns, t = r.tasks;
@@ -42,12 +44,12 @@ export default function UsagePage() {
           <Section title={measure === 'cost' ? 'Estimated cost per day' : 'Tokens per day'}><Columns items={byDay} m={measure} limit={measure === 'cost' && budget ? budget / 30 : null} /></Section>
           <div className="grid items-start gap-8 lg:grid-cols-2">
             <Section title="By employee"><Bars items={r.byEmployee} m={measure} onPick={(id) => useOffice.getState().employees[id] && openEmployee(id, 'work')} /></Section>
-            <Section title="By AI"><Bars items={r.byProvider} m={measure} crests /></Section>
+            <Section title="By AI"><Bars items={byAi} m={measure} crests /></Section>
           </div>
           {t.longest.length > 0 && <Section title="Longest tasks"><ul className="grid max-w-[44rem]">{t.longest.map((x) => <li key={x.taskId} className="flex justify-between gap-4 border-b border-rule py-1.5 last:border-0"><span className="min-w-0 truncate">{x.title}</span><span className="shrink-0 tabular-nums text-ink2">{formatDuration(x.ms)}</span></li>)}</ul></Section>}
           <details className="max-w-[60rem]">
             <summary className="cursor-pointer font-head text-[16px] font-medium">All numbers as a table</summary>
-            <div className="mt-3 overflow-x-auto"><Numbers groups={[['Employee', r.byEmployee], ['Provider', r.byProvider], ['Day', r.byDay]]} /></div>
+            <div className="mt-3 overflow-x-auto"><Numbers groups={[['Employee', r.byEmployee], ['AI', byAi], ['Day', r.byDay]]} /></div>
           </details>
         </>
       )}

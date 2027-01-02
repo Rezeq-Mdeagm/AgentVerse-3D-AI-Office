@@ -11,8 +11,8 @@ import serveStatic from '@fastify/static';
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance, type FastifyReply, type FastifyRequest, type HTTPMethods } from 'fastify';
 import { z } from 'zod';
 import {
-  approvalDecisionSchema, baseName, commandSchema, credentialsSchema, departmentSchema, employeeCreateSchema, employeePatchSchema, floorSchema, foundSessionSchema, meetingSchema, messageSchema, planSchema, projectPatchSchema,
-  projectSchema, providerConfigSchema, reviewSchema, roomCreateSchema, roomSchema, sessionCreateSchema, sessionStartSchema, settingsPatchSchema, setupSchema, speakSchema, suggestSchema, taskActionSchema, taskCreateSchema,
+  approvalDecisionSchema, baseName, bestSchema, commandSchema, credentialsSchema, departmentSchema, employeeCreateSchema, employeePatchSchema, floorSchema, foundSessionSchema, meetingSchema, messageSchema, planSchema, projectPatchSchema,
+  projectSchema, providerConfigSchema, reviewSchema, roomCreateSchema, roomSchema, sessionCreateSchema, sessionStartSchema, settingsPatchSchema, setupSchema, speakSchema, suggestSchema, switchSchema, taskActionSchema, taskCreateSchema,
   taskPatchSchema, userSchema,
   type AgentFile, type ApiError, type CommandAction, type Role, type SaidFound, type Snapshot, type Suggestion, type User,
 } from '@agentverse/shared';
@@ -24,7 +24,7 @@ import { matchPaths, relativeTo, walk } from '../lib/files.ts';
 import type { Office } from '../office.ts';
 import { classify } from '../orchestration/artifacts.ts';
 import { MAX_ATTACHMENT } from '../orchestration/attachments.ts';
-import { snippetAround, transcriptOf } from '../sessions/transcript.ts';
+import { eventsIn, snippetAround, transcriptOf } from '../sessions/transcript.ts';
 import { Voice } from '../voice/voice.ts';
 import { Hub } from './hub.ts';
 
@@ -256,7 +256,7 @@ export async function createApp(office: Office): Promise<App> {
   route('POST', '/api/employees', 'manager', async (req) => people.hire(employeeCreateSchema.parse(req.body)));
   route('PATCH', '/api/employees/:id', 'manager', async (req) => people.edit(id(req), patchOf(employeePatchSchema, req.body) as never));
   route('DELETE', '/api/employees/:id', 'manager', async (req) => {
-    const { stop } = z.object({ stop: z.coerce.boolean().default(false) }).parse(req.query);
+    const { stop } = z.object({ stop: z.stringbool().default(false) }).parse(req.query);
     return (await people.employee(id(req))).role === 'session' ? library.putAway(id(req), stop) : people.letGo(id(req), stop);
   });
   route('POST', '/api/suggest', 'manager', async (req): Promise<Suggestion> => {
@@ -282,6 +282,8 @@ export async function createApp(office: Office): Promise<App> {
     void library.scan(false).catch(() => undefined);
     return s;
   });
+  /** Another AI goes on with this conversation. Returns who answers from now on. */
+  route('POST', '/api/employees/:id/switch', 'manager', async (req) => office.handover.switch(id(req), switchSchema.parse(req.body), ceo(req.user)));
   route('GET', '/api/employees/:id/sessions', 'viewer', async (req) => sessions.sessionsOf(id(req)));
   /** Files of their folder, for naming one with @ in a message. Only those who may send messages see them. */
   route('GET', '/api/employees/:id/files', 'manager', async (req) => {
@@ -298,10 +300,8 @@ export async function createApp(office: Office): Promise<App> {
     const { session } = z.object({ session: z.uuid().optional() }).parse(req.query);
     const wanted = session ?? e.sessionId, s = wanted ? await store.sessions.get(wanted) : null;
     if (!s || s.employeeId !== e.id) throw notFound('That conversation');
-    // The newest rows count if a conversation is longer than this.
-    const rows = await office.db.query(`SELECT * FROM events WHERE session_id = $1 AND type IN ('message.sent','message.reply','tool.started','tool.ended','file.changed','approval.decided','turn.ended','notice') ORDER BY seq DESC LIMIT 20000`, [s.id]);
     const title = s.title || `Conversation with ${e.name}`;
-    const text = transcriptOf(rows.map(eventFromRow).reverse(), { title, name: e.name, tool: office.registry.get(s.provider).label, model: s.model });
+    const text = transcriptOf(await eventsIn(office.db, [s.id]), { title, name: e.name, tool: office.registry.get(s.provider).label, model: s.model });
     reply.header('content-type', 'text/markdown; charset=utf-8');
     reply.header('content-disposition', disposition(`${title.replace(/[^\p{L}\p{N} _-]+/gu, ' ').trim().slice(0, 60) || 'conversation'}.md`, false));
     return reply.send(text);
@@ -386,6 +386,8 @@ export async function createApp(office: Office): Promise<App> {
   route('POST', '/api/approvals/:id', 'manager', async (req) => sessions.decide(id(req), approvalDecisionSchema.parse(req.body)));
   route('POST', '/api/meetings', 'manager', async (req) => office.meetings.start(meetingSchema.parse(req.body)));
   route('POST', '/api/meetings/:id/end', 'manager', async (req) => office.meetings.end(id(req)));
+  route('POST', '/api/meetings/:id/best', 'manager', async (req) => office.meetings.choose(id(req), bestSchema.parse(req.body).employeeId));
+  route('GET', '/api/scores', 'viewer', async () => office.meetings.scores());
   route('POST', '/api/notifications/read', 'viewer', async (req) => office.notifications.read(z.object({ ids: z.union([z.literal('all'), z.array(z.uuid()).max(500)]) }).parse(req.body).ids));
   route('POST', '/api/command/interpret', 'manager', async (req) => office.planner.interpret(commandSchema.parse(req.body).text), { max: 60 });
   route('POST', '/api/command/execute', 'manager', async (req) => office.planner.execute(actionsSchema.parse(req.body).actions as CommandAction[]));

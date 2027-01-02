@@ -243,9 +243,10 @@ describe.skipIf(!CODEX)('Codex sessions', () => {
   });
 
   it('answers in a fixed form, for suggestions and commands', async () => {
-    await open((b) => ({ text: b.text?.format ? '{"name":"Lina","title":"Code Reviewer"}' : 'x' }));
+    await open((b) => ({ text: !b.text?.format ? 'x' : JSON.stringify(b.text.format.schema).includes('"actions"') ? '{"actions":[{"kind":"show","target":"dashboard","ref":null,"employee":null}],"problems":[]}' : '{"name":"Lina","title":"Code Reviewer"}' }));
     await o.registry.check('codex');
-    expect(await o.planner.suggest('Looks at pull requests', 'codex')).toEqual({ name: 'Lina', title: 'Code Reviewer', by: 'Codex' });
+    expect(await o.planner.suggest('Looks at pull requests', 'codex')).toEqual({ name: 'Lina', title: 'Code Reviewer', by: o.registry.get('codex').lead.name });
+    expect(await o.planner.interpret('I would like to see how everything is going over there')).toMatchObject({ source: 'ai', actions: [{ kind: 'show' }], problems: [] });
     await o.library.scan(true);
     expect(await o.library.of('codex')).toEqual([]);
   });

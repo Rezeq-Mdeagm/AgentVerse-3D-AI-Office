@@ -6,19 +6,29 @@ import { visit, visitRoom } from '../../state/stage.ts';
 import { attempt, go, openEmployee, openWindow, toast, useUi, type Dialog } from '../../state/ui.ts';
 import { floorsOf } from '../../state/where.ts';
 import { AttachButton, AttachList, DropZone, onPasteFiles, useAttachments } from '../attach.tsx';
-import { AutonomyPick, EffortPick, LookEditor, ModelPick, ProviderPick, useTools } from '../forms.tsx';
+import { AiPick, useAis } from '../ais.tsx';
+import { Badges } from '../badges.tsx';
+import { AutonomyPick, EffortPick, LookEditor, ModelPick } from '../forms.tsx';
 import { HUMOR } from '../windows/Profile.tsx';
 import { Icon } from '../icons.tsx';
-import { Ago, Button, Choice, Field, Switch, cx } from '../kit.tsx';
+import { Ago, Button, Choice, Field, Rich, Switch, cx } from '../kit.tsx';
 import { Note, Pick, useEmployee, useNamed } from '../parts.tsx';
 import { Portrait } from '../portrait.tsx';
+import { soon } from '../soon.tsx';
+import { ConnectAi } from './ConnectAi.tsx';
 import { DialogForm, Modal, closeDialog } from './Modal.tsx';
+import { SwitchAi } from './SwitchAi.tsx';
+
+// These two bring parts of the game along, which nobody needs who only works at the dashboard.
+const Photo = soon(() => import('./Photo.tsx'));
+const BugHunt = soon(() => import('./BugHunt.tsx'));
 
 export default function Dialogs() {
-  const d = useUi((s) => s.dialog), c = useUi((s) => s.confirm);
+  const d = useUi((s) => s.dialog), ais = useUi((s) => s.ais), c = useUi((s) => s.confirm);
   return (
     <>
       {d && <One key={JSON.stringify({ ...d, files: undefined })} d={d} />}
+      {ais && <ConnectAi family={ais.family} />}
       {c && <Confirm key={c.title} c={c} />}
     </>
   );
@@ -41,6 +51,14 @@ function One({ d }: { d: Dialog }) {
       return <Connect id={d.employeeId} />;
     case 'letgo':
       return <LetGo id={d.employeeId} />;
+    case 'ai':
+      return <SwitchAi id={d.employeeId} to={d.to} />;
+    case 'badges':
+      return <Badges />;
+    case 'photo':
+      return <Photo />;
+    case 'arcade':
+      return <BugHunt />;
   }
 }
 
@@ -71,10 +89,10 @@ const JOBS: { title: string; duties: string }[] = [
   { title: 'Technical Writer', duties: 'Writes and updates documentation so that new people can follow it.' },
 ];
 
-/** The first tool that is ready and can work with files. */
+/** The first AI that is ready and can work with files. */
 function useBestTool(wish?: string): string {
-  const tools = useTools();
-  const [best] = useState(() => wish ?? tools.find((p) => p.state === 'ready' && p.capabilities.tools)?.id ?? tools[0]?.id ?? 'claude-agent');
+  const ais = useAis();
+  const [best] = useState(() => wish ?? ais.flatMap((a) => a.ready).find((p) => p.capabilities.tools)?.id ?? ais[0]?.ways[0]?.id ?? 'claude-agent');
   return best;
 }
 
@@ -125,7 +143,7 @@ function Hire({ roomId, provider }: { roomId: string | null; provider: string | 
     if (r && latest.current === text) {
       setIdea(r);
       setOwn({ name: null, title: null });
-      if (!r.by) toast({ tone: 'plain', title: 'No tool had time for that, so this is the best guess' }, 5000);
+      if (!r.by) toast({ tone: 'plain', title: 'No AI had time for that, so this is the best guess' }, 5000);
     }
     setAsking(false);
   };
@@ -161,7 +179,7 @@ function Hire({ roomId, provider }: { roomId: string | null; provider: string | 
         {text.length >= 6 && p?.state === 'ready' && <Button small icon="star" className="justify-self-start sm:col-span-2" disabled={asking} onClick={better}>{asking ? 'Thinking…' : `Ask ${p.lead.name} for a better name and title`}</Button>}
       </div>
 
-      <div className="grid gap-1.5"><h3 className="text-[17px]">Runs on</h3><ProviderPick value={v.provider} onChange={(x) => set((s) => ({ ...s, provider: x, model: null, effort: null }))} /></div>
+      <div className="grid gap-1.5"><h3 className="text-[17px]">Which AI</h3><AiPick value={v.provider} onChange={(x) => set((s) => ({ ...s, provider: x, model: null, effort: null }))} /></div>
       <ModelPick provider={v.provider} value={v.model} onChange={put('model')} />
       <EffortPick provider={v.provider} model={v.model} value={v.effort} onChange={put('effort')} />
       <div className="grid gap-1.5"><h3 className="text-[17px]">What needs your permission</h3><AutonomyPick value={v.autonomy} onChange={put('autonomy')} /></div>
@@ -204,7 +222,7 @@ function NewSession({ projectId, provider }: { projectId: string | null; provide
         <AttachButton a={files} label="Attach files" className="justify-self-start" />
       </DropZone>
       <WherePick value={v.projectId} path={v.path} onChange={(x, path) => set((s) => ({ ...s, projectId: x, path }))} />
-      <div className="grid gap-1.5"><h3 className="text-[17px]">Runs on</h3><ProviderPick value={v.provider} need={(x) => x.capabilities.tools} onChange={(x) => set((s) => ({ ...s, provider: x, model: null, effort: null }))} /></div>
+      <div className="grid gap-1.5"><h3 className="text-[17px]">Which AI</h3><AiPick value={v.provider} need={(x) => x.capabilities.tools} onChange={(x) => set((s) => ({ ...s, provider: x, model: null, effort: null }))} /></div>
       <ModelPick provider={v.provider} value={v.model} onChange={put('model')} />
       <EffortPick provider={v.provider} model={v.model} value={v.effort} onChange={put('effort')} />
       <div className="grid gap-1.5"><h3 className="text-[17px]">What needs your permission</h3><AutonomyPick value={v.autonomy} onChange={put('autonomy')} /></div>
@@ -350,12 +368,12 @@ const firstOfEach = (people: Employee[]): string[] => people.filter((e) => e.rol
 
 function MeetingForm({ ids, about, council }: { ids: string[]; about: string; council: boolean }) {
   const all = useOffice((s) => s.employees), projects = useNamed('projects');
-  const [v, set] = useState(() => ({ topic: about, who: ids.length || !council ? ids : firstOfEach(list(useOffice.getState().employees)), projectId: null as string | null, rounds: 2, council }));
+  const [v, set] = useState(() => ({ topic: about, who: ids.length || !council ? ids : firstOfEach(list(useOffice.getState().employees)), projectId: null as string | null, rounds: 2, council, blind: false }));
   const people = useMemo(() => list(all).sort((a, b) => a.name.localeCompare(b.name)), [all]);
   const n = v.who.length;
   return (
     <DialogForm title={v.council ? 'Ask a council' : 'Call a meeting'} action={v.council ? 'Ask them all' : 'Start the meeting'} disabled={n < 2} onSubmit={async () => {
-      const m = await api.meeting({ topic: v.topic, participantIds: v.who, projectId: v.projectId, rounds: v.rounds, kind: v.council ? 'council' : 'talk' });
+      const m = await api.meeting({ topic: v.topic, participantIds: v.who, projectId: v.projectId, rounds: v.rounds, kind: v.council ? 'council' : 'talk', blind: v.council && v.blind });
       openWindow('meeting', m.id);
     }}>
       <div role="radiogroup" aria-label="How they answer" className="grid grid-cols-2 gap-2">
@@ -369,6 +387,7 @@ function MeetingForm({ ids, about, council }: { ids: string[]; about: string; co
       </div>
       <p className="text-[14.5px] text-ink2">{v.council ? 'Everyone answers the same question from their own session. Every answer is a real request, so it uses tokens.' : 'Each person speaks from their own session and hears what the others said. Every turn is a real request, so it uses tokens.'}</p>
       <Field label={v.council ? 'What is the question?' : 'What is it about?'}>{(id) => <textarea id={id} className="field min-h-18" autoFocus required maxLength={500} value={v.topic} onChange={(e) => set({ ...v, topic: e.target.value })} />}</Field>
+      {v.council && <Switch checked={v.blind} onChange={(blind) => set({ ...v, blind })} label="Blind comparison" hint="Hides who wrote which answer until you have chosen the best one." />}
       <fieldset className="grid gap-1.5">
         <legend className="mb-1 font-head text-[15px] font-medium">Who takes part? {n < 2 ? 'Pick at least two.' : `${n} of 8`}</legend>
         <div className="grid max-h-60 gap-1 overflow-y-auto">
@@ -442,7 +461,7 @@ function Connect({ id }: { id: string }) {
         </div>
       </div>
       <footer className="grid gap-2 border-t border-rule bg-well px-5 py-3">
-        {error && <p role="alert" className="text-stamp">{error.message} {error.hint}</p>}
+        {error && <p role="alert" className="text-stamp"><Rich text={`${error.message} ${error.hint ?? ''}`} /></p>}
         <p className="text-[14px] text-ink2">Take over: AgentVerse continues the session, and you control it from here. Close it in the terminal first. Watch only: it goes on where it runs now, and you see what happens and can ask about it.</p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button look="quiet" icon="redo" className="mr-auto" onClick={load}>Look again</Button>

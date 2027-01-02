@@ -1,18 +1,19 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { list, useOffice } from '../../state/office.ts';
 import { go, useUi, type DeskPage } from '../../state/ui.ts';
 import { Icon, type IconName } from '../icons.tsx';
 import { cx } from '../kit.tsx';
 import { TopBar } from '../hud/TopBar.tsx';
+import { soon } from '../soon.tsx';
 import { Wordmark } from '../wordmark.tsx';
 import { needsReview } from '../windows/ReviewTab.tsx';
 import { Floor } from './Floor.tsx';
 import { ActivityPage, MeetingsPage, ProjectsPage, ReviewPage, TasksPage } from './Pages.tsx';
 
-const SessionsPage = lazy(() => import('./Sessions.tsx'));
-const UsagePage = lazy(() => import('./Usage.tsx'));
-const PlanPage = lazy(() => import('./Plan.tsx'));
-const SettingsPage = lazy(() => import('./Settings.tsx'));
+const SessionsPage = soon(() => import('./Sessions.tsx'));
+const UsagePage = soon(() => import('./Usage.tsx'));
+const PlanPage = soon(() => import('./Plan.tsx'));
+const SettingsPage = soon(() => import('./Settings.tsx'));
 
 const PAGES: { id: DeskPage; label: string; icon: IconName; title: string }[] = [
   { id: 'floor', label: 'Overview', icon: 'people', title: 'Who is doing what' },
@@ -60,18 +61,19 @@ export function Desk() {
           <TopBar desk />
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 pt-3 md:px-7" id="page">
-          <Suspense fallback={<p className="text-ink2">Loading…</p>}><Page id={now.id} /></Suspense>
+          <Page id={now.id} />
         </div>
       </main>
     </div>
   );
 }
+const LOADING = <p className="text-ink2">Loading…</p>;
 function Page({ id }: { id: DeskPage }): ReactNode {
   switch (id) {
     case 'floor':
       return <Floor />;
     case 'sessions':
-      return <SessionsPage />;
+      return <SessionsPage meanwhile={LOADING} />;
     case 'tasks':
       return <TasksPage />;
     case 'projects':
@@ -83,10 +85,10 @@ function Page({ id }: { id: DeskPage }): ReactNode {
     case 'meetings':
       return <MeetingsPage />;
     case 'usage':
-      return <UsagePage />;
+      return <UsagePage meanwhile={LOADING} />;
     case 'office':
-      return <PlanPage />;
+      return <PlanPage meanwhile={LOADING} />;
     case 'settings':
-      return <SettingsPage />;
+      return <SettingsPage meanwhile={LOADING} />;
   }
 }

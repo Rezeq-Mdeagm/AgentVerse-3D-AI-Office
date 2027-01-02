@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { appearanceSchema } from './appearance.ts';
+import { FACIAL_HAIR, GLASSES, HAIR_STYLES, HEADS, OUTFITS } from './appearance.ts';
 
-/* Request bodies. The server validates with these; the web app gets the types. */
+/* Request bodies. The server validates with these. The web app only gets the types, and its build leaves the rest out. */
 
 const id = z.uuid();
 const name = z.string().trim().min(1, 'Enter a name').max(60);
@@ -14,6 +14,22 @@ export const voiceSchema = z.object({
   pitch: z.number().min(0.5).max(2),
   rate: z.number().min(0.5).max(2),
   volume: z.number().min(0).max(1),
+});
+export const appearanceSchema = z.object({
+  skin: hex,
+  hair: z.enum(HAIR_STYLES),
+  hairColor: hex,
+  outfit: z.enum(OUTFITS),
+  outfitColor: hex,
+  accentColor: hex,
+  trousers: hex,
+  glasses: z.enum(GLASSES),
+  facialHair: z.enum(FACIAL_HAIR),
+  headphones: z.boolean(),
+  height: z.number().min(0.88).max(1.12),
+  build: z.number().min(0.85).max(1.2),
+  /** Left out for an ordinary person. */
+  head: z.enum(HEADS).optional(),
 });
 export const deskStyleSchema = z.object({
   top: z.enum(['oak', 'walnut', 'white', 'black']),
@@ -89,6 +105,16 @@ export const sessionCreateSchema = z.object({
   attachments: files,
 });
 export type SessionCreate = z.input<typeof sessionCreateSchema>;
+
+/** Another tool takes over a conversation. */
+export const switchSchema = z.object({
+  provider: z.string().min(1).max(60),
+  model: z.string().trim().max(120).nullable().default(null),
+  effort: effort.default(null),
+  /** Tell the new tool what was said so far. */
+  bring: z.boolean().default(true),
+});
+export type SwitchInput = z.input<typeof switchSchema>;
 
 /** One session of a tool, by the tool's own id. */
 export const foundSessionSchema = z.object({ provider: z.string().min(1).max(60), id: z.string().min(1).max(200) });
@@ -200,7 +226,11 @@ export const meetingSchema = z.object({
   rounds: z.number().int().min(1).max(4).default(2),
   /** In a council everybody answers on their own, so you can compare what different agents say. */
   kind: z.enum(['talk', 'council']).default('talk'),
+  /** Hides who said what until you have chosen the best answer. */
+  blind: z.boolean().default(false),
 });
+/** The best answer of a council. Null takes the choice back. */
+export const bestSchema = z.object({ employeeId: id.nullable() });
 
 export const providerConfigSchema = z.object({
   /** null removes the stored key. */

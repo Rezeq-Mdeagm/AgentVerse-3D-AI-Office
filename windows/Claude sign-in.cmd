@@ -1,7 +1,7 @@
 @echo off
 setlocal
 title Claude sign-in for AgentVerse
-rem Signs you in to Claude Code, which AgentVerse uses for everybody who runs on Claude Agent.
+rem Signs you in to Claude Code, which AgentVerse uses for everybody who runs on it.
 rem You sign in on Anthropic's own page in your browser. This file never sees your password.
 
 set "APP=%USERPROFILE%\AgentVerse"

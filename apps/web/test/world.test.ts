@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { STARTER_ROOMS, deskCapacity, isOpen, suggestSpot, type Room } from '@agentverse/shared';
-import { COUNTERS, planWorld, type CounterUse, type WorldPlan } from '../src/game/world/plan.ts';
+import { COUNTERS, STARTER_ROOMS, deskCapacity, isOpen, suggestSpot, type Room } from '@agentverse/shared';
+import { planWorld, type CounterUse, type WorldPlan } from '../src/game/world/plan.ts';
 
 const start: Room[] = STARTER_ROOMS.map((r, i) => ({ ...r, id: `r${i}`, floorId: 'ground', departmentId: null, projectId: null }));
 /** Rooms for folders, where the office itself would put them. */
@@ -13,7 +13,7 @@ function withFolders(rooms: Room[], n: number, w = 10, d = 9): Room[] {
   }
   return all;
 }
-const leads: CounterUse[] = Array.from({ length: COUNTERS }, (_, index) => ({ index, text: `Tool ${index}`, color: '#7a5bb0', ...(index === COUNTERS - 1 ? { free: true } : {}) }));
+const leads: CounterUse[] = Array.from({ length: COUNTERS }, (_, index) => ({ index, text: `Tool ${index}`, color: '#7a5bb0', tool: null, ...(index === COUNTERS - 1 ? { free: true } : {}) }));
 
 /** Everything in this office can be reached on foot, from where you step out of the elevator. */
 function reachable(w: WorldPlan): void {
@@ -51,6 +51,20 @@ describe('the generated office', () => {
   });
   it('gives a meeting room enough seats', () => {
     expect(w.spots.filter((s) => s.use === 'meeting').length).toBeGreaterThanOrEqual(8);
+  });
+  it('hangs the name of the company and the live board where you come in, and the board can be reached', () => {
+    expect(w.murals).toHaveLength(1);
+    const boards = w.screens.filter((s) => s.kind === 'lobby'), scores = w.usables.filter((u) => u.use === 'scores');
+    expect(boards).toHaveLength(1);
+    expect(scores).toHaveLength(1);
+    expect(w.nav.path(w.spawn, scores[0]!)).not.toBeNull();
+    // Both hang on walls that sink when they are in the way, and go with them.
+    for (const x of [w.murals[0]!, boards[0]!]) expect(w.groups[x.group!], 'hangs on a wall').toBeDefined();
+  });
+  it('has a machine to play at in the recreation room', () => {
+    const machine = w.usables.find((u) => u.use === 'arcade');
+    expect(machine).toBeDefined();
+    expect(w.nav.path(w.spawn, machine!)).not.toBeNull();
   });
   it('builds floors without a front desk, even empty ones, around an elevator', () => {
     for (const up of [withFolders([], 5).map((r) => ({ ...r, floorId: 'up' })), []]) {

@@ -78,10 +78,10 @@ function withIndex(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return g;
 }
 
-/** A flat outline given some thickness, from z = 0 towards the front. */
-export function slab(outline: [number, number][], depth: number, l: Look = {}): THREE.BufferGeometry {
-  const shape = new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y)));
-  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
+/** A flat outline given some thickness, from z = 0 towards the front. `bevel` makes it puffy: it grows by that much on all sides. */
+export function slab(outline: [number, number][], depth: number, l: Look & { bevel?: number } = {}): THREE.BufferGeometry {
+  const shape = new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y))), b = l.bevel ?? 0;
+  const g = new THREE.ExtrudeGeometry(shape, b ? { depth, bevelEnabled: true, bevelSize: b, bevelThickness: b, bevelSegments: segs(4, 1) } : { depth, bevelEnabled: false });
   return finish(g.index ? g : withIndex(g), l);
 }
 

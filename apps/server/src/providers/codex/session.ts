@@ -38,7 +38,7 @@ const toUsage = (t: Params, before: Params | null): Usage => {
 /** What went wrong, and what you can do about it. */
 export function explainCodex(e: { message?: string; codexErrorInfo?: unknown } | null | undefined): string {
   const text = e?.message ?? 'Codex stopped with an error.', kind = typeof e?.codexErrorInfo === 'string' ? e.codexErrorInfo : '';
-  if (kind === 'unauthorized' || /401|not logged in|login/i.test(text)) return `${text} Sign in to Codex again, in the settings under Tools and keys.`;
+  if (kind === 'unauthorized' || /401|not logged in|login/i.test(text)) return `${text} Sign in to Codex again, in the settings under Your AIs.`;
   if (kind === 'contextWindowExceeded') return `${text} Make room with "Sum up", or start a new session.`;
   return text;
 }

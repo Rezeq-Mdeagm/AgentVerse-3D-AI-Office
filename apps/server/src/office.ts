@@ -14,6 +14,7 @@ import type { Log } from './lib/log.ts';
 import { errorMessage } from './lib/errors.ts';
 import { Artifacts } from './orchestration/artifacts.ts';
 import { Attachments } from './orchestration/attachments.ts';
+import { Handover } from './orchestration/handover.ts';
 import { Library } from './orchestration/library.ts';
 import { Meetings } from './orchestration/meetings.ts';
 import { Notifications } from './orchestration/notifications.ts';
@@ -39,6 +40,7 @@ export interface Office {
   artifacts: Artifacts;
   attachments: Attachments;
   library: Library;
+  handover: Handover;
   meetings: Meetings;
   notifications: Notifications;
   planner: Planner;
@@ -87,11 +89,12 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
   const artifacts = new Artifacts(store, live, config.dataDir, log);
   const attachments = new Attachments(store, config.dataDir);
   const library = new Library({ store, bus: live, people, sessions, registry, settings, dataDir: config.dataDir, log });
+  const handover = new Handover({ store, bus: live, registry, people, sessions, library });
   const tasks = new TaskBoard({ store, bus: live, sessions, notify: notifications, settings, attachments, log });
   const meetings = new Meetings(store, live, sessions, people, (id) => tasks.pump(id), log);
   const view = async () => {
     const [employees, projects, departments, rooms] = await Promise.all([people.employees(), store.projects.where(''), store.departments.where(''), store.rooms.where('')]);
-    return { employees, projects, departments, rooms };
+    return { employees, projects, departments, rooms, ready: registry.ids().filter((id) => registry.isReady(id)) };
   };
   const planner = new Planner({ registry, people, tasks, sessions, meetings, view, log });
 
@@ -156,7 +159,7 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
 
   let leading = false, stopped = false;
   const office: Office = {
-    relay: bus, leads: () => leading, config, db, log, store, live, auth, secrets, registry, sessions, people, tasks, artifacts, attachments, library, meetings, notifications, planner, jobs, settings,
+    relay: bus, leads: () => leading, config, db, log, store, live, auth, secrets, registry, sessions, people, tasks, artifacts, attachments, library, handover, meetings, notifications, planner, jobs, settings,
 
     async saveSettings(p) {
       company = { ...company, ...p };
@@ -239,6 +242,7 @@ export async function createOffice(config: Config, db: Db, log: Log): Promise<Of
       };
       library.open = !(await auth.needsSetup());
       if (library.open) await people.lobby();
+      await people.freshenLeads();
       await jobs.repeat('idle-check', 60_000, checkIdle);
       await jobs.repeat('budget-check', 60_000, checkBudget);
       await jobs.repeat('provider-check', 15 * 60_000, () => registry.checkAll());

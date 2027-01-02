@@ -1,8 +1,9 @@
 import {
-  DOOR_HEIGHT, DOOR_WIDTH, WALL_HEIGHT, WALL_THICKNESS, deskSlots, doorOf, footprint, hashString, isOpen, roomFrame, seatOf, seededRandom, spawnPoint,
+  DOOR_HEIGHT, DOOR_WIDTH, WALL_HEIGHT, WALL_THICKNESS, counterAt, deskSlots, doorOf, footprint, hashString, isOpen, roomFrame, seatOf, seededRandom, spawnPoint,
   type Placement, type Rect, type Room,
 } from '@agentverse/shared';
 import type { Action } from '../character/pose.ts';
+import { mix } from '../kit/geo.ts';
 import { PROPS, type PropType } from './props.ts';
 import { NavGrid } from './nav.ts';
 
@@ -68,7 +69,7 @@ export interface Usable {
   x: number;
   z: number;
   reach: number;
-  use: 'coffee' | 'sit' | 'arcade' | 'pingpong' | 'cooler' | 'fridge' | 'whiteboard' | 'ceo-desk' | 'ceo-screens' | 'meeting' | 'elevator' | 'printer' | 'books' | 'connect';
+  use: 'coffee' | 'sit' | 'arcade' | 'pingpong' | 'cooler' | 'fridge' | 'whiteboard' | 'ceo-desk' | 'ceo-screens' | 'meeting' | 'elevator' | 'printer' | 'books' | 'connect' | 'scores' | 'cat';
   roomId: string | null;
   spotId?: string;
 }
@@ -95,6 +96,8 @@ export interface CounterUse {
   index: number;
   text: string;
   color: string;
+  /** Whose crest is on the sign. */
+  tool: string | null;
   /** Nobody is here yet: this is where you connect another tool. */
   free?: boolean;
 }
@@ -105,10 +108,12 @@ export interface Counter extends CounterUse {
   z: number;
   yaw: number;
   stand: Placement;
+  /** The lit sign at its near end, which can be read from both ways in. */
+  sign: Placement;
 }
-/** Big screens on the walls of the CEO office and the meeting rooms. */
+/** Big screens on the walls of the CEO office, the meeting rooms and the front desk. */
 export interface WallScreen {
-  kind: 'overview' | 'projects' | 'activity' | 'meeting';
+  kind: 'overview' | 'projects' | 'activity' | 'meeting' | 'lobby';
   roomId: string;
   x: number;
   y: number;
@@ -118,6 +123,18 @@ export interface WallScreen {
   h: number;
   /** Monitors on a desk have their own case already. */
   bare?: boolean;
+  /** The wall that it hangs on, if you can be on both sides of it. The screen goes when the wall sinks. */
+  group?: number;
+}
+/** Lettering on a wall: the name of the company and the AIs that work here. */
+export interface Mural {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  w: number;
+  h: number;
+  group: number;
 }
 
 export interface WorldPlan {
@@ -134,6 +151,7 @@ export interface WorldPlan {
   usables: Usable[];
   desks: DeskPlace[];
   screens: WallScreen[];
+  murals: Mural[];
   counters: Counter[];
   meetingTables: { roomId: string; x: number; z: number; yaw: number; w: number; d: number }[];
   spawn: Placement;
@@ -142,7 +160,9 @@ export interface WorldPlan {
 
 const T = WALL_THICKNESS;
 const SILL = 0.86, HEAD = 2.34;
-const PAINT = '#eceff3', FRAME = '#2a3346';
+const PAINT = '#f3f0ea', SKIRT = '#fdfcf9', FRAME = '#2a3346';
+/** The walls that you see first. */
+const NAVY = '#26396b';
 
 interface Edge {
   axis: 'x' | 'z';
@@ -231,6 +251,7 @@ function wallRun(run: { a: number; b: number; outer: boolean; front: Room | null
       put('frame', ga, gb, y0, y0 + 0.045, FRAME, 0.1);
       put('frame', ga, gb, y1 - 0.045, y1, FRAME, 0.1);
     } else put('wall', a, b, 0, WALL_HEIGHT, PAINT);
+    put('wall', a, b, 0, 0.09, SKIRT, T + 0.036);
   };
   let s = run.a;
   holes.forEach((d, i) => {
@@ -249,13 +270,44 @@ function wallRun(run: { a: number; b: number; outer: boolean; front: Room | null
 /** Lays out one floor. */
 export function planWorld(rooms: Room[], floorId: string | null = rooms[0]?.floorId ?? null, desk: CounterUse[] = []): WorldPlan {
   const foot = footprint(rooms);
-  const plan: WorldPlan = { floorId, foot, rooms, walls: [], groups: [], doors: [], signs: [], props: [], solids: [], spots: [], usables: [], desks: [], screens: [], counters: [], meetingTables: [], spawn: spawnPoint(rooms), nav: null as never };
-  buildWalls(rooms.filter((r) => !isOpen(r)), foot, plan);
+  const plan: WorldPlan = { floorId, foot, rooms, walls: [], groups: [], doors: [], signs: [], props: [], solids: [], spots: [], usables: [], desks: [], screens: [], murals: [], counters: [], meetingTables: [], spawn: spawnPoint(rooms), nav: null as never };
+  const closed = rooms.filter((r) => !isOpen(r));
+  buildWalls(closed, foot, plan);
+  // One wall of every room wears its colour: the one on the right when you come in, or the one with your screens.
+  for (const r of closed) {
+    const { U, V, at } = roomFrame(r), u = r.kind === 'ceo' ? 0 : U;
+    for (const s of sidesOf(plan, at(u, 0), at(u, V))) paint(plan, s, at(U / 2, V / 2), mix(PAINT, r.color, r.kind === 'ceo' ? 0.92 : 0.86));
+  }
   for (const r of rooms) furnish(r, plan, desk);
   furnishHall(rooms, plan);
   piers(plan);
   plan.nav = new NavGrid(foot, plan.solids);
   return plan;
+}
+
+/** A stretch of wall along the line from one point to another. */
+interface Side {
+  group: number;
+  alongX: boolean;
+  at: number;
+  a: number;
+  b: number;
+  windows: boolean;
+}
+/** The walls on a line that can be painted: all but those with a door. */
+function sidesOf(plan: WorldPlan, p: { x: number; z: number }, q: { x: number; z: number }): Side[] {
+  const alongX = Math.abs(p.z - q.z) < 0.01, at = alongX ? p.z : p.x;
+  const a = (alongX ? Math.min(p.x, q.x) : Math.min(p.z, q.z)) + T / 2, b = (alongX ? Math.max(p.x, q.x) : Math.max(p.z, q.z)) - T / 2;
+  return plan.groups.flatMap((g, group): Side[] => {
+    if (Math.abs(g.az - g.bz) < 0.01 !== alongX || Math.abs((alongX ? g.az : g.ax) - at) > 0.02 || plan.doors.some((d) => d.group === group)) return [];
+    const s0 = Math.max(a, alongX ? g.ax : g.az), s1 = Math.min(b, alongX ? g.bx : g.bz);
+    return s1 - s0 > 0.3 ? [{ group, alongX, at, a: s0, b: s1, windows: plan.walls.some((w) => w.group === group && w.kind === 'glass') }] : [];
+  });
+}
+/** A coat of paint on the side that faces `from`. Where there are windows, only below them. */
+function paint(plan: WorldPlan, s: Side, from: { x: number; z: number }, color: string): void {
+  const side = Math.sign((s.alongX ? from.z : from.x) - s.at), off = s.at + side * (T / 2 + 0.003), c = (s.a + s.b) / 2, h = s.windows ? SILL : WALL_HEIGHT;
+  plan.walls.push({ kind: 'wall', x: s.alongX ? c : off, y: h / 2, z: s.alongX ? off : c, w: s.alongX ? s.b - s.a : 0.006, h, d: s.alongX ? 0.006 : s.b - s.a, color, group: s.group });
 }
 
 /** How much wall each of these needs behind it, so nothing hangs on a window. */
@@ -500,26 +552,25 @@ function furnish(r: Room, plan: WorldPlan, desk: CounterUse[]): void {
 }
 
 /** How many tools can have a lead at the front desk, and how far apart they stand. */
-export const COUNTERS = 10;
-const COUNTER_PITCH = 2.75;
-/** Counters in one column on each side. Further ones go into a second column, further out. */
-const PER_COLUMN = 6;
+/** With more counters than this, they also stand in the corners. */
+const ROOMY = 12;
 
 /** The front desk: counters on both sides of the way in, and places to sit in the corners behind them. */
 function furnishLobby(r: Room, plan: WorldPlan, t: ReturnType<typeof tools>, desk: CounterUse[]): void {
   const { U, V, at, put, spot, usable, toRight, toLeft, toFar, toDoor } = t;
-  const cu = U / 2, first = V - 4.7;
+  const cu = U / 2;
   for (const c of desk) {
-    const column = Math.floor(c.index / PER_COLUMN), row = Math.floor((c.index % PER_COLUMN) / 2);
-    const side = c.index % 2 ? -1 : 1, v = first - row * COUNTER_PITCH, u = cu + side * (2.85 + column * 2.35), yaw = side > 0 ? toLeft : toRight;
-    if (v < 1 || c.index >= COUNTERS || u < 1.2 || u > U - 1.2) continue;
-    plan.counters.push({ ...c, roomId: r.id, ...at(u, v), yaw, stand: { ...at(u + side * 0.52, v), yaw } });
+    const place = counterAt(r, c.index);
+    if (!place) continue;
+    const { u, v, side, x, z } = place, yaw = side > 0 ? toLeft : toRight;
+    plan.counters.push({ ...c, roomId: r.id, x, z, yaw, stand: { ...at(u + side * 0.52, v), yaw }, sign: { ...at(u + side * 0.06, v + 0.8), yaw: toFar } });
     put('helpdesk', u, v, yaw, { tint: c.color });
     if (c.free) usable('connect', c.text, u - side * 0.35, v, 1.5);
   }
   put('rug', cu, V - 5.4, toFar + Math.PI / 2, { tint: '#8fa6c6', scale: 1.15 });
-  // Only where the lobby is deep enough do the corners stay free behind the counters.
-  for (const side of [1, -1] as const) {
+  // The corners are for sitting down, unless there are so many tools that their counters stand there too.
+  const crowded = desk.some((c) => c.index >= ROOMY);
+  for (const side of crowded ? [] : ([1, -1] as const)) {
     const u = cu + side * 7.6, inner = side > 0 ? toLeft : toRight, along = V * 0.42;
     if (u < 1.6 || u > U - 1.6) continue;
     put('rug', u, along, toFar, { tint: side > 0 ? '#c98f6a' : '#7fae9a' });
@@ -538,6 +589,19 @@ function furnishLobby(r: Room, plan: WorldPlan, t: ReturnType<typeof tools>, des
     put('plantTall', cu + side * 1.75, V - 0.55, side);
     put('plantSnake', cu + side * 4.9, V - 0.5, side);
   }
+  // The walls next to the way into the hall are the first thing you see: one says where you are, the other one what is going on.
+  const walls = sidesOf(plan, at(0, 0), at(U, 0)).filter((s) => !s.windows && s.b - s.a > 3.4), inside = at(cu, V / 2);
+  walls.forEach((s, i) => {
+    paint(plan, s, inside, NAVY);
+    const c = (s.a + s.b) / 2, off = s.at + Math.sign((s.alongX ? inside.z : inside.x) - s.at) * (T / 2 + 0.03), pos = s.alongX ? { x: c, z: off } : { x: off, z: c };
+    // With only one such wall, what is going on matters more.
+    if (i === 0 && walls.length > 1) plan.murals.push({ ...pos, y: 1.66, yaw: toFar, w: Math.min(8, s.b - s.a - 0.5), h: 2.1, group: s.group });
+    else if (i < 2) {
+      const wide = Math.min(4.3, s.b - s.a - 0.8);
+      plan.screens.push({ kind: 'lobby', roomId: r.id, ...pos, y: 1.72, yaw: toFar, w: wide, h: wide * 0.46, group: s.group });
+      plan.usables.push({ id: `${r.id}:scores`, label: 'Look at the scoreboard', key: 'E', x: pos.x + Math.sin(toFar) * 0.7, z: pos.z + Math.cos(toFar) * 0.7, reach: 1.6, use: 'scores', roomId: r.id });
+    }
+  });
   put('waterCooler', cu + 2.6, V - 0.28, toDoor);
   const w = spot('cooler', cu + 2.6, V - 1.0, toFar, { action: 'drink' });
   usable('cooler', 'Get some water', cu + 2.6, V - 0.7, 1.1, w.id);

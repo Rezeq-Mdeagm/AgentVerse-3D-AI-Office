@@ -2,13 +2,13 @@
 
 [![CI](https://github.com/Rezeq-Mdeagm/AgentVerse-3D-AI-Office/actions/workflows/ci.yml/badge.svg)](https://github.com/Rezeq-Mdeagm/AgentVerse-3D-AI-Office/actions/workflows/ci.yml)
 
-A 3D office for the AI agents on your computer. Every session of Claude Code or Codex sits at a desk, in the room of its folder. Walk up to one, read what was said and go on from there. At the front desk stands one lead for every tool you have connected. You can chat with them, and they call the others.
+A 3D office for the AI agents on your computer. Claude, ChatGPT, Gemini, Copilot, Grok, DeepSeek, Mistral, OpenCode, Qwen and models on your own computer stand at the front desk, each with a face and a sign of their own. Chat with them, and they call the others. Every session of Claude Code or Codex sits at a desk, in the room of its folder. Walk up to one, read what was said and go on from there, with the same AI or with another one.
 
-![The front desk, with one lead for every connected tool](docs/images/front-desk.webp)
+![The front desk, with somebody for every connected AI](docs/images/front-desk.webp)
 
 The agents run on your own server, not in the browser. Close the tab and they go on working. Open it again and everything that happened is there.
 
-**On this page:** [Start](#start) · [What stands for what](#what-stands-for-what) · [Connect your AI tools](#connect-your-ai-tools) · [Talk to people](#talk-to-people) · [Permission and control](#permission-and-control) · [Tasks, projects and teamwork](#tasks-projects-and-teamwork) · [Hire people](#hire-people) · [Your sessions](#your-sessions) · [The office](#the-office) · [The phone](#the-phone) · [The dashboard](#the-dashboard) · [Voice and sound](#voice-and-sound) · [Settings](#settings) · [Keys](#keys) · [What has been tried](#what-has-been-tried) · [Before you rely on it](#before-you-rely-on-it) · [Other ways to run it](#other-ways-to-run-it) · [Working on the code](#working-on-the-code)
+**On this page:** [Start](#start) · [What stands for what](#what-stands-for-what) · [Connect your AIs](#connect-your-ais) · [Who is who](#who-is-who) · [Talk to people](#talk-to-people) · [Switch the AI](#switch-the-ai) · [Permission and control](#permission-and-control) · [Tasks, projects and teamwork](#tasks-projects-and-teamwork) · [Hire people](#hire-people) · [Your sessions](#your-sessions) · [The office](#the-office) · [The phone](#the-phone) · [The dashboard](#the-dashboard) · [Voice and sound](#voice-and-sound) · [Settings](#settings) · [Keys](#keys) · [What has been tried](#what-has-been-tried) · [Before you rely on it](#before-you-rely-on-it) · [Other ways to run it](#other-ways-to-run-it) · [Working on the code](#working-on-the-code)
 
 ## Start
 
@@ -33,43 +33,57 @@ Open <http://localhost:4300>, create your account and walk in. If you have used 
 | --- | --- |
 | A room with the name of a folder | A folder on your computer in which agents have worked |
 | Somebody at a desk in it | One session in that folder, with everything said so far |
-| Somebody at the front desk | A tool you connected, such as Claude Code or Codex. Chat about anything. They see your sessions, start new ones, hire people and hand work to them |
+| Somebody at the front desk | An AI you connected, such as Claude or ChatGPT. Chat about anything. They see your sessions, start new ones, hire people and hand work to them |
 | An employee with a job title | An agent with instructions of its own, whom you hired |
 | Somebody with a tablet next to a desk | A subagent that works for that person right now. When there are many, the others are sticky notes on the screens |
 | Two people talking, or on the phone | One agent asks another or hands over work, in the words that were really written. Next door they walk over, on other floors they call |
 | A small gadget with eyes at the shoulder | The tool in use: a pencil writes files, a terminal runs commands, a book reads, a magnifying glass searches, a globe is the web, a flask runs tests |
 | A light between two phones | Your message or decision on its way, or a request for you |
 | A paper plane | A file, or work for somebody on another floor |
+| The office cat | It sits down next to whoever has waited longest for you |
 | Another floor | Room for more rooms. New ones are built when the lower floors are full, or when you add one |
 
 Nobody is made up. If there is nobody in a room, nothing has happened in that folder.
 
 ![The ground floor from above, with a room for every folder](docs/images/above.webp)
 
-## Connect your AI tools
+## Connect your AIs
 
-Open **Settings, Tools and keys**. Every tool there shows whether it is ready, what to do when it is not, and what it can do. Each one that is ready gets a lead at the front desk. You need only one of them, and you can connect as many as you like.
+Open **Settings, Your AIs**, or walk up to the free counter at the front desk. Every AI has a card there. It says what it is good for and how you can connect it, installs what is missing where that is possible, opens the page for signing in, and tells you what is left to do. You need only one of them, and you can connect as many as you like. Each one that is ready gets somebody at the front desk.
 
-![The tools in the settings](docs/images/tools.webp)
+![Your AIs, each with a face and a badge of its own](docs/images/ais.webp)
 
-| Tool | How to connect it | Your own sessions |
+| AI | With your own account | With an API key |
 | --- | --- | --- |
-| **Claude Agent** | Run `npm run claude` and type `/login`. On Windows double-click **Claude sign-in** in the folder `windows`. It needs a paid Claude plan or a Console account. An Anthropic API key works too | All sessions of Claude Code on this computer, from the terminal, the editor and the desktop app |
-| **Codex** | Two buttons: one installs it (about 500 MB), one signs you in with your ChatGPT account. A Codex you already have is used as it is, from version 0.180 | All sessions of Codex on this computer |
-| **Claude API** | An [Anthropic API key](https://platform.claude.com/settings/keys) | AgentVerse runs the tools itself and keeps the sessions |
-| **OpenAI API** | An [OpenAI API key](https://platform.openai.com/api-keys). It also gives you OpenAI voices and speech recognition | The same |
-| **Gemini API** | A [Gemini API key](https://aistudio.google.com/apikey) | The same |
-| **Gemini CLI** | Install the program and sign in once, or save the Gemini API key in the office | Its conversations go on after a restart |
-| **GitHub Copilot CLI** | Install the program and sign in once | The same |
-| **OpenCode** | Install the program and sign in once | The same |
-| **Another agent (ACP)** | Put the command that starts it in `ACP_COMMAND`, for example `goose acp`, and start the office again | The same |
-| **Other** | The address of a server that speaks the OpenAI protocol, for example Ollama, LM Studio, vLLM, OpenRouter or Groq, and a key if it wants one | AgentVerse runs the tools itself and keeps the sessions |
+| **Claude** | **Claude Code.** Run `npm run claude` and type `/login`. On Windows double-click **Claude sign-in** in the folder `windows`. It needs a paid Claude plan or a Console account | [Claude API](https://platform.claude.com/settings/keys) |
+| **ChatGPT** | **Codex.** Two buttons: one installs it, one signs you in with your ChatGPT account | [OpenAI API](https://platform.openai.com/api-keys). It also gives you OpenAI voices and speech recognition |
+| **Gemini** | **Antigravity**, with your Google account, also a free one. Install it with the command on its card, then press **Sign in with Google** | [Gemini API](https://aistudio.google.com/apikey). The same key opens **Gemini CLI** |
+| **Copilot** | **GitHub Copilot.** Two buttons: install, and sign in with your GitHub account | |
+| **OpenCode** | One button installs it. It brings free models along, so you can start without any account | |
+| **Grok** | **Grok Build.** Two buttons: install, and sign in with your Grok account | [Grok API](https://console.x.ai). The same key opens Grok Build |
+| **DeepSeek** | | [DeepSeek API](https://platform.deepseek.com/api_keys) |
+| **Mistral** | | [Mistral API](https://console.mistral.ai/api-keys) |
+| **OpenRouter** | | [One key](https://openrouter.ai/settings/keys) for hundreds of models from almost every maker |
+| **Qwen** | **Qwen Code.** One button installs it. Connect a model with `/auth` in a terminal | |
+| **Ollama** | No account and no key. Open models run on your own computer, and nothing leaves it | |
+| **Something else** | Any program that speaks the Agent Client Protocol, such as Goose, Kimi or Cline: put the command that starts it in `ACP_COMMAND` | Any server that speaks Chat Completions, such as LM Studio, vLLM or Groq: enter its address |
+
+**All sessions of Claude Code and Codex on this computer appear by themselves**, from the terminal, the editor and the desktop app. The other AIs have the sessions that you begin in the office, and those go on after a restart.
 
 A key you save in the office is stored encrypted, and only its last characters are ever shown again. Keys can also go into a file called `.env`, see [.env.example](.env.example). The ones you save in the office win.
 
-ChatGPT is in the office through **Codex**, which signs in with your ChatGPT account, or through the **OpenAI API**. Chats on claude.ai, chatgpt.com and gemini.google.com, and sessions that run in the cloud, are not stored on your computer. They cannot be shown here. [More about each tool](docs/AGENTS.md)
+Chats on claude.ai, chatgpt.com and gemini.google.com, and sessions that run in the cloud, are not stored on your computer. They cannot be shown here. [More about each AI](docs/AGENTS.md)
 
-Everyone wears the crest of their tool on their chest and on their name tag. Its colour and outline stand for the family: an arch for Claude, a square for GPT, a shield for Gemini, a pill for Copilot, an octagon for OpenCode, a circle for others. A prompt sign in it means a program on your computer, a bolt means the plain API.
+## Who is who
+
+You can tell the AIs apart from across the room. Each has a character at the front desk, a lit sign above it, and a badge that everybody who works with it wears on the chest, on the name tag and next to every answer.
+
+![Everybody who can stand at the front desk, each with a face and a badge of their own](docs/images/badges.webp)
+
+- **The sign and the colour say which AI it is:** a rising sun for Claude, a speech bubble for ChatGPT, twin stars for Gemini, a plane for Copilot, a planet for Grok, an anchor for DeepSeek, the wind for Mistral, curly braces for OpenCode, a paper lantern for Qwen, a house for Ollama, a signpost for OpenRouter.
+- **The outline says how it runs:** a square is a program on your computer, a circle is a model that is called with a key.
+
+They are drawn for this game. The real logos are trademarks of their makers and are not used.
 
 ## Talk to people
 
@@ -79,10 +93,10 @@ Walk up to somebody and press `E`, or click their name in any list, in the menu 
 
 - **Go on with a session.** Whatever began in a terminal continues here with your next message.
 - **Say what you mean by it.** A message can be an instruction, a question, feedback or a request for a report. A question is answered on the side while the work goes on. You can also let a message interrupt first.
-- **Type as in a terminal.** `/report`, `/stop`, `/compact`, `/model`, `/effort`, `/council` and `/meeting` work in every chat. Commands the office does not know go to the agent unchanged.
+- **Type as in a terminal.** `/report`, `/stop`, `/compact`, `/ai`, `/model`, `/effort`, `/council` and `/meeting` work in every chat. Commands the office does not know go to the agent unchanged.
 - **Name a file with `@`.** You get a list of the files in that person's folder.
 - **Give them files.** Attach them, drag them in, paste a screenshot, or drop files on somebody in the office. Up to 30 MB each.
-- **Choose model, effort and permission** right under the message box.
+- **Choose model, effort and permission** right under the message box, or [another AI](#switch-the-ai).
 - **See how full the conversation is.** **Sum up** makes it shorter when it gets long.
 - **Try again, or let them go on,** when an answer broke off.
 - **Read less.** The work between two messages folds into one line, which you can open. Notes of subagents have their own place.
@@ -93,6 +107,14 @@ What you typed and did not send is still there when you come back.
 **Five screens per person.** Press `F` for live activity, code and terminal, timeline, deliverables and progress. They show what the agent really reports. Thoughts are the summaries the provider shares, not hidden reasoning. Progress counts the steps of the agent's own plan, never a made-up percentage. An agent that writes no plan has nothing to show there.
 
 ![The five screens of somebody at work](docs/images/screens.webp)
+
+## Switch the AI
+
+![Choosing another AI in the middle of a conversation](docs/images/switch.webp)
+
+Every conversation has a button that says what it runs on. Press it, choose another AI or another model, and go on. The new one is told what was said and done so far, so you do not have to repeat yourself, and it works in the same folder. The old session stays where it was, and you can go back to it. `/ai gemini` does the same from the message box.
+
+Somebody you hired keeps their name, their job and their desk, and only thinks with another AI from then on.
 
 ## Permission and control
 
@@ -125,9 +147,9 @@ You can interrupt, pause, resume, redirect, reprioritise and cancel. Stopping a 
 
 ![A web page that somebody handed in, ready for your review](docs/images/review.webp)
 
-**Ask a council.** Put one question to two to eight people at once, for example Claude, Codex and Gemini. Each answers on its own, the answers stand side by side, and one click lets whoever had the best one do it.
+**Ask a council.** Put one question to two to eight people at once, for example Claude, ChatGPT and Gemini. Each answers on its own, the answers stand side by side, and one click lets whoever had the best one do it. With **Blind comparison** you choose the best answer before you see who wrote it. The page **Meetings** counts whose answers you liked best, and so does a board on the wall next to the front desk.
 
-![Three answers to one question](docs/images/council.webp)
+![Three answers to one question, and which one was the best](docs/images/council.webp)
 
 **Hold a meeting.** People come to the meeting room and speak in turn, for one to four rounds. Everyone hears what the others said, and the first one sums it up at the end.
 
@@ -163,7 +185,7 @@ What happens to them:
 
 ![The office in first person](docs/images/first-person.webp)
 
-**Move the walls.** The page **Rooms** has a plan you can drag around, with undo. Add floors, team rooms, private offices, meeting rooms, a kitchen, a lounge or a recreation room, and give each a name and a colour.
+**Move the walls.** The page **Rooms** has a plan you can drag around, with undo. Every desk and counter on it shows who works there and on which AI. Add floors, team rooms, private offices, meeting rooms, a kitchen, a lounge or a recreation room, and give each a name and a colour.
 
 ![The plan of a floor](docs/images/rooms.webp)
 
@@ -171,7 +193,17 @@ What happens to them:
 
 ![The front desk in the evening](docs/images/evening.webp)
 
-**Use what stands around.** Coffee machine, water cooler, fridge, sofas, arcade machine, ping-pong table, printer and bookshelf. The whiteboard opens your tasks, and the screens at your own desk show the company.
+**The sky shows how the work goes.** It is clear while all is well, clouds come up when somebody waits for you, it rains after something broke, and a rainbow appears once it is mended. You can also have it always clear, raining or snowing.
+
+**Use what stands around.** Coffee machine, water cooler, fridge, sofas, ping-pong table, printer and bookshelf. The whiteboard opens your tasks, and the screens at your own desk show the company.
+
+**Wait with a game.** The arcade machine in the recreation room has **Bug hunt**. Any AI can be the one who catches the bugs, each with its own best score. A yellow strip tells you when an agent needs you.
+
+**Take photos.** `C` puts a camera in your hands. Fly wherever you want, press **Say cheese** and everybody turns to you, choose a look, and save the picture, as a postcard too. Your AIs are on it with their badges.
+
+![The camera, with everybody waving](docs/images/photo.webp)
+
+**Badges.** There are sixteen small ones to find. The first six are a tour: they lead you to the things worth trying first.
 
 **Nonsense.** Press `E` and pick from the wheel: high five, fist bump, handshake, a pat on the back, coffee, applause, a wave, a slap, a paper ball, a spin on the chair, a dance. You see your hand land, and they answer in their own way, with one of five kinds of humour. `G` does the last one again. All of it stays in the game. The agent never hears of it.
 
@@ -196,7 +228,7 @@ No 3D needed. The dashboard at `/desk` can do everything the office can, on a re
 | **Tasks**, **Projects** | The board, and the folders people work in |
 | **Review** | Everything that was handed in |
 | **Activity** | What happened, in order |
-| **Meetings** | Meetings and councils, with every word |
+| **Meetings** | Meetings and councils with every word, and whose answers you liked best |
 | **Usage** | Tokens and estimated cost by day, by person and by AI, and the longest tasks |
 | **Rooms** | The plan of the office |
 | **Settings** | Everything below |
@@ -213,12 +245,12 @@ Office sounds, effects, voices and music each have their own volume, and so has 
 
 | Part | What you can set |
 | --- | --- |
-| **Tools and keys** | Connect the AIs, see how much of a plan is used, and what each one can do |
+| **Your AIs** | Connect them, see how much of a plan is used, and what each one can do |
 | **Sessions** | Which sessions get a desk by themselves, and how many |
 | **Company** | The name, whether handing work over needs your yes, whether only approved files are shared, what happens after a restart, a monthly budget with a notice at 80 and 100 percent, and when to tell you that somebody has nothing to do |
-| **Graphics** | Low, Medium, High or Ultra, simpler by itself when it stutters, walls, time of day, names, light or dark |
+| **Graphics** | Low, Medium, High or Ultra, simpler by itself when it stutters, walls, time of day, weather, names, the cat, light or dark |
 | **Sound and voice** | All of the above |
-| **Controls** | Every key, mouse speed, first or third person |
+| **Controls** | Every key, mouse speed, first or third person, how the camera follows you |
 | **Accounts** | Other people for this office: an owner may do everything, a manager works with the agents but cannot change keys, a viewer only looks |
 | **You** | Your looks, your alerts and your password |
 
@@ -236,6 +268,7 @@ Office sounds, effects, voices and music each have their own volume, and so has 
 | `M` | See the office from above |
 | `V` | First person on or off |
 | `P` | Take out your phone |
+| `C` | Take out the camera |
 | `Esc` | Close something, or open the menu |
 
 All keys can be changed. On a phone there is a stick for walking.
@@ -244,13 +277,14 @@ All keys can be changed. On a phone there is a stick for walking.
 
 The tests start the real AgentVerse, the real Claude Code and the real Codex, but the model behind them is a stand-in with fixed answers, so that they cost nothing and always run the same way. This is what that means for each tool:
 
-| Tool | Tested with | Not tried yet |
+| AI | Tested with | Not tried yet |
 | --- | --- | --- |
-| **Claude Agent** | The real Claude Code, with a stand-in for the model | |
-| **Codex** | The real Codex, with a stand-in for the model | |
-| **Claude API**, **OpenAI API**, **Gemini API**, **Other** | A stand-in server that speaks the same protocol | A real key |
+| **Claude Code** | The real program, with a stand-in for the model | |
+| **Codex** | The real program, with a stand-in for the model | |
+| **Gemini CLI**, **GitHub Copilot**, **OpenCode**, **Qwen Code** | The tests use a stand-in program that speaks the same protocol. The real programs were tried by hand, from the first hello to a restart, with a stand-in for the model | Signing in with a real account |
+| **Antigravity**, **Grok Build**, **Another agent** | A stand-in program that speaks the same protocol | The real program |
+| **Claude API**, **OpenAI API**, **Gemini API**, **Grok API**, **DeepSeek API**, **Mistral API**, **OpenRouter**, **Ollama**, **Another server** | A stand-in server that speaks the same protocol, and that refuses what the real one refuses | A real key |
 | **OpenAI voices and speech recognition** | A stand-in server | A real key |
-| **Gemini CLI**, **GitHub Copilot CLI**, **OpenCode**, **Another agent (ACP)** | A stand-in program that speaks the same protocol | The real program |
 
 The pictures on this page show the real app. The people in them are connected to the same stand-ins, so their words were written for the picture.
 
@@ -259,7 +293,7 @@ The pictures on this page show the real app. The people in them are connected to
 - **Agents act on your computer.** A command that an agent runs can do whatever your own account can do. Start with **Ask before every change** and with folders that are under version control. [Security](docs/SECURITY.md)
 - **Agents cost money, or use up your plan.** The dashboard shows tokens and an estimate from list prices. You can set a monthly budget, after which waiting tasks no longer start. Set a limit with your provider as well, because an estimate is not a bill.
 - **Your sign-ins are for you.** Anthropic does not let products offer a claude.ai login to others without approval. If other people use your office, use an API key.
-- **Memory.** Each person who runs on Claude Agent is a program of its own while they work, and starts at about 150 MB. Sessions that rest need nothing.
+- **Memory.** Each person who runs on Claude Code is a program of its own while they work, and starts at about 150 MB. Sessions that rest need nothing.
 
 ## Other ways to run it
 
@@ -286,8 +320,8 @@ npm run e2e         # one day in the office in a real browser (npx playwright in
 | `packages/shared` | Types and rules both sides use |
 | `e2e` | Browser tests |
 | `windows` | The file that sets up and starts everything on Windows |
-| `docs` | [Architecture](docs/ARCHITECTURE.md), [tools](docs/AGENTS.md), [security](docs/SECURITY.md) |
+| `docs` | [Architecture](docs/ARCHITECTURE.md), [the AIs](docs/AGENTS.md), [security](docs/SECURITY.md) |
 
-To support another kind of agent, write one adapter. [How that works](docs/ARCHITECTURE.md#adding-a-tool)
+Another program that speaks the Agent Client Protocol, or another server that speaks Chat Completions, is one entry in a list. Everything else is one adapter. [How that works](docs/ARCHITECTURE.md#adding-a-tool)
 
-AgentVerse is an independent project. It is not made or endorsed by Anthropic, OpenAI, Google or GitHub. Their names say which tool somebody stands for, and the leads' heads are drawn for this game.
+AgentVerse is an independent project. It is not made or endorsed by Anthropic, OpenAI, Google, GitHub, xAI, DeepSeek, Mistral, Alibaba, OpenRouter, Ollama or the makers of OpenCode. Their names say which AI somebody stands for. The characters and badges are drawn for this game.

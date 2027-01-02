@@ -129,4 +129,8 @@ export const MIGRATIONS: string[][] = [
   [`UPDATE notifications SET body = body::jsonb #>> '{}' WHERE body LIKE '"%"'`],
   /* Councils: several agents answer the same question, each on their own. */
   [`ALTER TABLE meetings ADD COLUMN kind text NOT NULL DEFAULT 'talk'`],
+  /* Another tool can go on with a conversation. */
+  [`ALTER TABLE agent_sessions ADD COLUMN continues uuid REFERENCES agent_sessions(id) ON DELETE SET NULL`],
+  /* You choose the best answer of a council, and the scoreboard counts. */
+  [`ALTER TABLE meetings ADD COLUMN blind boolean NOT NULL DEFAULT false, ADD COLUMN best jsonb`],
 ];

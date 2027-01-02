@@ -39,7 +39,7 @@ export default function SessionsPage() {
     <div className="grid max-w-[74rem] gap-4">
       <div className="flex flex-wrap items-center gap-2" role="search">
         <input type="search" aria-label="Find a session" placeholder="Title, folder, branch, ID or words said" className="field w-80! max-w-full!" value={find} onChange={(e) => setFind(e.target.value)} />
-        {tools.length > 1 && <select aria-label="Tool" className={cx('field w-auto!', tool && 'border-pen!')} value={tool} onChange={(e) => setTool(e.target.value)}><option value="">All tools</option>{tools.map((t) => <option key={t} value={t}>{providers[t]?.label ?? t}</option>)}</select>}
+        {tools.length > 1 && <select aria-label="AI" className={cx('field w-auto!', tool && 'border-pen!')} value={tool} onChange={(e) => setTool(e.target.value)}><option value="">All AIs</option>{tools.map((t) => <option key={t} value={t}>{providers[t]?.label ?? t}</option>)}</select>}
         <span className="text-ink2">{lib ? `${total} ${total === 1 ? 'session' : 'sessions'} in ${lib.folders.length} ${lib.folders.length === 1 ? 'folder' : 'folders'}` : ''}</span>
         {may && (
           <span className="ml-auto flex gap-2">

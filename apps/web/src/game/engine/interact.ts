@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { useOffice } from '../../state/office.ts';
 import { usePrefs } from '../../state/prefs.ts';
 import { floorIdOf, placeText } from '../../state/where.ts';
-import { go, openSettings, toast, useUi } from '../../state/ui.ts';
+import { connectAi, go, toast, useUi } from '../../state/ui.ts';
 import type { Usable } from '../world/plan.ts';
 import { rig } from './camera.ts';
+import { cat, catUsable, petCat } from './cat.ts';
 import { prank, throwPaper } from './fun.ts';
 import { input } from './input.ts';
 import { game, later, shownFloor, sound, useGame, type Target } from './state.ts';
@@ -30,6 +31,8 @@ export function findTarget(): Target | null {
   };
   for (const a of game.actors.values()) consider(a.pos.x, a.pos.z, 2.2, { kind: 'employee', id: a.id }, 0.9);
   for (const u of w.usables) consider(u.x, u.z, u.reach, { kind: 'usable', usable: u }, 0);
+  // Next to somebody who waits for you, the cat is only there to show you who.
+  if (cat.world && cat.mode !== 'walk') consider(cat.pos.x, cat.pos.z, catUsable.reach, { kind: 'usable', usable: catUsable }, cat.with ? -2 : 0.3);
   return best;
 }
 export const sameTarget = (a: Target | null, b: Target | null): boolean => a === b || (!!a && !!b && a.kind === b.kind && (a.kind === 'employee' ? a.id === (b as typeof a).id : a.usable.id === (b as typeof a).usable.id));
@@ -79,8 +82,11 @@ function use(u: Usable): void {
       return;
     }
     case 'arcade':
+      // You stand there and play as long as the game is open.
       sound('arcade', at);
-      p.play('type', 4);
+      p.play('type', 3600);
+      input.release();
+      useUi.setState({ dialog: { kind: 'arcade' } });
       return;
     case 'pingpong':
       sound('pingpong', at);
@@ -94,6 +100,13 @@ function use(u: Usable): void {
       input.release();
       go('desk', 'floor');
       return;
+    case 'cat':
+      petCat();
+      return;
+    case 'scores':
+      input.release();
+      go('desk', 'meetings');
+      return;
     case 'meeting':
       input.release();
       useUi.setState({ dialog: { kind: 'meeting' } });
@@ -104,7 +117,7 @@ function use(u: Usable): void {
       return;
     case 'connect':
       input.release();
-      openSettings('agents');
+      connectAi();
       return;
     case 'printer':
       sound('paper', at);

@@ -71,7 +71,7 @@ export function Gadgets() {
       if (!mesh) continue;
       mesh.count = n[c] ?? 0;
       mesh.visible = mesh.count > 0;
-      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.visible) mesh.instanceMatrix.needsUpdate = true;
     }
   });
   return <>{CATS.map((c) => <instancedMesh key={c} ref={(m) => void (refs.current[c] = m)} args={[SHAPE[c], surfaceMaterial, MOST]} frustumCulled={false} />)}</>;

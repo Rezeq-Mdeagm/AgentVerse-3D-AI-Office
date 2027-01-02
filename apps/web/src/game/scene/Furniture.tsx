@@ -66,6 +66,9 @@ export function Furniture({ plan }: { plan: WorldPlan }) {
 const pad = box(0.98, 0.005, 0.4, { color: '#ffffff', tint: 1, rough: 0.95, r: 0.002, at: [0, 0.743, -0.24] });
 const local = (d: DeskPlace, x: number, z: number): { x: number; z: number } => ({ x: d.desk.x + Math.cos(d.desk.yaw) * x + Math.sin(d.desk.yaw) * z, z: d.desk.z - Math.sin(d.desk.yaw) * x + Math.cos(d.desk.yaw) * z });
 
+/** Stands for a chair that is out of the way. No chair turns this far. */
+const GONE = 1000;
+
 /** Closer than this, desks show every detail. */
 const NEAR = 11;
 
@@ -93,7 +96,7 @@ export function Desks({ plan, detail }: { plan: WorldPlan; detail: number }) {
   }, [plan, styles]);
   useEffect(() => () => made.all.forEach((m) => m.dispose()), [made]);
 
-  const fresh = useRef(true), next = useRef(0);
+  const fresh = useRef(true), next = useRef(0), turned = useRef(new Float32Array(0));
   useEffect(() => void (fresh.current = true), [made]);
   useFrame(() => {
     const cam = game.camera?.position;
@@ -125,13 +128,22 @@ export function Desks({ plan, detail }: { plan: WorldPlan; detail: number }) {
       });
     };
     if (sort) put(made.desks, 'top', ({ d }) => m4.compose(v.set(d.desk.x, 0, d.desk.z), q.setFromAxisAngle(UP, d.desk.yaw), s.set(1, 1, 1)));
-    // Chairs turn with the people in them.
-    put(made.chairs, 'mat', ({ id, d }) => {
+    // Chairs turn with the people in them. As long as all of them stand still, nothing is sent to the graphics card.
+    if (turned.current.length !== made.at.length) turned.current = new Float32Array(made.at.length).fill(NaN);
+    let moved = sort;
+    made.at.forEach(({ id, d }, i) => {
       const a = id ? game.actors.get(id) : undefined;
       const yaw = a?.chair && Math.hypot(a.chair.x - d.seat.x, a.chair.z - d.seat.z) < 0.1 ? a.chair.yaw : d.seat.yaw;
       // While you look at somebody's screens, their chair is not in the way.
-      const k = mode === 'focus' && focus === d.key ? 0.0001 : 1;
-      return m4.compose(v.set(d.seat.x, 0, d.seat.z), q.setFromAxisAngle(UP, yaw), s.set(k, k, k));
+      const now = mode === 'focus' && focus === d.key ? GONE : yaw;
+      if (Math.abs(now - turned.current[i]!) < 0.0005) return;
+      turned.current[i] = now;
+      moved = true;
+    });
+    let n = 0;
+    if (moved) put(made.chairs, 'mat', ({ d }) => {
+      const yaw = turned.current[n++]!, k = yaw === GONE ? 0.0001 : 1;
+      return m4.compose(v.set(d.seat.x, 0, d.seat.z), q.setFromAxisAngle(UP, k < 1 ? 0 : yaw), s.set(k, k, k));
     });
     fresh.current = false;
   });

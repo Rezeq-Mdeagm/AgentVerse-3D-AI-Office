@@ -1,14 +1,23 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { CLOTH_COLORS, DOOR_WIDTH, ROOM_KINDS, checkPlan, deskCapacity, deskSlots, doorOf, footprint, isOpen, roomHasDesks, suggestSpot, type FloorFinish, type Room, type RoomKind, type Side } from '@agentverse/shared';
+import { CLOTH_COLORS, DOOR_WIDTH, ROOM_KINDS, checkPlan, clip, counterAt, crestFor, deskCapacity, deskSlots, doorOf, footprint, isOpen, roomHasDesks, suggestSpot, type FloorFinish, type Room, type RoomKind, type Side } from '@agentverse/shared';
 import { useGame } from '../../game/engine/state.ts';
 import { visitRoom } from '../../state/stage.ts';
 import { floorsOf } from '../../state/where.ts';
 import { api } from '../../net/api.ts';
 import { list, useCanManage, useOffice } from '../../state/office.ts';
 import { ask, attempt, useUi } from '../../state/ui.ts';
+import { CrestArt } from '../crest.tsx';
 import { Swatches } from '../forms.tsx';
 import { Button, Field, IconButton, Slider, cx } from '../kit.tsx';
 import { Note, Pick, useNamed } from '../parts.tsx';
+
+/** The badge of the AI that somebody runs on. It stands upright, whichever way the desk is turned. */
+const Badge = ({ tool, y, size, turned, label }: { tool: string; y: number; size: number; turned: number; label: string }) => (
+  <g transform={`translate(0 ${y}) rotate(${turned}) translate(${-size / 2} ${-size / 2}) scale(${size / 24})`}>
+    <title>{label}</title>
+    <CrestArt tool={tool} />
+  </g>
+);
 
 const SNAP = 0.5;
 const snap = (v: number): number => Math.round(v / SNAP) * SNAP;
@@ -256,12 +265,22 @@ function Drawing({ rooms, pick, bad, may, onPick, onChange }: { rooms: Room[]; p
             <rect x={r.x + 0.12} y={strip} width={r.w - 0.24} height={1.35} fill={r.color} opacity=".92" />
             <text x={r.x + 0.4} y={strip + 0.96} fontSize={size} fontWeight="600" fill="#fff" style={{ fontFamily: 'var(--font-head)' }}>{r.name}</text>
             {deskSlots(r).map((d, i) => {
-              const e = list(people).find((p) => p.roomId === r.id && p.desk === i);
+              const e = list(people).find((p) => p.roomId === r.id && p.desk === i), turned = (d.yaw * 180) / Math.PI;
               return (
-                <g key={i} transform={`translate(${d.x} ${d.z}) rotate(${(-d.yaw * 180) / Math.PI})`}>
-                  <rect x={-0.95} y={-0.42} width={1.9} height={0.85} rx={0.08} fill={e ? '#d2a673' : '#f7f8fa'} stroke="#2a3346" strokeWidth=".05" />
-                  <circle cx={0} cy={-0.85} r={0.32} fill={e ? e.appearance.outfitColor : '#c3cbd8'} />
-                  {e && <text transform={`translate(0 -1.45) rotate(${(d.yaw * 180) / Math.PI})`} textAnchor="middle" dominantBaseline="middle" fontSize=".66" fill="#1d2740">{e.name}</text>}
+                <g key={i} transform={`translate(${d.x} ${d.z}) rotate(${-turned})`}>
+                  <rect x={-0.98} y={-0.45} width={1.96} height={0.9} rx={0.1} fill={e ? '#e0bd93' : '#f7f8fa'} stroke="#2a3346" strokeWidth=".05" />
+                  {e ? <Badge tool={e.provider} y={-0.88} size={0.9} turned={turned} label={`${e.name}, ${e.title}`} /> : <circle cx={0} cy={-0.85} r={0.32} fill="#c3cbd8" />}
+                  {/* The name lies on the desk, never upside down. */}
+                  {e && <text transform={`rotate(${Math.abs(turned) > 100 ? 180 : 0})`} y=".03" textAnchor="middle" dominantBaseline="middle" fontSize=".62" fill="#1d2740" {...(e.name.length > 6 ? { textLength: 1.78, lengthAdjust: 'spacingAndGlyphs' } : {})}>{clip(e.name, 11)}</text>}
+                </g>
+              );
+            })}
+            {r.kind === 'lobby' && list(people).filter((p) => p.role === 'lead' && p.roomId === r.id && p.desk !== null).map((e) => {
+              const c = counterAt(r, e.desk!), across = r.doorSide === 'w' || r.doorSide === 'e';
+              return c && (
+                <g key={e.id} transform={`translate(${c.x} ${c.z}) rotate(${across ? 90 : 0})`}>
+                  <rect x={-0.45} y={-0.98} width={0.9} height={1.96} rx={0.1} fill={crestFor(e.provider).color} stroke="#2a3346" strokeWidth=".05" />
+                  <Badge tool={e.provider} y={0} size={1.5} turned={across ? -90 : 0} label={`${e.name}, ${e.title}`} />
                 </g>
               );
             })}

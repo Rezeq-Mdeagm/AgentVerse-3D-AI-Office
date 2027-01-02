@@ -1,4 +1,4 @@
-import type { Employee, Meeting, MeetingTurn } from '@agentverse/shared';
+import type { Employee, Meeting, MeetingTurn, Score } from '@agentverse/shared';
 import type { Store } from '../db/store.ts';
 import type { Live } from '../events/live.ts';
 import type { Log } from '../lib/log.ts';
@@ -31,7 +31,7 @@ export class Meetings {
     this.log = log;
   }
 
-  async start(m: { topic: string; participantIds: string[]; projectId: string | null; rounds: number; kind?: Meeting['kind'] }): Promise<Meeting> {
+  async start(m: { topic: string; participantIds: string[]; projectId: string | null; rounds: number; kind?: Meeting['kind']; blind?: boolean }): Promise<Meeting> {
     const ids = [...new Set(m.participantIds)];
     if (ids.length < 2) throw badRequest('A meeting needs at least two people.');
     const people = await Promise.all(ids.map((id) => this.people.employee(id)));
@@ -42,7 +42,7 @@ export class Meetings {
     const rooms = await this.store.rooms.where(`WHERE kind = 'meeting' ORDER BY created_at`);
     const busy = new Set((await this.store.meetings.where(`WHERE status IN ('gathering','active')`)).map((x) => x.roomId));
     const room = rooms.find((r) => !busy.has(r.id)) ?? null;
-    const meeting = await this.store.meetings.insert({ kind: m.kind ?? 'talk', topic: m.topic, participantIds: ids, projectId: m.projectId, roomId: room?.id ?? null, status: 'gathering' });
+    const meeting = await this.store.meetings.insert({ kind: m.kind ?? 'talk', topic: m.topic, participantIds: ids, projectId: m.projectId, roomId: room?.id ?? null, status: 'gathering', blind: m.kind === 'council' && !!m.blind });
     this.bus.upsert('meetings', meeting);
     const abort = new AbortController();
     this.running.set(meeting.id, abort);
@@ -57,6 +57,32 @@ export class Meetings {
       throw conflict('This meeting is already over.');
     }
     c.abort();
+  }
+
+  /** Remembers which answer of a council was the best one, or takes that back. */
+  async choose(id: string, employeeId: string | null): Promise<Meeting> {
+    const m = await this.store.meetings.get(id);
+    if (!m) throw notFound('That meeting');
+    if (m.kind !== 'council') throw badRequest('Only the answers of a council can be compared.');
+    if (this.running.has(id)) throw conflict('Not everybody has answered yet.');
+    // Councils from before this was written down know only who spoke, so the AI that person has today counts.
+    const by = async (t: MeetingTurn) => t.provider ?? (t.employeeId ? (await this.store.employees.get(t.employeeId))?.provider : undefined);
+    const said = (await Promise.all(m.turns.map(async (t) => ({ id: t.employeeId, provider: await by(t) })))).flatMap((x) => (x.provider ? [{ id: x.id, provider: x.provider }] : []));
+    const winner = said.find((x) => x.id === employeeId);
+    if (employeeId && !winner) throw badRequest('They did not answer in this council.');
+    await this.save(id, { best: winner ? { employeeId: employeeId!, provider: winner.provider, among: [...new Set(said.map((x) => x.provider))] } : null });
+    return (await this.store.meetings.get(id))!;
+  }
+
+  /** How every AI has done so far. Two people with the same AI count once per council. */
+  async scores(): Promise<Score[]> {
+    const all = new Map<string, Score>();
+    const of = (provider: string) => all.get(provider) ?? all.set(provider, { provider, wins: 0, councils: 0 }).get(provider)!;
+    for (const m of await this.store.meetings.where('WHERE best IS NOT NULL')) {
+      for (const p of m.best!.among) of(p).councils++;
+      of(m.best!.provider).wins++;
+    }
+    return [...all.values()].sort((a, b) => b.wins - a.wins || a.councils - b.councils || a.provider.localeCompare(b.provider));
   }
 
   private async save(id: string, patch: Partial<Meeting>): Promise<void> {
@@ -103,7 +129,7 @@ export class Meetings {
         return r.text;
       };
       const wrote = (p: Employee, text: string): Promise<void> => {
-        turns.push({ employeeId: p.id, text, at: new Date().toISOString() });
+        turns.push({ employeeId: p.id, provider: p.provider, text, at: new Date().toISOString() });
         void this.bus.record({ type: 'meeting.spoke', meetingId: m.id, text }, { employeeId: p.id, sessionId: p.sessionId });
         const now = [...turns];
         return (written = written.then(() => this.save(m.id, { turns: now })));

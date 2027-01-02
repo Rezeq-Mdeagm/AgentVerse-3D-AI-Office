@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { jsonSchema } from '../src/providers/loop/tools.ts';
+import { strictSchema, withoutNulls } from '../src/providers/strict.ts';
 import { fakeAnthropic, fakeGemini, fakeOpenAi, type Fake, type Script } from './fakes.ts';
 import { restart, testOffice, type TestOffice } from './harness.ts';
 
@@ -53,7 +56,8 @@ describe.each(KINDS)('$provider adapter over HTTP', ({ provider, make, env, mode
     expect(JSON.stringify(fake!.calls.filter((c) => c.body)[1]!.body)).toContain('Created hello.mjs');
     expect(await o!.until('the turn is written down', () => o!.of('turn.ended').at(-1))).toMatchObject({ outcome: 'success', modelCalls: 3 });
     if (model) expect(task.costUsd).toBeGreaterThan(0);
-    else expect((await o!.now(alex.id)).stats.costIncomplete).toBe(true);
+    // A server on this computer costs nothing, so the sum is complete.
+    else expect((await o!.now(alex.id)).stats).toMatchObject({ costUsd: 0, costIncomplete: false });
   });
 
   it('drops an open request when you write something else, and does what you wrote', async () => {
@@ -128,6 +132,31 @@ describe.each(KINDS)('$provider adapter over HTTP', ({ provider, make, env, mode
     const ends = o!.of('tool.ended');
     expect(ends.map((e) => e.type === 'tool.ended' && e.ok)).toEqual([false, false]);
     expect(ends[0]).toMatchObject({ output: expect.stringContaining('outside the project folder') });
+  });
+});
+
+describe('answers in a fixed form', () => {
+  it('come from Claude with a form that the service accepts', async () => {
+    fake = await fakeAnthropic((b) => ({ text: JSON.stringify(b.output_config?.format?.schema ?? '').includes('"actions"') ? '{"actions":[{"kind":"show","target":"dashboard"}],"problems":[]}' : '{"name":"Lina","title":"Code Reviewer"}' }));
+    o = await testOffice({ env: { ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_API_BASE_URL: fake.url } });
+    await o.registry.check('anthropic');
+    expect(await o.planner.suggest('Looks at pull requests', 'anthropic')).toMatchObject({ name: 'Lina', title: 'Code Reviewer' });
+    expect(await o.planner.interpret('I would like to see how everything is going over there')).toMatchObject({ source: 'ai', actions: [{ kind: 'show' }], problems: [] });
+  });
+
+  it('can name every field and leave none open, and come back without the empty ones', () => {
+    const form = jsonSchema(z.object({ who: z.string().max(60), mood: z.enum(['good', 'bad']).optional(), steps: z.array(z.object({ what: z.string(), after: z.array(z.string()).optional() })).max(4) }));
+    expect(strictSchema(form)).toEqual({
+      type: 'object',
+      additionalProperties: false,
+      required: ['who', 'mood', 'steps'],
+      properties: {
+        who: { type: 'string' },
+        mood: { anyOf: [{ type: 'string', enum: ['good', 'bad'] }, { type: 'null' }] },
+        steps: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['what', 'after'], properties: { what: { type: 'string' }, after: { anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'null' }] } } } },
+      },
+    });
+    expect(withoutNulls({ who: 'Lina', mood: null, steps: [{ what: 'x', after: null }] })).toEqual({ who: 'Lina', steps: [{ what: 'x' }] });
   });
 });
 

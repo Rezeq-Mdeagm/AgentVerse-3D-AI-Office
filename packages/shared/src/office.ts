@@ -40,7 +40,7 @@ export const ROOM_KINDS: Record<RoomKind, { label: string; minW: number; minD: n
   kitchen: { label: 'Kitchen', minW: 5, minD: 5, w: 8, d: 9, desks: 0, floor: 'tile', color: '#d9a13b', hint: 'Coffee, fridge and a table' },
   recreation: { label: 'Recreation room', minW: 6, minD: 6, w: 10, d: 9, desks: 0, floor: 'oak', color: '#c9507a', hint: 'Ping-pong, arcade and sofas' },
   lounge: { label: 'Lounge', minW: 4, minD: 4, w: 7, d: 6, desks: 0, floor: 'oak', color: '#4f9a94', hint: 'Sofas and plants' },
-  lobby: { label: 'Front desk', minW: 8, minD: 10, w: 12, d: 14, desks: 0, floor: 'oak', color: '#24407a', hint: 'Where the leads of your connected tools wait for you' },
+  lobby: { label: 'Front desk', minW: 8, minD: 10, w: 12, d: 14, desks: 0, floor: 'oak', color: '#24407a', hint: 'Where your connected AIs wait for you' },
 };
 
 /** The lobby is a part of the hall and has no walls. */
@@ -85,6 +85,18 @@ export function roomFrame(r: Pick<Room, 'x' | 'z' | 'w' | 'd' | 'doorSide'>): { 
     case 'e':
       return { U: r.d, V: r.w, yawIn: -Math.PI / 2, at: (u, v) => ({ x: r.x + r.w - v, z: r.z + r.d - u }) };
   }
+}
+
+/** More counters than this do not fit at the front desk. */
+export const COUNTERS = 18;
+const COUNTER_PITCH = 2.75;
+/** Counters in one column, counting both sides. Further ones go into a second and a third column, further out. */
+const PER_COLUMN = 6;
+/** Where a counter of the front desk stands: to the left or to the right of the way in, `side` says which. Null where the room ends. */
+export function counterAt(r: Pick<Room, 'x' | 'z' | 'w' | 'd' | 'doorSide'>, index: number): { u: number; v: number; x: number; z: number; side: 1 | -1 } | null {
+  const { U, V, at } = roomFrame(r), side = index % 2 ? -1 : 1;
+  const u = U / 2 + side * (2.85 + Math.floor(index / PER_COLUMN) * 2.35), v = V - 4.7 - Math.floor((index % PER_COLUMN) / 2) * COUNTER_PITCH;
+  return index >= COUNTERS || v < 1 || u < 1.2 || u > U - 1.2 ? null : { u, v, side, ...at(u, v) };
 }
 
 const neededWidth = (cols: number): number => cols * DESK_WIDTH + Math.max(0, cols - 2) * MATE_GAP + AISLE + SIDE_GAP * 2;

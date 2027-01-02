@@ -41,6 +41,23 @@ export const wallPropMaterial = patched(new THREE.MeshStandardMaterial({ vertexC
   if ( cameraPosition.y < 6.0 && dot( cameraPosition.xz - instanceMatrix[ 3 ].xz, propFront ) < 0.0 ) transformed *= 0.0;
 #endif`);
 });
+/** How much snow lies on things outside, from 0 to 1. */
+export const snowfall = { value: 0 };
+/** The same for the park and the city. When it snows, whatever looks up turns white. */
+export const outsideMaterial = patched(new THREE.MeshStandardMaterial({ vertexColors: true }), 'surface-outside', surface, (shader) => {
+  shader.uniforms.uSnow = snowfall;
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vUp;').replace('#include <begin_vertex>', `#include <begin_vertex>
+#ifdef USE_INSTANCING
+  vUp = normalize( mat3( instanceMatrix ) * normal ).y;
+#else
+  vUp = normal.y;
+#endif`);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying float vUp;\nuniform float uSnow;')
+    .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.9, 0.93, 0.98 ), uSnow * smoothstep( 0.15, 0.75, vUp ) );')
+    // Seen from a flat angle, the side of a tower would mirror the lights as a bright white line.
+    .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular = min( reflectedLight.directSpecular, vec3( 0.25 ) );\nreflectedLight.indirectSpecular = min( reflectedLight.indirectSpecular, vec3( 0.25 ) );');
+});
 /** The same for people, a little softer. */
 export const personMaterial = patched(new THREE.MeshStandardMaterial({ vertexColors: true }), 'surface', surface);
 
@@ -60,7 +77,8 @@ const cutaway = (low: number) => (shader: THREE.WebGLProgramParametersWithUnifor
   float limitY = ${low.toFixed(3)};
   float fullY = mvPosition.y;
   mvPosition.y = min( fullY, mix( fullY, limitY, aCut ) );
-  vTop = step( 0.5, normal.y );
+  // The edge that is left when a wall sinks is dark. Skirting boards keep their colour.
+  vTop = step( 0.5, normal.y ) * step( 0.25, fullY );
   mvPosition = modelViewMatrix * mvPosition;
   gl_Position = projectionMatrix * mvPosition;
 #ifdef USE_INSTANCING

@@ -5,6 +5,7 @@ import type { Log } from '../../lib/log.ts';
 import type { AgentProvider, AgentSession, CheckResult, Prepared, ProviderEvent, ProviderSettings, SessionContext, StoredSession } from '../types.ts';
 import { titleFrom } from '../pictures.ts';
 import { CODEX_SIZE, findCodex, installCodex } from './program.ts';
+import { strictSchema, withoutNulls } from '../strict.ts';
 import { CodexServer, type Params } from './rpc.ts';
 import { CodexSession, askOnce, type CodexDefaults } from './session.ts';
 import { CodexTranslator } from './translate.ts';
@@ -20,10 +21,10 @@ const SIGN_IN: NonNullable<ProviderInfo['action']> = { kind: 'signIn', label: 'S
 /** OpenAI's coding agent, driven through its app server: the same interface that its editor extensions use. */
 export class CodexProvider implements AgentProvider {
   readonly id = 'codex';
-  readonly label = 'Codex';
+  readonly label = 'ChatGPT (Codex)';
   readonly description = 'Runs OpenAI’s Codex on this computer, with your ChatGPT plan, your own settings and your AGENTS.md files.';
   readonly docsUrl = 'https://developers.openai.com/codex';
-  readonly lead = { name: 'Codex', head: 'book' as const, color: crestFor('codex').color };
+  readonly lead = { name: 'ChatGPT', head: 'bubble' as const, color: crestFor('codex').color };
   readonly fields: AgentProvider['fields'] = ['defaultModel'];
   readonly capabilities: ProviderCapabilities = { tools: true, interrupt: true, pause: false, resumeSessions: true, attachExisting: true, observe: false, switchModel: true, effort: true, rename: true, compact: true, approvals: true, asides: true, webSearch: true };
   private readonly config: Config;
@@ -47,7 +48,7 @@ export class CodexProvider implements AgentProvider {
   }
   private async launch(): Promise<CodexServer> {
     const program = await findCodex(this.config);
-    if (!program) throw new AppError(409, 'Codex is not installed on this computer.', { hint: 'Install it in the settings, under Tools and keys.' });
+    if (!program) throw new AppError(409, 'Codex is not installed on this computer.', { hint: 'Install it in the settings, under Your AIs.' });
     const env = { ...this.config.shellEnv, ...(this.config.env.CODEX_HOME ? { CODEX_HOME: this.config.env.CODEX_HOME } : {}) };
     const s = await CodexServer.start(program, env, this.config.dataDir, this.log);
     s.listen((method, p) => {
@@ -156,8 +157,8 @@ export class CodexProvider implements AgentProvider {
   async completeJson(prompt: string, schema: Record<string, unknown>, signal: AbortSignal, quick = false): Promise<unknown> {
     const s = await this.server(), model = await this.settings.get('defaultModel');
     const { thread } = await s.call('thread/start', { cwd: this.config.dataDir, ephemeral: true, approvalPolicy: 'never', sandbox: 'read-only', ...(model ? { model } : {}) });
-    const text = await askOnce(s, thread.id, prompt, { signal, more: { outputSchema: schema, ...(quick ? { effort: 'low' } : {}) } });
-    return JSON.parse(text);
+    const text = await askOnce(s, thread.id, prompt, { signal, more: { outputSchema: strictSchema(schema), ...(quick ? { effort: 'low' } : {}) } });
+    return withoutNulls(JSON.parse(text));
   }
 }
 

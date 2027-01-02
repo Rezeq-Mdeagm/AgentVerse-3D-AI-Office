@@ -120,10 +120,23 @@ async function* events(res: Response): AsyncGenerator<Chunk> {
   if (last) yield last;
 }
 
-/** The major version in an id such as gemini-3.8-flash. 0 when it cannot be told. */
-export const generation = (model: string): number => Number(/^gemini-(\d+(?:\.\d+)?)/.exec(model)?.[1] ?? 0);
+/** The version in an id such as gemini-3.8-flash. The newest ones have a name and no number, such as gemini-helium. 0 when it cannot be told. */
+export const generation = (model: string): number => Number(/^gemini-(\d+(?:\.\d+)?)/.exec(model)?.[1] ?? (/^gemini-[a-z]/.test(model) ? 4 : 0));
 
-const level = (effort: string): 'low' | 'medium' | 'high' => (['none', 'minimal', 'low'].includes(effort) ? 'low' : effort === 'medium' ? 'medium' : 'high');
+/** How hard a model can be told to think. Asking for a level it does not have is an error.
+ *  https://ai.google.dev/gemini-api/docs/thinking, read 2027-01-01 */
+export function geminiEfforts(model: string): string[] {
+  const g = generation(model);
+  if (g < 3) return [];
+  return [...(g >= 4 || (g < 3.7 && model.includes('flash')) ? ['minimal'] : []), 'low', 'medium', 'high', ...(g >= 4 ? ['xhigh'] : [])];
+}
+
+const ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+/** The level nearest to the one you chose that this model has. */
+const level = (effort: string, has: string[]): string => {
+  const away = (e: string) => Math.abs(ORDER.indexOf(e) - ORDER.indexOf(effort));
+  return has.reduce((best, e) => (away(e) < away(best) ? e : best));
+};
 
 const isText = (p: GeminiPart): boolean => typeof p.text === 'string' && !p.thoughtSignature && Object.keys(p).every((k) => k === 'text' || k === 'thought');
 
@@ -146,12 +159,14 @@ export class GeminiClient implements ModelClient {
   private readonly api: GeminiApi;
   /** Google's search beside our own tools: only newer models can, and some keys may not. */
   private search: boolean;
+  private levels: string[];
 
   constructor(api: GeminiApi, model: string, window: number | null) {
     this.api = api;
     this.model = model;
     this.window = window;
     this.search = generation(model) >= 3;
+    this.levels = geminiEfforts(model);
   }
 
   async step(req: StepRequest): Promise<ModelStep> {
@@ -161,7 +176,12 @@ export class GeminiClient implements ModelClient {
       const status = (e as { status?: number }).status;
       if (this.search && status === 400 && /server.?side|google.?search|tool.?config|built.?in tool|VALIDATED/i.test((e as Error).message)) {
         this.search = false;
-        return this.request(req);
+        return this.step(req);
+      }
+      // A model newer than this list may have other levels. Then it decides itself.
+      if (this.levels.length && req.effort && status === 400 && /thinking.?level|thinking.?config/i.test((e as Error).message)) {
+        this.levels = [];
+        return this.step(req);
       }
       throw e;
     }
@@ -185,7 +205,7 @@ export class GeminiClient implements ModelClient {
       contents: outgoing(history),
       ...(tools.length ? { tools } : {}),
       ...(Object.keys(toolConfig).length ? { toolConfig } : {}),
-      ...(version >= 2.5 ? { generationConfig: { thinkingConfig: { includeThoughts: true, ...(req.effort && version >= 3 ? { thinkingLevel: level(req.effort) } : {}) } } } : {}),
+      ...(version >= 2.5 ? { generationConfig: { thinkingConfig: { includeThoughts: true, ...(req.effort && this.levels.length ? { thinkingLevel: level(req.effort, this.levels) } : {}) } } } : {}),
     };
   }
 
@@ -322,7 +342,8 @@ export async function geminiModels(api: GeminiApi, signal: AbortSignal): Promise
     .filter((m) => m.name.startsWith('models/gemini-') && (m.supportedGenerationMethods ?? []).includes('generateContent') && !NOT_FOR_WORK.test(m.name))
     .map((m) => {
       const id = m.name.slice('models/'.length);
-      return { id, label: m.displayName || id, ...(generation(id) >= 3 ? { efforts: ['low', 'medium', 'high'] } : {}) };
+      const efforts = geminiEfforts(id);
+      return { id, label: m.displayName || id, ...(efforts.length ? { efforts } : {}) };
     })
     .sort((a, b) => generation(b.id) - generation(a.id) || a.id.localeCompare(b.id));
 }

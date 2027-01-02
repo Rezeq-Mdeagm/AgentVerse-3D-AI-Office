@@ -5,12 +5,13 @@ import { browserCanListen, hush, say, startListening, stopListening, tell, useVo
 import { ApiFailure, api } from '../../net/api.ts';
 import { list, mergeHistory, useCanManage, useLive, useOffice } from '../../state/office.ts';
 import { usePrefs } from '../../state/prefs.ts';
-import { attempt, openArtifact, problem, useUi } from '../../state/ui.ts';
+import { attempt, openArtifact, openEmployee, problem, useUi } from '../../state/ui.ts';
 import { AttachButton, AttachList, DropZone, FileChips, onPasteFiles, useAttachments, type Attachments } from '../attach.tsx';
 import { QuickPicks } from '../forms.tsx';
 import { Icon, type IconName } from '../icons.tsx';
 import { Ago, Button, Empty, Markdown, NOTE_COLORS, cx } from '../kit.tsx';
-import { Note, PersonLink, useHistory } from '../parts.tsx';
+import { Note, PersonLink, useEmployee, useHistory } from '../parts.tsx';
+import { Portrait } from '../portrait.tsx';
 import { ApprovalCard } from './ApprovalCard.tsx';
 import { SuggestionList, commandsFor, readCommand, runCommand, useSuggestions, type Suggestion } from './commands.tsx';
 import { SessionBar } from './SessionBar.tsx';
@@ -104,11 +105,18 @@ const drafts = new Map<string, string>();
 
 function Conversation({ e }: { e: Employee }) {
   const events = useOffice((s) => s.eventsOf[e.id]) ?? none;
+  const sessions = useOffice((s) => s.sessions);
+  /** This conversation, and the ones it goes on from after the AI was switched. */
+  const chain = useMemo(() => {
+    const ids = new Set<string>();
+    for (let id = e.sessionId; id && !ids.has(id) && sessions[id]?.employeeId !== undefined; id = sessions[id]!.continues) if (sessions[id]!.employeeId === e.id) ids.add(id);
+    return ids;
+  }, [e.id, e.sessionId, sessions]);
   const items = useMemo(() => {
     // One conversation at a time. The others are in the list above.
     const several = new Set(events.flatMap((x) => (x.sessionId ? [x.sessionId] : []))).size > 1;
-    return conversation(several && e.sessionId ? events.filter((x) => !x.sessionId || x.sessionId === e.sessionId) : events);
-  }, [events, e.sessionId]);
+    return conversation(several && e.sessionId ? events.filter((x) => !x.sessionId || x.sessionId === e.sessionId || chain.has(x.sessionId)) : events);
+  }, [events, e.sessionId, chain]);
   const { more, end, loading } = useHistory(e.id), reading = usePast(e), files = useAttachments();
   const may = useCanManage(), next = useMemo(() => nextAfter(items, events), [items, events]);
   const box = useRef<HTMLDivElement>(null), stuck = useRef(true), height = useRef(0);
@@ -144,6 +152,7 @@ function Conversation({ e }: { e: Employee }) {
         stuck.current = b.scrollHeight - b.scrollTop - b.clientHeight < 60;
       }} className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto px-4 py-4" role="log" aria-label={`Conversation with ${e.name}`}>
         {!end && items.length > 20 && <Button small look="quiet" className="justify-self-center" disabled={loading} onClick={more}>{loading ? 'Loading…' : 'Show earlier messages'}</Button>}
+        <Before e={e} />
         {!items.length && (loading || reading ? <p className="py-8 text-center text-ink2" role="status">Reading the conversation…</p> : <Beginning e={e} />)}
         {items.map((i) => (i.kind === 'request' && asks.includes(i.id) ? null : <Row key={i.key} i={i} e={e} />))}
         {next && may && !isBusy(e.status) && <Button small icon="redo" className="justify-self-center" onClick={() => attempt(() => api.message(e.id, next.message))}>{next.label}</Button>}
@@ -154,6 +163,16 @@ function Conversation({ e }: { e: Employee }) {
       <Composer e={e} files={files} />
     </DropZone>
   );
+}
+
+/** When this began somewhere else: with whom, and the way back there. */
+function Before({ e }: { e: Employee }) {
+  const from = useOffice((s) => {
+    const before = e.sessionId ? s.sessions[e.sessionId]?.continues : null, other = before ? s.sessions[before]?.employeeId : null;
+    return other && other !== e.id ? other : null;
+  });
+  const other = useEmployee(from);
+  return other ? <button type="button" onClick={() => openEmployee(other.id)} className="flex items-center gap-2 justify-self-center rounded-full border border-rule bg-well py-1 pl-1.5 pr-3.5 text-[14px] hover:border-pen"><Portrait look={other.appearance} tool={other.provider} size={28} className="rounded-full!" />Read what was said with {other.name}</button> : null;
 }
 
 /** Who works for them right now. */

@@ -377,8 +377,19 @@ export class TaskBoard {
   }
   waitFor(id: string, signal?: AbortSignal): Promise<Task> {
     return new Promise((resolve, reject) => {
-      this.watchers.set(id, [...(this.watchers.get(id) ?? []), resolve]);
-      signal?.addEventListener('abort', () => reject(new AppError(499, 'Stopped waiting.')), { once: true });
+      const stop = () => {
+        const left = (this.watchers.get(id) ?? []).filter((w) => w !== done);
+        if (left.length) this.watchers.set(id, left);
+        else this.watchers.delete(id);
+        reject(new AppError(499, 'Stopped waiting.'));
+      };
+      const done = (t: Task) => {
+        signal?.removeEventListener('abort', stop);
+        resolve(t);
+      };
+      if (signal?.aborted) return stop();
+      this.watchers.set(id, [...(this.watchers.get(id) ?? []), done]);
+      signal?.addEventListener('abort', stop, { once: true });
       // It may have ended before anybody waited, for example when the message could not be delivered.
       void this.store.tasks.get(id).then((t) => t && this.wake(t), reject);
     });

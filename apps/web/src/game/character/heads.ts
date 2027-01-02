@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { darker, box, ball, capsule, cyl, finish, lathe, lighter, mix, pipe, ring, segs, type Look, type Vec3 } from '../kit/geo.ts';
+import { darker, box, ball, capsule, cyl, finish, lathe, lighter, mix, pipe, ring, segs, slab, type Look, type Vec3 } from '../kit/geo.ts';
 import type { Head } from '@agentverse/shared';
 import type { BoneName } from './build.ts';
 
@@ -204,7 +204,191 @@ function plugHead(put: Put, tint: string): void {
   face(put, { eyes: 0.106, brows: 0.108, mouth: 0.106, ink: '#33220f', whites: true, gap: 0.05 });
 }
 
-const MAKE: Record<Exclude<Head, 'person'>, (put: Put, tint: string) => void> = { screen: screenHead, book: bookHead, bulb: bulbHead, radio: radioHead, crate: crateHead, globe: globeHead, lens: lensHead, visor: visorHead, braces: bracesHead, plug: plugHead };
+/** The sun on a good morning, for Claude. */
+function sunHead(put: Put, tint: string): void {
+  const y = 0.022, warm = mix(tint, '#ffd9b0', 0.66), ray: Look = { color: mix(tint, '#ff8a4c', 0.35), rough: 0.5, glow: 0.22 };
+  put(ball(0.14, { color: warm, rough: 0.45, glow: 0.2, at: [0, y, 0], scale: [1, 1, 0.62], detail: 30 }));
+  put(ring(0.139, 0.0125, { ...ray, at: [0, y, 0], scale: [1, 1, 1.5], seg: 40 }));
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI) / 6, long = i % 2 === 0;
+    // None where the neck is.
+    if (Math.cos(a) < -0.7) continue;
+    const r = long ? 0.192 : 0.18;
+    put(cyl(0.0035, long ? 0.03 : 0.021, long ? 0.082 : 0.056, { ...ray, at: [Math.sin(a) * r, y + Math.cos(a) * r, 0], rot: [0, 0, -a], scale: [1, 1, 0.62], sides: 14 }));
+  }
+  for (const k of [1, -1]) put(ball(0.019, { color: mix(tint, '#ff7d66', 0.45), rough: 0.7, at: [0.086 * k, -0.026, 0.063], scale: [1, 0.72, 0.3], rot: [0, 0.5 * k, 0], detail: 12 }));
+  put(cyl(0.05, 0.066, 0.05, { ...dark, at: [0, -0.135, -0.004], sides: 20 }));
+  face(put, { eyes: 0.0825, brows: 0.0805, mouth: 0.0765, ink: '#4a1d0c', gap: 0.05, turn: 0.15 });
+}
+
+/** A speech bubble, for the one who made chatting with a computer famous. */
+function bubbleHead(put: Put, tint: string): void {
+  const y = 0.036;
+  put(box(0.36, 0.262, 0.16, { color: tint, rough: 0.42, r: 0.075, seg: 6, at: [0, y, 0] }));
+  put(box(0.312, 0.214, 0.12, { color: '#f4fbf8', rough: 0.4, glow: 0.06, r: 0.058, seg: 6, at: [0, y, 0.032] }));
+  // The tail that points at whoever is speaking.
+  put(slab([[-0.14, -0.05], [-0.045, -0.062], [-0.148, -0.158]], 0.05, { color: tint, rough: 0.42, bevel: 0.012, at: [0, 0, -0.025] }));
+  // Three dots on the back: still thinking.
+  for (const x of [-0.065, 0, 0.065]) put(ball(0.021, { color: '#f4fbf8', rough: 0.4, glow: 0.15, at: [x, y, -0.078], scale: [1, 1, 0.45], detail: 14 }));
+  put(cyl(0.05, 0.066, 0.05, { ...dark, at: [0, -0.125, -0.004], sides: 20 }));
+  face(put, { eyes: 0.0945, brows: 0.0955, mouth: 0.0945, ink: '#0d3a2d', gap: 0.055 });
+}
+
+const twinkle = (up: number, side: number, down: number, waist: number): [number, number][] => [[0, up], [waist, waist], [side, 0], [waist, -waist], [0, -down], [-waist, -waist], [-side, 0], [-waist, waist]];
+/** Two stars that belong together, for the one named after the twins. */
+function starHead(put: Put, tint: string): void {
+  const body = lighter(tint, 0.06), y = 0.02;
+  put(slab(twinkle(0.222, 0.212, 0.15, 0.088), 0.05, { color: body, rough: 0.36, glow: 0.16, bevel: 0.03, at: [0, y, -0.03] }));
+  put(slab(twinkle(0.19, 0.18, 0.12, 0.08), 0.012, { color: mix(tint, '#eef3ff', 0.74), rough: 0.36, glow: 0.1, bevel: 0.01, at: [0, y, 0.042] }));
+  put(pipe([[0.085, 0.115, -0.01], [0.115, 0.17, -0.014], [0.15, 0.2, -0.012]], 0.0045, { ...brass, seg: 12, sides: 6 }));
+  put(slab(twinkle(0.056, 0.05, 0.056, 0.02), 0.014, { color: mix(tint, '#eef3ff', 0.5), rough: 0.35, glow: 0.35, bevel: 0.008, at: [0.16, 0.222, -0.019], rot: [0, 0, -0.2] }));
+  put(cyl(0.05, 0.066, 0.05, { ...dark, at: [0, -0.137, -0.004], sides: 20 }));
+  face(put, { eyes: 0.068, brows: 0.069, mouth: 0.067, ink: '#121c44', whites: true, gap: 0.043 });
+}
+
+/** A planet with a ring and a moon. */
+function planetHead(put: Put, tint: string): void {
+  const y = 0.034, R = 0.148, stone = mix(tint, '#c3cbe0', 0.62);
+  put(ball(R, { color: stone, rough: 0.5, at: [0, y, 0], detail: 32 }));
+  // Bands of cloud, kept away from the face.
+  for (const [lat, tube, c] of [[0.72, 0.01, 0.16], [0.95, 0.007, 0.3], [-0.72, 0.01, 0.2]] as const) put(ring(R * Math.cos(lat) - tube * 0.45, tube, { color: mix(stone, tint, c), rough: 0.6, at: [0, y + R * Math.sin(lat), 0], rot: [Math.PI / 2, 0, 0], seg: 34 }));
+  const tilt: Vec3 = [Math.PI / 2 - 0.5, 0.2, 0];
+  put(ring(0.213, 0.021, { color: '#d9e0f0', rough: 0.35, metal: 0.25, at: [0, y, 0], rot: tilt, scale: [1, 1, 0.16], seg: 48 }));
+  put(ring(0.18, 0.007, { color: mix(tint, '#8f9cc0', 0.6), rough: 0.35, at: [0, y, 0], rot: tilt, scale: [1, 1, 0.3], seg: 48 }));
+  put(ball(0.026, { color: '#eef1f8', rough: 0.6, at: [0.15, 0.2, 0.02], detail: 14 }));
+  put(ball(0.0075, { color: '#cdd4e4', rough: 0.7, at: [0.158, 0.207, 0.042], scale: [1, 1, 0.4], detail: 8 }));
+  put(cyl(0.05, 0.066, 0.05, { ...dark, color: '#4a5060', at: [0, -0.132, -0.004], sides: 20 }));
+  face(put, { eyes: 0.139, brows: 0.141, mouth: 0.124, ink: '#15181f', whites: true, gap: 0.05 });
+}
+
+/** A rocket that looks out of its window. */
+function rocketHead(put: Put, tint: string): void {
+  const paint: Look = { color: '#f0f2f7', rough: 0.35 }, trim: Look = { color: mix(tint, '#3c4658', 0.35), rough: 0.4 };
+  put(lathe([[0.082, -0.128], [0.108, -0.1], [0.131, -0.03], [0.136, 0.04], [0.124, 0.11], [0.098, 0.17]], { ...paint, sides: 32 }));
+  put(lathe([[0.1, 0.166], [0.07, 0.216], [0.032, 0.26], [0.001, 0.28]], { ...trim, sides: 32 }));
+  put(ring(0.101, 0.0055, { color: '#ff7a5c', rough: 0.4, glow: 0.2, at: [0, 0.167, 0], rot: [Math.PI / 2, 0, 0], seg: 32 }));
+  put(cyl(0.101, 0.101, 0.06, { color: '#9aa6ba', rough: 0.3, metal: 0.6, at: [0, 0.006, 0.104], rot: [Math.PI / 2, 0, 0], sides: 34 }));
+  put(ring(0.094, 0.0115, { color: '#cbd3e0', rough: 0.28, metal: 0.6, at: [0, 0.006, 0.136], seg: 36 }));
+  put(cyl(0.088, 0.088, 0.01, { color: '#131b30', rough: 0.1, at: [0, 0.006, 0.134], rot: [Math.PI / 2, 0, 0], sides: 32 }));
+  for (let i = 0; i < 8; i++) put(ball(0.0055, { color: '#8592a8', rough: 0.3, metal: 0.6, at: [Math.cos(i * 0.785 + 0.39) * 0.094, 0.006 + Math.sin(i * 0.785 + 0.39) * 0.094, 0.147], detail: 7 }));
+  const fin: [number, number][] = [[0.1, 0.0], [0.176, -0.1], [0.186, -0.175], [0.1, -0.11]];
+  for (const turn of [0, Math.PI, Math.PI / 2]) {
+    const g = slab(fin, 0.016, { ...trim, bevel: 0.004, at: [0, 0, -0.008] });
+    g.rotateY(turn);
+    put(g);
+  }
+  put(cyl(0.062, 0.078, 0.045, { ...dark, at: [0, -0.146, -0.002], sides: 22 }));
+  face(put, { eyes: 0.142, brows: 0.142, mouth: 0.142, ink: '#a9efff', glow: 0.95, gap: 0.04 });
+}
+
+/** The helmet of a deep sea diver. */
+function diverHead(put: Put, tint: string): void {
+  const y = 0.028, shell = mix(tint, '#bfe0ea', 0.42), metal: Look = { color: '#d79a5b', rough: 0.3, metal: 0.72 };
+  put(ball(0.163, { color: shell, rough: 0.34, metal: 0.25, at: [0, y, -0.008], detail: 32 }));
+  put(cyl(0.106, 0.112, 0.06, { ...metal, at: [0, 0.006, 0.122], rot: [Math.PI / 2, 0, 0], sides: 36 }));
+  put(ring(0.1, 0.0135, { ...metal, at: [0, 0.006, 0.153], seg: 38 }));
+  put(cyl(0.093, 0.093, 0.01, { color: '#0e2633', rough: 0.08, at: [0, 0.006, 0.15], rot: [Math.PI / 2, 0, 0], sides: 34 }));
+  for (let i = 0; i < 10; i++) { const a = (i * Math.PI) / 5; put(ball(0.0068, { color: '#a86f36', rough: 0.35, metal: 0.7, at: [Math.cos(a) * 0.1, 0.006 + Math.sin(a) * 0.1, 0.166], detail: 8 })); }
+  for (const k of [1, -1]) {
+    put(cyl(0.05, 0.056, 0.03, { ...metal, at: [0.158 * k, 0.03, 0], rot: [0, 0, (-Math.PI / 2) * k], sides: 24 }));
+    put(cyl(0.037, 0.037, 0.034, { color: '#0e2633', rough: 0.1, at: [0.159 * k, 0.03, 0], rot: [0, 0, Math.PI / 2], sides: 22 }));
+  }
+  put(cyl(0.03, 0.038, 0.032, { ...metal, at: [0, 0.196, -0.008], sides: 20 }));
+  put(ball(0.017, { ...metal, at: [0, 0.221, -0.008], detail: 12 }));
+  put(pipe([[0.06, 0.13, -0.11], [0.12, 0.13, -0.19], [0.15, -0.02, -0.19], [0.13, -0.17, -0.13]], 0.013, { color: '#39424f', rough: 0.7, seg: 22, sides: 8 }));
+  put(cyl(0.098, 0.124, 0.03, { ...metal, at: [0, -0.134, -0.006], sides: 30 }));
+  face(put, { eyes: 0.158, brows: 0.158, mouth: 0.158, ink: '#a8f0ff', glow: 0.95, gap: 0.044 });
+}
+
+/** A kite, which goes where the wind goes. */
+function kiteHead(put: Put, tint: string): void {
+  const c: [number, number] = [0, 0.045], tips: [number, number][] = [[0, 0.262], [0.196, 0.045], [0, -0.15], [-0.196, 0.045]];
+  const cloth = [tint, mix(tint, '#ffe9dc', 0.78), tint, mix(tint, '#ffe9dc', 0.78)];
+  tips.forEach((p, i) => put(slab([c, p, tips[(i + 1) % 4]!], 0.03, { color: cloth[i]!, rough: 0.7, bevel: 0.0085, at: [0, 0, 0.0] })));
+  const stick: Look = { color: '#8a5f38', rough: 0.7 };
+  put(cyl(0.0055, 0.0055, 0.44, { ...stick, at: [0, 0.055, -0.014], sides: 8 }));
+  put(cyl(0.0055, 0.0055, 0.41, { ...stick, at: [0, 0.045, -0.016], rot: [0, 0, Math.PI / 2], sides: 8 }));
+  for (const [x, yy] of tips) put(ball(0.0105, { ...brass, at: [x * 1.03, c[1] + (yy - c[1]) * 1.03, 0.012], detail: 8 }));
+  // The tail with its bows hangs down the back.
+  const tail: Vec3[] = [[0, -0.13, -0.02], [0.03, -0.2, -0.13], [-0.03, -0.3, -0.165], [0.04, -0.4, -0.165], [0.0, -0.5, -0.16]];
+  put(pipe(tail, 0.0036, { color: '#f4ecdb', rough: 0.8, seg: 30, sides: 6 }));
+  [[0.018, -0.225, -0.15], [-0.022, -0.315, -0.17], [0.034, -0.405, -0.17]].forEach(([x, yy, z], i) => {
+    for (const k of [1, -1]) put(cyl(0.0035, 0.018, 0.034, { color: cloth[i % 2]!, rough: 0.7, at: [x! + 0.018 * k, yy!, z!], rot: [0, 0, (Math.PI / 2) * k], scale: [1, 1, 0.45], sides: 10 }));
+  });
+  put(cyl(0.05, 0.066, 0.05, { ...dark, at: [0, -0.137, -0.004], sides: 20 }));
+  face(put, { eyes: 0.045, brows: 0.046, mouth: 0.0445, ink: '#3c0c18', whites: true, gap: 0.047 });
+}
+
+/** A paper lantern with its light on. */
+function lanternHead(put: Put, tint: string): void {
+  const y = 0.026, R = 0.17, H = 0.136, paper = mix(tint, '#f6ecff', 0.55), rib: Look = { color: mix(tint, '#f6ecff', 0.16), rough: 0.7 };
+  put(ball(R, { color: paper, rough: 0.75, glow: 0.3, at: [0, y, 0], scale: [1, H / R, 1], detail: 32 }));
+  for (const h of [-0.105, -0.078, 0.098, 0.118]) put(ring(R * Math.sqrt(1 - (h / H) ** 2), 0.0036, { ...rib, at: [0, y + h, 0], rot: [Math.PI / 2, 0, 0], seg: 40 }));
+  // Between those the ribs only run around the back, so that the face stays clear.
+  for (const h of [-0.045, -0.01, 0.028, 0.065]) put(ring(R * Math.sqrt(1 - (h / H) ** 2), 0.0036, { ...rib, at: [0, y + h, 0], rot: [Math.PI / 2, 0, Math.PI * 0.82], arc: Math.PI * 1.36, seg: 34 }));
+  const cap: Look = { color: '#2b2140', rough: 0.45 };
+  put(cyl(0.066, 0.082, 0.026, { ...cap, at: [0, y + H - 0.002, 0], sides: 28 }));
+  put(ring(0.083, 0.0048, { ...brass, at: [0, y + H - 0.014, 0], rot: [Math.PI / 2, 0, 0], seg: 32 }));
+  put(cyl(0.082, 0.066, 0.026, { ...cap, at: [0, y - H + 0.002, 0], sides: 28 }));
+  put(ring(0.083, 0.0048, { ...brass, at: [0, y - H + 0.014, 0], rot: [Math.PI / 2, 0, 0], seg: 32 }));
+  put(ring(0.027, 0.0046, { ...brass, at: [0, y + H + 0.034, 0], seg: 20 }));
+  put(pipe([[0.078, y + H - 0.008, 0.01], [0.168, y + H - 0.03, 0.03], [0.186, y + H - 0.07, 0.03]], 0.0026, { ...brass, seg: 14, sides: 5 }));
+  put(ball(0.0115, { ...brass, at: [0.187, y + H - 0.078, 0.03], detail: 10 }));
+  put(cyl(0.0075, 0.0135, 0.07, { color: '#e06a5a', rough: 0.85, at: [0.187, y + H - 0.12, 0.03], sides: 12 }));
+  put(cyl(0.05, 0.064, 0.04, { ...dark, at: [0, -0.142, -0.004], sides: 20 }));
+  face(put, { eyes: 0.16, brows: 0.157, mouth: 0.145, ink: '#2b1650', whites: true, gap: 0.052 });
+}
+
+/** A signpost, which knows the way to every model. */
+function signpostHead(put: Put, tint: string): void {
+  const wood: Look = { color: '#8f6b4c', rough: 0.8 };
+  put(cyl(0.021, 0.024, 0.46, { ...wood, at: [0, 0.065, -0.012], sides: 16 }));
+  put(ball(0.03, { color: tint, rough: 0.4, at: [0, 0.3, -0.012], detail: 16 }));
+  /** An arrow with a border, `way` to the right or to the left. */
+  const board = (y: number, h: number, w: number, way: 1 | -1, color: string, tilt: number, z: number, turn = 0): void => {
+    const outline = (g: number): [number, number][] => { const o: [number, number][] = [[-w / 2 - g, h / 2 + g], [w / 2 + g * 0.4, h / 2 + g], [w / 2 + h * 0.52 + g * 1.3, 0], [w / 2 + g * 0.4, -h / 2 - g], [-w / 2 - g, -h / 2 - g]]; return way > 0 ? o : o.map(([x, yy]): [number, number] => [-x, yy]).reverse(); };
+    for (const [g, d, c, from] of [[0.009, 0.026, darker(tint, 0.08), 0], [0, 0.007, color, 0.026]] as const) {
+      const s = slab(outline(g), d, { color: c, rough: 0.55, glow: 0.05, rot: [0, 0, tilt], at: [0, 0, from] });
+      s.rotateY(turn);
+      s.translate(0, y, z);
+      put(s);
+    }
+  };
+  board(0.038, 0.118, 0.292, 1, mix(tint, '#fff1f8', 0.78), 0, 0.012);
+  board(-0.076, 0.078, 0.25, -1, mix(tint, '#fff1f8', 0.6), 0, 0.012);
+  board(0.176, 0.05, 0.17, 1, '#f4ecdb', 0.05, -0.006, 0.42);
+  put(cyl(0.05, 0.066, 0.045, { ...dark, at: [0, -0.142, -0.006], sides: 20 }));
+  face(put, { eyes: 0.049, brows: 0.05, mouth: 0.048, ink: '#3d0f2b', whites: true, gap: 0.056 });
+}
+
+/** A little house: this one never leaves home. */
+function houseHead(put: Put, tint: string): void {
+  const wall = '#f6eedd', roof: Look = { color: tint, rough: 0.7 };
+  put(box(0.292, 0.216, 0.2, { color: wall, rough: 0.8, r: 0.014, seg: 2, at: [0, -0.008, 0] }));
+  put(slab([[-0.14, 0.09], [0.14, 0.09], [0, 0.206]], 0.18, { color: wall, rough: 0.8, at: [0, 0, -0.09] }));
+  // Two roofs that lean on each other, with rows of tiles.
+  for (const k of [1, -1]) {
+    put(box(0.238, 0.024, 0.262, { ...roof, r: 0.007, seg: 2, at: [0.093 * k, 0.16, 0.004], rot: [0, 0, -0.69 * k] }));
+    for (const i of [-1, 0, 1]) put(box(0.01, 0.009, 0.262, { color: darker(tint, 0.2), rough: 0.7, r: 0.003, at: [(0.1 + i * 0.056) * k, 0.1695 - i * 0.046, 0.004], rot: [0, 0, -0.69 * k] }));
+  }
+  put(cyl(0.013, 0.013, 0.27, { color: darker(tint, 0.15), rough: 0.7, at: [0, 0.232, 0.004], rot: [Math.PI / 2, 0, 0], sides: 12 }));
+  put(box(0.05, 0.1, 0.05, { color: '#b5654c', rough: 0.85, r: 0.004, at: [0.098, 0.226, -0.03] }));
+  put(box(0.062, 0.016, 0.062, { color: '#8e4a36', rough: 0.85, r: 0.004, at: [0.098, 0.28, -0.03] }));
+  for (const [x, y, r] of [[0.1, 0.312, 0.016], [0.113, 0.338, 0.021], [0.101, 0.37, 0.026]] as const) put(ball(r, { color: '#ffffff', rough: 1, glow: 0.12, at: [x, y, -0.03], detail: 12 }));
+  for (const k of [1, -1]) {
+    put(box(0.08, 0.084, 0.01, { color: tint, rough: 0.55, r: 0.004, at: [0.062 * k, 0.013, 0.1] }));
+    put(box(0.066, 0.07, 0.012, { color: '#bfe2f2', rough: 0.2, r: 0.003, at: [0.062 * k, 0.013, 0.1015] }));
+    put(box(0.084, 0.018, 0.026, { color: darker(tint, 0.1), rough: 0.7, r: 0.004, at: [0.062 * k, -0.034, 0.11] }));
+    for (let i = 0; i < 4; i++) put(ball(0.0105, { color: i % 2 ? '#e0604f' : '#5f9f58', rough: 0.8, at: [(0.036 + i * 0.0175) * k, -0.021, 0.113], detail: 8 }));
+  }
+  put(cyl(0.05, 0.066, 0.045, { ...dark, at: [0, -0.137, -0.004], sides: 20 }));
+  face(put, { eyes: 0.11, brows: 0.106, mouth: 0.1035, ink: '#3a2413', whites: true, gap: 0.062 });
+}
+
+const MAKE: Record<Exclude<Head, 'person'>, (put: Put, tint: string) => void> = {
+  screen: screenHead, book: bookHead, bulb: bulbHead, radio: radioHead, crate: crateHead, globe: globeHead, lens: lensHead, visor: visorHead, braces: bracesHead, plug: plugHead,
+  sun: sunHead, bubble: bubbleHead, star: starHead, planet: planetHead, rocket: rocketHead, diver: diverHead, kite: kiteHead, lantern: lanternHead, signpost: signpostHead, house: houseHead,
+};
 
 export function thingHead(kind: Exclude<Head, 'person'>, tint: string, put: Put): void {
   MAKE[kind](put, tint);

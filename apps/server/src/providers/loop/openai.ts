@@ -150,86 +150,156 @@ export class ResponsesClient implements ModelClient {
 const hasPicture = (m: ChatCompletionMessageParam): boolean => m.role === 'user' && Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url');
 const withoutPictures = (m: ChatCompletionMessageParam): ChatCompletionMessageParam =>
   m.role === 'user' && Array.isArray(m.content) ? { ...m, content: m.content.map((p) => (p.type === 'image_url' ? { type: 'text' as const, text: '[A picture that this model cannot see]' } : p)) } : m;
+const withoutThoughts = (m: ChatCompletionMessageParam): ChatCompletionMessageParam => {
+  const { reasoning_content: _drop, ...rest } = m as ChatCompletionMessageParam & { reasoning_content?: string };
+  return rest as ChatCompletionMessageParam;
+};
 
-type LooseDelta = { content?: string | null; reasoning_content?: string | null; reasoning?: string | null; tool_calls?: { index: number; id?: string; function?: { name?: string; arguments?: string } }[] };
+type Piece = { type?: string; text?: string; thinking?: string | Piece[] };
+interface LooseCall { index?: number; id?: string | null; function?: { name?: string | null; arguments?: string | object | null } }
+interface LooseDelta { content?: string | Piece[] | null; reasoning_content?: string | null; reasoning?: string | null; tool_calls?: LooseCall[] | null }
 
-/** Any server that speaks the Chat Completions protocol: Ollama, LM Studio, vLLM, OpenRouter, Groq and others. */
+/** What is written and what is thought. Mistral sends both in one list, the others keep them apart. */
+function pieces(d: LooseDelta): { text: string; thought: string } {
+  const inner = (p: string | Piece[] | undefined): string => (typeof p === 'string' ? p : (p ?? []).map((x) => x.text ?? '').join(''));
+  const list = Array.isArray(d.content) ? d.content : [];
+  return {
+    text: typeof d.content === 'string' ? d.content : list.filter((p) => p.type !== 'thinking').map((p) => p.text ?? '').join(''),
+    thought: (d.reasoning_content ?? d.reasoning ?? '') + list.filter((p) => p.type === 'thinking').map((p) => inner(p.thinking)).join(''),
+  };
+}
+
+/** What a server turned out not to know. Each of these is left out from then on. */
+type Without = 'pictures' | 'effort' | 'usage' | 'choice' | 'thoughts' | 'tools';
+const COMPLAINT: [Without, RegExp][] = [
+  ['tools', /not support (the use of )?(tools|function)|tools? (use|calling|calls?)? ?(is|are) not supported|no endpoints found that support tool/i],
+  ['thoughts', /reasoning_content/i],
+  ['effort', /reasoning_effort|reasoning effort|thinking|reasoning/i],
+  ['usage', /stream_options|include_usage/i],
+  ['choice', /tool_choice/i],
+  ['pictures', /image|vision|multimodal|picture/i],
+];
+
+export interface ChatOptions {
+  /** How many tokens a conversation may have, where that is known. Some servers can only say so once the model runs. */
+  window?: number | null | (() => Promise<number | null>);
+  /** A model on your own computer costs nothing. */
+  free?: boolean;
+}
+/** With less than this, the instructions and the tools alone fill a model up, and it forgets what it was asked. */
+const SMALL = 16_000;
+
+/** Any server that speaks the Chat Completions protocol: xAI, DeepSeek, Mistral, OpenRouter, Ollama, LM Studio, vLLM and others. */
 export class ChatClient implements ModelClient {
   readonly model: string;
-  readonly window = null;
-  /** Set when the model turned out not to take pictures. */
-  private blind = false;
+  window: number | null = null;
+  private findWindow: (() => Promise<number | null>) | null = null;
+  private readonly free: boolean;
+  private readonly without = new Set<Without>();
   private readonly sdk: OpenAI;
-  constructor(sdk: OpenAI, model: string) {
+  constructor(sdk: OpenAI, model: string, o: ChatOptions = {}) {
     this.sdk = sdk;
     this.model = model;
+    if (typeof o.window === 'function') this.findWindow = o.window;
+    else this.window = o.window ?? null;
+    this.free = o.free ?? false;
   }
 
+  /** Servers differ in which settings they accept. Whatever one of them complains about is left out, and the request goes again. */
   async step(req: StepRequest): Promise<ModelStep> {
-    try {
-      return await this.request(req);
-    } catch (e) {
-      const status = (e as { status?: number }).status ?? 0;
-      if (this.blind || status < 400 || status === 401 || status === 403 || status === 429 || !(req.history as ChatCompletionMessageParam[]).some(hasPicture)) throw e;
-      this.blind = true;
-      return this.request(req);
+    for (;;) {
+      try {
+        const r = await this.request(req), find = this.findWindow;
+        this.findWindow = null;
+        if (find) this.window = await find().catch(() => null);
+        if (find && this.window && this.window < SMALL) req.emit({ kind: 'notice', text: `This server gives ${this.model} a memory of only ${this.window.toLocaleString('en')} tokens, which is too little for work with files. For Ollama, set OLLAMA_CONTEXT_LENGTH=64000 and start it again.` });
+        return r;
+      } catch (e) {
+        const status = (e as { status?: number }).status ?? 0;
+        if (status < 400 || status === 401 || status === 403 || status === 404 || status === 429 || req.signal.aborted) throw e;
+        const next = this.lighter(req, status, (e as Error).message);
+        if (!next) throw e;
+        this.without.add(next);
+        if (next === 'tools') req.emit({ kind: 'notice', text: `${this.model} cannot use tools, so it can talk to you but not work on files. For real work, choose a model that supports tools.` });
+      }
     }
+  }
+
+  private lighter(req: StepRequest, status: number, message: string): Without | null {
+    const history = req.history as ChatCompletionMessageParam[];
+    const used: Record<Without, boolean> = { pictures: history.some(hasPicture), effort: !!req.effort, usage: true, choice: !!req.forbidTools, thoughts: history.some((m) => 'reasoning_content' in m), tools: req.tools.length > 0 };
+    const may = (w: Without) => used[w] && !this.without.has(w);
+    const named = COMPLAINT.find(([w, r]) => may(w) && r.test(message))?.[0];
+    if (named) return named;
+    // Pictures are the one thing that servers refuse without saying so, some with a crash.
+    return may('pictures') ? 'pictures' : status < 500 && may('effort') ? 'effort' : null;
   }
 
   private async request(req: StepRequest): Promise<ModelStep> {
-    const history = req.history as ChatCompletionMessageParam[];
+    const no = this.without;
+    let history = req.history as ChatCompletionMessageParam[];
+    if (no.has('pictures')) history = history.map(withoutPictures);
+    if (no.has('thoughts')) history = history.map(withoutThoughts);
+    const tools = no.has('tools') ? [] : req.tools;
     const stream = await this.sdk.chat.completions.create(
       {
         model: this.model,
-        messages: [{ role: 'system', content: req.system }, ...(this.blind ? history.map(withoutPictures) : history)],
-        ...(req.effort ? { reasoning_effort: req.effort as 'high' } : {}),
-        ...(req.tools.length ? { tools: req.tools.map((t) => ({ type: 'function' as const, function: { name: t.name, description: t.description, parameters: t.schema } })) } : {}),
-        ...(req.tools.length && req.forbidTools ? { tool_choice: 'none' as const } : {}),
+        messages: [{ role: 'system', content: no.has('tools') ? `${req.system}\n\nYou have no tools in this conversation. Answer in words, and say so when something would need a tool.` : req.system }, ...history],
+        ...(req.effort && !no.has('effort') ? { reasoning_effort: req.effort as 'high' } : {}),
+        ...(tools.length ? { tools: tools.map((t) => ({ type: 'function' as const, function: { name: t.name, description: t.description, parameters: t.schema } })) } : {}),
+        ...(tools.length && req.forbidTools && !no.has('choice') ? { tool_choice: 'none' as const } : {}),
         stream: true,
-        stream_options: { include_usage: true },
+        ...(no.has('usage') ? {} : { stream_options: { include_usage: true } }),
       },
       { signal: req.signal },
     );
-    let id = '', text = '', thinking = '', finish: string | null = null;
-    let usage = noUsage();
-    const partial: { id: string; name: string; json: string }[] = [];
+    let id = '', text = '', thinking = '', finish: string | null = null, keepThoughts = false;
+    let usage = noUsage(), costUsd: number | null = this.free ? 0 : null;
+    const made: { id: string; given: string | null; index: number | null; name: string; json: string }[] = [];
     for await (const chunk of stream) {
       id ||= chunk.id || `chat_${Date.now()}`;
       if (chunk.usage) {
-        const read = chunk.usage.prompt_tokens_details?.cached_tokens ?? 0;
+        const read = chunk.usage.prompt_tokens_details?.cached_tokens ?? (chunk.usage as { prompt_cache_hit_tokens?: number }).prompt_cache_hit_tokens ?? 0;
         usage = { inputTokens: chunk.usage.prompt_tokens - read, outputTokens: chunk.usage.completion_tokens, cacheReadTokens: read, cacheWriteTokens: 0 };
+        // OpenRouter says what a request really cost.
+        const cost = (chunk.usage as { cost?: unknown }).cost;
+        if (typeof cost === 'number') costUsd = cost;
       }
-      const c = chunk.choices[0];
+      const c = chunk.choices?.[0];
       if (!c) continue;
       finish = c.finish_reason ?? finish;
-      const d = c.delta as LooseDelta;
-      const r = d.reasoning_content ?? d.reasoning;
-      if (r) {
-        thinking += r;
-        req.emit({ kind: 'reasoning', id: `${id}:r`, text: r });
+      const d = (c.delta ?? {}) as LooseDelta, said = pieces(d);
+      if (d.reasoning_content) keepThoughts = true;
+      if (said.thought) {
+        thinking += said.thought;
+        req.emit({ kind: 'reasoning', id: `${id}:r`, text: said.thought });
       }
-      if (d.content) {
-        text += d.content;
-        req.emit({ kind: 'text', id, text: d.content });
+      if (said.text) {
+        text += said.text;
+        req.emit({ kind: 'text', id, text: said.text });
       }
       for (const t of d.tool_calls ?? []) {
-        const p = (partial[t.index] ??= { id: t.id || `${id}:${t.index}`, name: '', json: '' });
+        let p = t.index === undefined ? made.at(-1) : made.findLast((x) => x.index === t.index);
+        // Some servers number every call 0, or do not number them at all. A new id, or a second name, means a new call.
+        if (!p || (t.id && p.given && t.id !== p.given) || (!t.id && t.index === undefined && t.function?.name && p.name)) made.push((p = { id: t.id || `${id}:${made.length}`, given: t.id || null, index: t.index ?? null, name: '', json: '' }));
         if (t.function?.name) p.name ||= t.function.name;
-        if (t.function?.arguments) p.json += t.function.arguments;
-        req.emit({ kind: 'tool-json', id: p.id, name: p.name, json: t.function?.arguments ?? '' });
+        const args = t.function?.arguments, json = typeof args === 'string' ? args : args ? JSON.stringify(args) : '';
+        p.json += json;
+        req.emit({ kind: 'tool-json', id: p.id, name: p.name, json });
       }
     }
-    const made = partial.filter(Boolean);
     const calls = made.map((p) => parseCall(p.id, p.name, p.json));
     const said: ModelStep['said'] = [];
     if (thinking) said.push({ kind: 'reasoning', id: `${id}:r`, text: thinking });
     if (text) said.push({ kind: 'text', id, text });
-    const item: ChatCompletionMessageParam = {
-      role: 'assistant',
+    const item = {
+      role: 'assistant' as const,
       content: text || null,
+      // DeepSeek refuses the next request when what it thought is missing from it. Others that send their thoughts this way know the field too.
+      ...(keepThoughts && thinking ? { reasoning_content: thinking } : {}),
       ...(made.length ? { tool_calls: made.map((p) => ({ id: p.id, type: 'function' as const, function: { name: p.name, arguments: p.json || '{}' } })) } : {}),
     };
-    return { said, calls, usage, stop: calls.length ? 'tools' : finish === 'length' ? 'length' : finish === 'content_filter' ? 'refusal' : 'end', items: text || made.length ? [item] : [] };
+    return { said, calls, usage, costUsd, stop: calls.length ? 'tools' : finish === 'length' ? 'length' : finish === 'content_filter' ? 'refusal' : 'end', items: text || made.length ? [item] : [] };
   }
 
   user(m: Said): ChatCompletionMessageParam {

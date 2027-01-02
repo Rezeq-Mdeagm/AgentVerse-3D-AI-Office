@@ -6,7 +6,8 @@ import { diffText, isInside, relativeTo, resolveInside } from '../../lib/files.t
 import { noUsage } from '../loop/session.ts';
 import { pictures } from '../pictures.ts';
 import type { AgentInput, AgentSession, SessionContext } from '../types.ts';
-import { AcpConnection, AcpError, type Launch, type Params } from './rpc.ts';
+import { AcpConnection, AcpError, enter, greet, notSignedIn, type Launch, type Params } from './rpc.ts';
+import { Options } from './options.ts';
 import type { Lent } from './office-tools.ts';
 
 /* One conversation with an agent that speaks the Agent Client Protocol, such as Gemini CLI.
@@ -17,6 +18,8 @@ export interface AcpAgent {
   name: string;
   /** What to do when the program says that nobody is signed in. */
   signIn: string;
+  /** A key for it is at hand. */
+  hasKey: boolean;
 }
 
 interface Call {
@@ -28,7 +31,6 @@ interface Call {
   diffs: Params[];
 }
 
-const AUTH_REQUIRED = -32000;
 const TOOL_NAMES: Record<string, string> = { read: 'read_file', edit: 'edit_file', delete: 'delete_file', move: 'move_file', search: 'search_files', execute: 'run_command', fetch: 'web_fetch' };
 const EDITS = new Set(['edit', 'delete', 'move']);
 const HARMLESS = new Set(['read', 'search', 'think', 'fetch']);
@@ -41,7 +43,10 @@ export class AcpSession implements AgentSession {
   private readonly agent: AcpAgent;
   private sessionId = '';
   private autonomy: Autonomy;
-  private model: string | null;
+  /** What the program lets us choose, and what it is set to now. */
+  private options = new Options(null);
+  /** The model and the effort it started with. Going back to the default means these. */
+  private usual: { model: string | null; effort: string | null } = { model: null, effort: null };
   private image = false;
   /** Sent along with the first message of a new conversation, because the protocol has no place for instructions. */
   private preface: string | null = null;
@@ -64,6 +69,8 @@ export class AcpSession implements AgentSession {
   /** Changes that were already shown, so one change is not shown twice. */
   private readonly shown = new Set<string>();
   private spent = 0;
+  /** What single requests to the model used, for programs that do not add it up themselves. */
+  private metered: Params[] = [];
   /** The office tools this session may use, until it is closed. */
   private readonly lent: Lent | null;
 
@@ -72,14 +79,17 @@ export class AcpSession implements AgentSession {
     this.agent = agent;
     this.lent = lent;
     this.autonomy = ctx.autonomy;
-    this.model = ctx.model;
+  }
+
+  private get model(): string | null {
+    return this.options.get('model') ?? this.ctx.model;
   }
 
   static async open(agent: AcpAgent, launch: Launch, env: NodeJS.ProcessEnv, ctx: SessionContext, lent: Lent | null = null): Promise<AcpSession> {
     const s = new AcpSession(ctx, agent, lent);
     s.conn = new AcpConnection(agent.name, launch, env, ctx.cwd, { request: (m, p) => s.asked(m, p), notify: (m, p) => s.told(m, p), lost: (why) => s.lost(why) }, ctx.log);
     try {
-      await s.start(env);
+      await s.start();
     } catch (e) {
       lent?.takeBack();
       await s.conn.close();
@@ -88,45 +98,54 @@ export class AcpSession implements AgentSession {
     return s;
   }
 
-  private async start(env: NodeJS.ProcessEnv): Promise<void> {
-    const { ctx } = this;
-    const init = await this.conn.call('initialize', {
-      protocolVersion: 1,
-      clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: false },
-      clientInfo: { name: 'agentverse', title: 'AgentVerse', version: '0.3.0' },
-    });
-    const caps = (init.agentCapabilities ?? {}) as Params;
+  private async start(): Promise<void> {
+    const { ctx, conn } = this;
+    const hello = await greet(conn, true);
+    const caps = (hello.agentCapabilities ?? {}) as Params;
     this.image = !!caps.promptCapabilities?.image;
     // Office tools are offered only to an agent that can reach them this way.
-    const servers = this.lent && caps.mcpCapabilities?.http ? [this.lent.server] : [];
-    const methods = ((init.authMethods ?? []) as Params[]).map((m) => String(m.id));
+    const at = { cwd: ctx.cwd, mcpServers: this.lent && caps.mcpCapabilities?.http ? [this.lent.server] : [] };
+    const open = (method: string, params: Params): Promise<Params | null> =>
+      enter(conn, hello, this.agent.hasKey, () => conn.call<Params | null>(method, { ...params, ...at }, 90_000)).catch((e: unknown) => {
+        throw notSignedIn(e) ? new AppError(409, `${this.agent.name} is not signed in. ${errorMessage(e)}`, { hint: this.agent.signIn }) : e;
+      });
 
-    const signedIn = async <T>(job: () => Promise<T>): Promise<T> => {
-      try {
-        return await job();
-      } catch (e) {
-        if (!(e instanceof AcpError && (e.code === AUTH_REQUIRED || /auth|sign.?in|log.?in|api key/i.test(e.message)))) throw e;
-        const byKey = env.GEMINI_API_KEY ? methods.find((m) => /api.?key/i.test(m)) : undefined;
-        if (!byKey) throw new AppError(409, `${this.agent.name} is not signed in. ${e.message}`, { hint: this.agent.signIn });
-        await this.conn.call('authenticate', { methodId: byKey });
-        return job();
-      }
-    };
-
-    if (ctx.resumeId && caps.loadSession) {
+    // Where a program can go on without repeating the conversation, that is quicker.
+    const again = ctx.resumeId ? (caps.sessionCapabilities?.resume ? 'session/resume' : caps.loadSession ? 'session/load' : null) : null;
+    if (again) {
       this.loading = true;
-      await signedIn(() => this.conn.call('session/load', { sessionId: ctx.resumeId, cwd: ctx.cwd, mcpServers: servers }, 90_000));
+      this.options = new Options(await open(again, { sessionId: ctx.resumeId }));
       this.loading = false;
-      this.sessionId = ctx.resumeId;
-      ctx.emit({ type: 'ready', providerSessionId: this.sessionId, ...(this.model ? { model: this.model } : {}) });
-      return;
+      this.sessionId = ctx.resumeId!;
+    } else {
+      const r = await open('session/new', {});
+      this.options = new Options(r);
+      this.sessionId = String(r?.sessionId);
+      this.preface = ctx.systemPrompt || null;
+      if (ctx.resumeId) ctx.emit({ type: 'notice', level: 'warning', text: `${this.agent.name} cannot reopen old conversations, so this one is new.` });
     }
-    const r = await signedIn(() => this.conn.call('session/new', { cwd: ctx.cwd, mcpServers: servers }, 90_000));
-    this.sessionId = String(r.sessionId);
-    this.model ??= (r.models?.currentModelId as string | undefined) ?? null;
-    this.preface = ctx.systemPrompt || null;
-    if (ctx.resumeId) ctx.emit({ type: 'notice', level: 'warning', text: `${this.agent.name} cannot reopen old conversations, so this one is new.` });
+    this.usual = { model: this.options.get('model'), effort: this.options.get('effort') };
+    await this.adjust('mode', this.options.modeFor(this.autonomy));
+    await this.adjust('model', ctx.model);
+    await this.adjust('effort', ctx.effort);
     ctx.emit({ type: 'ready', providerSessionId: this.sessionId, ...(this.model ? { model: this.model } : {}) });
+  }
+
+  /** At the start, a wish that cannot be met is worth a word, but no reason to stay away. */
+  private async adjust(kind: 'model' | 'effort' | 'mode', value: string | null): Promise<void> {
+    if (kind === 'model' && value && this.options.offers(kind) && !this.options.has(kind, value)) return this.ctx.emit({ type: 'notice', level: 'warning', text: `${this.agent.name} does not offer the model ${value} here, so it uses ${this.model}.` });
+    try {
+      await this.change(kind, value);
+    } catch (e) {
+      this.ctx.emit({ type: 'notice', level: 'warning', text: `${this.agent.name} did not accept ${kind === 'mode' ? 'how it should ask for permission' : `the ${kind} ${value}`}: ${errorMessage(e)}` });
+    }
+  }
+  private async change(kind: 'model' | 'effort' | 'mode', value: string | null): Promise<void> {
+    const c = this.options.change(kind, value);
+    if (!c) return;
+    const r = await this.conn.call<Params | null>(c[0], { sessionId: this.sessionId, ...c[1] });
+    this.options.set(kind, value!);
+    this.options.read(r?.configOptions);
   }
 
   async send(input: AgentInput): Promise<void> {
@@ -189,14 +208,11 @@ export class AcpSession implements AgentSession {
   }
 
   private count(r: Params): void {
-    const u = (r.usage ?? r._meta?.quota?.token_count) as Params | undefined;
-    if (!u) return;
-    const usage: Usage = {
-      inputTokens: Number(u.inputTokens ?? u.input_tokens ?? 0),
-      outputTokens: Number(u.outputTokens ?? u.output_tokens ?? 0),
-      cacheReadTokens: Number(u.cachedReadTokens ?? 0),
-      cacheWriteTokens: Number(u.cachedWriteTokens ?? 0),
-    };
+    const whole = (r.usage ?? r._meta?.quota?.token_count) as Params | undefined;
+    const parts = whole ? [whole] : this.metered;
+    this.metered = [];
+    const sum = (...names: string[]) => parts.reduce((n, u) => n + Number(names.map((k) => u[k]).find((v) => v !== undefined) ?? 0), 0);
+    const usage: Usage = { inputTokens: sum('inputTokens', 'input_tokens'), outputTokens: sum('outputTokens', 'output_tokens'), cacheReadTokens: sum('cachedReadTokens'), cacheWriteTokens: sum('cachedWriteTokens') };
     if (usage.inputTokens + usage.outputTokens > 0) this.ctx.emit({ type: 'usage', usage, model: this.model, costUsd: null });
   }
 
@@ -208,6 +224,7 @@ export class AcpSession implements AgentSession {
     if (!u) return;
     switch (u.sessionUpdate) {
       case 'agent_message_chunk':
+        if (u._meta?.usage) this.metered.push(u._meta.usage as Params);
         return this.say('text', textOf(u.content));
       case 'agent_thought_chunk':
         return this.say('reasoning', textOf(u.content));
@@ -221,6 +238,10 @@ export class AcpSession implements AgentSession {
         this.ctx.emit({ type: 'plan', steps });
         return;
       }
+      case 'config_option_update':
+        return this.options.read(u.configOptions);
+      case 'current_mode_update':
+        return this.options.set('mode', String(u.currentModeId));
       case 'usage_update': {
         if (u.used && u.size) this.ctx.emit({ type: 'context', used: Number(u.used), max: Number(u.size) });
         const total = u.cost?.currency === 'USD' ? Number(u.cost.amount) : 0;
@@ -272,7 +293,8 @@ export class AcpSession implements AgentSession {
     if (diffs.length) call.diffs = diffs;
     if (call.done || (u.status !== 'completed' && u.status !== 'failed')) return;
     call.done = true;
-    if (u.status === 'completed') for (const c of call.diffs) this.changed(relativeTo(this.ctx.cwd, path.resolve(this.ctx.cwd, String(c.path))), c.oldText ?? null, String(c.newText ?? ''));
+    // Most programs give a new file an empty text as what was there before.
+    if (u.status === 'completed') for (const c of call.diffs) this.changed(relativeTo(this.ctx.cwd, path.resolve(this.ctx.cwd, String(c.path))), c.oldText || null, String(c.newText ?? ''));
     const parts = ((u.content ?? []) as Params[]).map((c) => (c.type === 'content' ? textOf(c.content) : c.type === 'diff' ? `Changed ${relativeTo(this.ctx.cwd, String(c.path))}` : '')).filter(Boolean);
     const raw = typeof u.rawOutput === 'string' ? u.rawOutput : u.rawOutput ? JSON.stringify(u.rawOutput) : '';
     this.ctx.emit({ type: 'tool-end', callId: id, ok: u.status === 'completed', output: parts.join('\n') || raw || (u.status === 'completed' ? 'Done.' : 'It did not succeed.') });
@@ -339,15 +361,19 @@ export class AcpSession implements AgentSession {
     if (this.autonomy === 'plan') return answer(pick('reject_once', 'reject_always'));
     if (this.autonomy === 'edits' && EDITS.has(kind) && inside && paths.length) return yes();
 
-    const diffs = ((u.content ?? []) as Params[]).filter((c) => c.type === 'diff').map((c) => diffText(String(c.oldText ?? ''), String(c.newText ?? '')).diff);
+    const own = ((u.content ?? []) as Params[]).filter((c) => c.type === 'diff'), raw = (u.rawInput as Params | undefined)?.diff;
+    const shown = (own.length ? own : (known?.diffs ?? [])).map((c) => diffText(String(c.oldText ?? ''), String(c.newText ?? '')).diff);
+    const diffs = shown.length || typeof raw !== 'string' ? shown : [raw];
     const command = typeof input.command === 'string' ? input.command : undefined;
+    // A command comes with the folder it runs in, which is the project nearly always.
+    const at = paths.find((f) => path.resolve(root, f) !== root);
     const title = String(u.title ?? known?.input.command ?? name);
     const always = pick('allow_always');
     const abort = new AbortController();
     this.asking.add(abort);
     try {
       const a = await this.ctx.approve(
-        { kind: 'tool', toolName: name, title: oneLine(title, 120), detail: { ...(command ? { command } : {}), ...(paths[0] ? { path: relativeTo(root, path.resolve(root, paths[0])) } : {}), ...(diffs.length ? { diff: diffs.join('\n').slice(0, 60_000) } : {}), ...(!command && !diffs.length ? { input } : {}) }, canAlwaysAllow: !!always },
+        { kind: 'tool', toolName: name, title: oneLine(title, 120), detail: { ...(command ? { command } : {}), ...(at ? { path: relativeTo(root, path.resolve(root, at)) } : {}), ...(diffs.length ? { diff: diffs.join('\n').slice(0, 60_000) } : {}), ...(!command && !diffs.length ? { input } : {}) }, canAlwaysAllow: !!always },
         abort.signal,
       );
       if (a.decision === 'approved') {
@@ -375,7 +401,10 @@ export class AcpSession implements AgentSession {
 
   private async read(p: Params): Promise<unknown> {
     const file = await this.within(String(p.path));
-    const all = await fs.readFile(file, 'utf8');
+    const all = await fs.readFile(file, 'utf8').catch((e: NodeJS.ErrnoException) => {
+      // Programs look here before they make a new file. This number is how the protocol says that there is none yet.
+      throw e.code === 'ENOENT' ? new AcpError(`Resource not found: ${String(p.path)}`, -32002) : e;
+    });
     if (!p.line && !p.limit) return { content: all };
     const from = Math.max(0, Number(p.line ?? 1) - 1);
     return { content: all.split('\n').slice(from, p.limit ? from + Number(p.limit) : undefined).join('\n') };
@@ -422,7 +451,17 @@ export class AcpSession implements AgentSession {
   }
 
   async setAutonomy(a: Autonomy): Promise<void> {
+    await this.change('mode', this.options.modeFor(a));
     this.autonomy = a;
+  }
+
+  async setModel(model: string | null): Promise<void> {
+    if (model && !this.options.has('model', model)) throw new AppError(400, `${this.agent.name} does not offer the model ${model}.`);
+    await this.change('model', model ?? this.usual.model);
+  }
+  async setEffort(effort: string | null): Promise<void> {
+    if (effort && !this.options.has('effort', effort)) throw new AppError(400, `${this.agent.name} does not offer this effort for the model it uses.`);
+    await this.change('effort', effort ?? this.usual.effort);
   }
 
   async close(): Promise<void> {

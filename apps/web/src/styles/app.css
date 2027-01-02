@@ -285,10 +285,13 @@
   .prose-agent .code-copy:focus-visible {
     opacity: 1;
   }
-  /* A finger cannot hover, so the button is always there for it. */
+  /* A finger cannot hover, so the button is always there for it, above the code and not on it. */
   @media (hover: none) {
     .prose-agent .code-copy {
       opacity: 0.9;
+    }
+    .prose-agent .code-box pre {
+      padding-top: 2.1em;
     }
   }
   .prose-agent table {
@@ -397,6 +400,18 @@
 }
 .arrive-name {
   animation: arrive-name 2.4s ease-out both;
+}
+/* The flash of the camera, and it stays white until the picture is taken. */
+@keyframes photo-flash {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.85;
+  }
+}
+.photo-flash {
+  animation: photo-flash 0.07s linear both;
 }
 /* A message came in: the phone looks up from the edge of the screen and buzzes. */
 @keyframes phone-buzz {
