@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { PRIORITY_LABEL, describeEvent, isStory, oneLine, wayName, type AgentEvent, type EventType, type Project, type Task, type TaskStatus } from '@agentverse/shared';
+import { PRIORITY_LABEL, clip, describeEvent, inWords, isStory, oneLine, wayName, type AgentEvent, type EventType, type Project, type Task, type TaskStatus } from '@agentverse/shared';
 import { api } from '../../net/api.ts';
 import { list, useCanManage, useOffice } from '../../state/office.ts';
 import { useScores } from '../../state/scores.ts';
@@ -42,13 +42,13 @@ export function TasksPage() {
         <Filter label="Priority" value={priority} onChange={setPriority} items={([3, 2, 1, 0] as const).map((p) => ({ id: String(p), name: PRIORITY_LABEL[p] }))} />
         {may && <Button small look="primary" icon="plus" className="ml-auto" onClick={() => useUi.setState({ dialog: { kind: 'task', ...(who ? { employeeId: who } : {}), ...(project ? { projectId: project } : {}) } })}>New task</Button>}
       </div>
-      <div className="grid items-start gap-3.5 lg:-mr-7 lg:auto-cols-[minmax(13.25rem,1fr)] lg:grid-flow-col lg:grid-cols-none lg:overflow-x-auto lg:pb-4 lg:pr-7">
+      <div className="grid items-start gap-3.5 lg:-mr-7 lg:auto-cols-[minmax(11.75rem,1fr)] lg:grid-flow-col lg:grid-cols-none lg:overflow-x-auto lg:pb-4 lg:pr-7">
         {COLUMNS.map((c) => {
           const mine = shown.filter((t) => c.of.includes(t.status)).sort(order(c));
           return (
             <section key={c.title} aria-label={c.title} className="grid grid-cols-1 content-start gap-2">
               <h2 className="flex items-baseline gap-2 text-[17px]">{c.title}<span className="text-[15px] text-ink2">{mine.length || ''}</span></h2>
-              {mine.slice(0, 40).map((t) => <div key={t.id} className="group relative rounded-md bg-sheet"><TaskCard t={t} who={<PersonLink id={t.employeeId} />} />{may && t.status !== 'running' && <TaskTools t={t} />}</div>)}
+              {mine.slice(0, 40).map((t) => <div key={t.id} className="group relative rounded-md bg-sheet"><TaskCard t={t} who={<PersonLink id={t.employeeId} />} under={c.title} />{may && t.status !== 'running' && <TaskTools t={t} />}</div>)}
               {!mine.length && <p className="rounded-md border border-dashed border-rule px-3 py-4 text-center text-ink2">{c.empty}</p>}
               {mine.length > 40 && <p className="text-ink2">and {mine.length - 40} older ones</p>}
             </section>
@@ -228,7 +228,7 @@ export function MeetingsPage() {
             <button type="button" onClick={() => openWindow('meeting', m.id)} className="grid w-full gap-1.5 rounded-lg border border-rule bg-sheet p-4 text-left hover:border-pen">
               <span className="flex items-baseline justify-between gap-3"><b className="font-head text-[17px] font-semibold">{m.kind === 'council' && <span className="mr-2 rounded bg-pen-soft px-1.5 text-[13px] font-medium uppercase tracking-wide">Council</span>}{m.topic}</b><span className={cx('shrink-0 text-[14px]', m.status === 'active' || m.status === 'gathering' ? 'text-pen' : m.status === 'failed' ? 'text-stamp' : 'text-ink2')}>{MEETING_STATE[m.status]}, <Ago at={m.createdAt} /></span></span>
               <span className="flex flex-wrap items-center gap-1.5">{m.participantIds.map((id) => people[id] && <span key={id} className="flex items-center gap-1"><Portrait tool={people[id].provider} look={people[id].appearance} size={24} />{people[id].name}</span>)}</span>
-              {(m.summary || m.error) && <span className="line-clamp-2 text-ink2">{oneLine(m.summary ?? m.error!, 300)}</span>}
+              {(m.summary || m.error) && <span className="line-clamp-2 text-ink2">{clip(inWords(m.summary ?? m.error!), 300)}</span>}
             </button>
           </li>
         ))}

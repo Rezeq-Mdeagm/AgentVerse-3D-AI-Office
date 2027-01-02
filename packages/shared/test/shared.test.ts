@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeUse, isQuestion, sentences,
+import { describeEvent, describeUse, inBubble, isQuestion, sentences,
   FLOOR_LENGTH, STARTER_ROOMS, checkPlan, clip, contains, deriveStatus, deskCapacity, deskSlots, doorOf, estimateCost, footprint, headline, isOpen, isTestCommand, lobbyFor, looksOf, nameIn, overlaps, priceFor, randomAppearance, seatOf, slugify, spawnPoint,
   spotOnFloor, suggestName, suggestSpot, suggestTitle, titleOfAgent, toolCategory,
   type Room, type StatusInputs,
@@ -165,6 +165,18 @@ describe('small helpers', () => {
     for (const q of ['Alex, how is the login going?', 'what is left', 'ما هي حالة المشروع؟', 'Is it done']) expect(isQuestion(q), q).toBe(true);
     for (const q of ['Please fix this issue and run the tests again.', 'Stop', 'Alex, write a report']) expect(isQuestion(q), q).toBe(false);
   });
+  it('puts plain words into speech bubbles', () => {
+    const answer = '## The plan\n\n1. **Turn it on** for 5% of [visitors](https://example.com).\n- Watch `error_rate`.\n\n```js\nexport const on = true;\n```\n\nThen go to everybody.';
+    expect(inBubble(answer, false)).toBe('The plan 1. Turn it on for 5% of visitors. Watch error_rate. (code) Then go to everybody.');
+    // Feeds and screens say it the same way.
+    expect(describeEvent({ type: 'message.reply', messageId: 'm', text: '**Done.** It was:\n\n- one line\n- in `cart.mjs`' })).toBe('Done. It was: one line in cart.mjs');
+    // While they are still talking, the newest words count, from the beginning of a word.
+    expect(inBubble(answer, true, 30)).toBe('…(code) Then go to everybody.');
+    expect(inBubble('Here it comes:\n```js\nexport const', true)).toBe('Here it comes: (code)');
+    expect(inBubble('一'.repeat(40), true, 20)).toBe(`…${'一'.repeat(19)}`);
+    expect(inBubble('word '.repeat(60), false, 20)).toHaveLength(20);
+  });
+
   it('cuts text into sentences for reading aloud', () => {
     expect(sentences('Version 2.5 is out. "Is it good?" Yes! .')).toEqual(['Version 2.5 is out.', '"Is it good?"', 'Yes!']);
     expect(sentences('أنا أعمل الآن. هل تريد شيئا؟ نعم')).toEqual(['أنا أعمل الآن.', 'هل تريد شيئا؟', 'نعم']);

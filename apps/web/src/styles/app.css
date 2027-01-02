@@ -285,10 +285,13 @@
   .prose-agent .code-copy:focus-visible {
     opacity: 1;
   }
-  /* A finger cannot hover, so the button is always there for it. */
+  /* A finger cannot hover, so the button is always there for it, above the code and not on it. */
   @media (hover: none) {
     .prose-agent .code-copy {
       opacity: 0.9;
+    }
+    .prose-agent .code-box pre {
+      padding-top: 2.1em;
     }
   }
   .prose-agent table {

@@ -4,7 +4,7 @@ import { list, useCanManage, useOffice } from '../../state/office.ts';
 import { useUi } from '../../state/ui.ts';
 import { FileChips } from '../attach.tsx';
 import { Button, Empty, Markdown } from '../kit.tsx';
-import { Fact, PriorityMark, Section, Steps, TaskActions, TaskState, TaskTime } from '../parts.tsx';
+import { Fact, PriorityMark, Section, Steps, TASK_LABEL, TaskActions, TaskState, TaskTime } from '../parts.tsx';
 
 export function WorkTab({ e }: { e: Employee }) {
   const all = useOffice((s) => s.tasks), project = useOffice((s) => (e.projectId ? s.projects[e.projectId] : undefined));
@@ -48,13 +48,15 @@ export function WorkTab({ e }: { e: Employee }) {
   );
 }
 
-export const TaskCard = memo(function TaskCard({ t, who }: { t: Task; who?: React.ReactNode }) {
+/** One task. Under a heading that says its state already, the card does not repeat it. */
+export const TaskCard = memo(function TaskCard({ t, who, under }: { t: Task; who?: React.ReactNode; under?: string }) {
   const waits = useOffice((s) => t.dependsOn.map((d) => s.tasks[d]).filter((d): d is Task => !!d && d.status !== 'done').map((d) => d.title).join(', '));
   return (
     <article className="grid gap-2 rounded-md border border-rule p-3">
-      <div className="flex items-start justify-between gap-3">
-        <h4 className="min-w-0 break-words text-[16px]">{t.title}</h4>
-        <TaskState t={t} />
+      {/* On a narrow card the state goes below, so that the title has the whole width. */}
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <h4 className="min-w-0 flex-[1_1_10.5rem] break-words text-[16px]">{t.title}</h4>
+        {under !== TASK_LABEL[t.status] && <TaskState t={t} />}
       </div>
       <p className="flex flex-wrap items-center gap-x-3 text-[14px] text-ink2">{who}<PriorityMark p={t.priority} /><TaskTime t={t} />{t.steps.length > 0 && <span>{t.steps.filter((s) => s.status === 'done').length} of {t.steps.length} steps</span>}{t.effort && <span>{effortLabel(t.effort)} effort</span>}{t.attachments.length > 0 && <span>{t.attachments.length} {t.attachments.length === 1 ? 'file' : 'files'}</span>}{t.costUsd > 0 && <span>{formatUsd(t.costUsd)}</span>}</p>
       <Steps t={t} slim />

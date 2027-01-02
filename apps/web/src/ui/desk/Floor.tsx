@@ -203,7 +203,7 @@ function Facts() {
       <Fact n={String(f.projects)} label={many(f.projects, 'active project', 'active projects')} to="projects" />
       <Fact n={String(f.done)} label={`${many(f.done, 'task', 'tasks')} done${f.mean ? `, ${formatDuration(f.mean)} on average` : ''}`} to="tasks" />
       <Fact n={String(f.failed)} label="failed" to="tasks" />
-      <Fact n={formatTokens(f.tokens)} label={`tokens, about ${formatUsd(f.cost)}${f.unknown ? ' and more' : ''}`} to="usage" />
+      <Fact n={formatTokens(f.tokens)} label={`tokens, ${f.cost < 0.01 ? '' : 'about '}${formatUsd(f.cost)}${f.unknown ? ' and more' : ''}`} to="usage" />
     </div>
   );
 }

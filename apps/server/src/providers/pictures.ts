@@ -30,5 +30,9 @@ export const said = async (i: Pick<AgentInput, 'text' | 'files'>): Promise<Said>
 /** Where the files are that came with a message. */
 export const filesNote = (files: GivenFile[]): string =>
   files.length ? `[Attached ${files.length === 1 ? 'file' : 'files'}:\n${files.map((f) => `- ${f.name} (${f.mime}, ${formatBytes(f.size)})${isPicture(f) ? ', which you can see' : ''}: ${f.path}`).join('\n')}]` : '';
-/** A title made from a message leaves out what the office wrote around it. */
-export const titleFrom = (text: string): string => oneLine(text.replace(/^(\s*\[(?:Office note|The CEO)\b[^\]]*\])+/, '').replace(/\s*\[Attached files?:[\s\S]*$/, '') || 'Attached files', 120);
+/** A title made from a message leaves out what the office wrote around it. A session that began in a meeting is named after what the meeting was about. */
+export function titleFrom(text: string): string {
+  const t = text.replace(/^(\s*\[(?:Office note|The CEO)\b[^\]]*\])+/, '').replace(/\s*\[Attached files?:[\s\S]*$/, '');
+  const topic = /^\s*(?:You are in a meeting with|The CEO asks several colleagues the same question)\b[\s\S]*?\s(?:Topic|Question): (.+?)(?=\n|$|\s+(?:You speak first|Said so far|Answer it yourself)\b)/.exec(t)?.[1];
+  return oneLine(topic ? `Meeting: ${topic}` : t || 'Attached files', 120);
+}

@@ -113,7 +113,7 @@ export function EffortPick({ provider, model, value, onChange, none = 'Default',
     <div className="grid content-start gap-1">
       <span className="font-head text-[15px] font-medium">{label}</span>
       <Choice label={label} value={value ?? ''} options={[{ id: '', label: none }, ...shown.map((l) => ({ id: l, label: effortLabel(l) }))]} onChange={(v) => onChange(v || null)} />
-      <p className="text-[14px] text-ink2">{value ? (EFFORT_HINT[value] ?? 'How hard the model thinks before it answers.') : 'How hard the model thinks is left to the tool.'}</p>
+      <p className="text-[14px] text-ink2">{value ? (EFFORT_HINT[value] ?? 'How hard the model thinks before it answers.') : 'How hard the model thinks is left to the AI.'}</p>
     </div>
   );
 }

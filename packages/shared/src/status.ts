@@ -60,6 +60,8 @@ export const STATUS_TONE: Record<EmployeeStatus, StatusTone> = {
 };
 
 export const isBusy = (s: EmployeeStatus): boolean => STATUS_TONE[s] === 'busy';
+/** In the middle of something, also while they wait for you or are paused. */
+export const inTurn = (s: EmployeeStatus): boolean => isBusy(s) || s.startsWith('waiting') || s === 'paused';
 
 export interface StatusInputs {
   hasSession: boolean;

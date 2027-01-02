@@ -84,6 +84,25 @@ export function forSpeech(s: string, max = 900): string {
   return `${end > max * 0.4 ? cut.slice(0, end + 1) : cut} The rest is on my screen.`;
 }
 
+/** What somebody wrote in Markdown, in plain words on one line: for feeds, lists and speech bubbles. */
+export const inWords = (s: string): string =>
+  s
+    .replace(/```[\s\S]*?(```|$)/g, ' (code) ')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s*(?:#{1,6}|[>*+-])\s+/gm, '')
+    .replace(/\*\*|__|~~|`/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** As much of it as fits into a speech bubble. While somebody is still talking it is the end of what they said so far, afterwards the beginning. */
+export function inBubble(s: string, talking: boolean, max = 150): string {
+  const t = inWords(s);
+  if (!talking || t.length <= max) return clip(t, max);
+  // Never starts in the middle of a word, unless the language does without spaces.
+  const end = t.slice(1 - max), word = end.search(/\s/);
+  return `…${end.slice(word >= 0 && word < 30 ? word + 1 : 0)}`;
+}
+
 /** Cuts text into sentences for reading aloud. Numbers such as 2.5 stay whole. */
 export function sentences(s: string): string[] {
   return s.split(/(?<=[.!?؟]["'”’»)]*)\s+|(?<=[。！？])/u).filter((x) => /[\p{L}\p{N}]/u.test(x));

@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { STATUS_LABEL, STATUS_TONE, baseName, describeEvent, describeUse, formatDuration, formatTokens, isBusy, isBuildCommand, isTestCommand, oneLine, type AgentEvent, type Artifact, type Employee, type EventOf } from '@agentverse/shared';
+import { STATUS_LABEL, STATUS_TONE, baseName, describeEvent, describeUse, formatDuration, formatTokens, inTurn, isBusy, isBuildCommand, isTestCommand, oneLine, type AgentEvent, type Artifact, type Employee, type EventOf } from '@agentverse/shared';
 import { api } from '../../net/api.ts';
 import { list, proposalOf, useLive, useOffice } from '../../state/office.ts';
 import { MONITORS, openArtifact, openEmployee, openMonitor, type MonitorId } from '../../state/ui.ts';
@@ -25,7 +25,6 @@ export function Activity({ e, small }: { e: Employee; small?: boolean }) {
   const events = useEvents(e.id);
   const session = useOffice((x) => (e.sessionId ? x.sessions[e.sessionId] : undefined));
   const provider = useOffice((x) => x.providers[e.provider]);
-  const busy = isBusy(e.status) || e.status.startsWith('waiting') || e.status === 'paused';
   const turn = events.findLast((x) => x.type === 'turn.started');
   const files = [...new Set(events.filter((x): x is EventOf<'file.changed'> => x.type === 'file.changed' && (!turn || x.seq > turn.seq)).map((x) => x.path))];
   const latest = events.findLast((x) => !['turn.started', 'tool.ended'].includes(x.type));
@@ -34,7 +33,7 @@ export function Activity({ e, small }: { e: Employee; small?: boolean }) {
     ['Task', task ? task.title : 'None'],
     ['Tool', e.currentTool ?? 'None'],
     ['Files in this turn', files.length ? files.slice(-4).join(', ') + (files.length > 4 ? ` and ${files.length - 4} more` : '') : 'None'],
-    ['Running for', busy && turn ? formatDuration(now - Date.parse(turn.at)) : 'Not running'],
+    ['Running for', inTurn(e.status) && turn ? formatDuration(now - Date.parse(turn.at)) : 'Not running'],
     ['Time on this task', task?.startedAt ? formatDuration((task.finishedAt ? Date.parse(task.finishedAt) : now) - Date.parse(task.startedAt)) : 'No task'],
     ['Latest event', latest ? agoText(latest.at, now) : 'None'],
   ];
@@ -238,7 +237,8 @@ function detailOf(x: AgentEvent): ReactNode | null {
     case 'message.reply':
     case 'message.sent':
     case 'reasoning.summary':
-      return x.text.length > 200 ? <Markdown text={x.text} /> : null;
+      // The line above is in plain words, so code is only here.
+      return x.text.length > 200 || x.text.includes('```') ? <Markdown text={x.text} /> : null;
     case 'colleague.asked':
       return x.answer ? <Markdown text={x.answer} /> : null;
     case 'turn.ended':

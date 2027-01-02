@@ -3,7 +3,7 @@ import { Canvas, addAfterEffect, useFrame, useThree } from '@react-three/fiber';
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as THREE from 'three';
 import { useShallow } from 'zustand/react/shallow';
-import { crestFor, type Room } from '@agentverse/shared';
+import { COUNTERS, crestFor, type Room } from '@agentverse/shared';
 import { live } from '../net/live.ts';
 import { list, useCanManage, useOffice, type OfficeState } from '../state/office.ts';
 import { setPref, usePrefs } from '../state/prefs.ts';
@@ -35,7 +35,7 @@ import { DeskScreens, WallScreens, ownScreenAt, screenAt } from './scene/Screens
 import { LEVELS, QUALITY, drawnQuality, worthATry } from './scene/quality.ts';
 import { holdsFiles } from '../ui/attach.tsx';
 import { escape } from '../ui/keys.ts';
-import { COUNTERS, planWorld, type CounterUse } from './world/plan.ts';
+import { planWorld, type CounterUse } from './world/plan.ts';
 
 // Lets the browser console and the development screenshots move around.
 if (import.meta.env.DEV) Object.assign(window, { av: { game, useGame, useUi, useOffice, visit, visitRoom, lookAtScreens, setWalkCamera, rideTo, prank, rig, cat, petCat, togglePhoto, takePhoto, usePhoto } });
@@ -134,7 +134,8 @@ function Stage() {
       input.on('overview', toggleOverview),
       input.on('gesture', gestureAgain),
     ];
-    setWalkCamera(usePrefs.getState().camera);
+    // The office is also built again when the graphics level changes. Whoever looks from above, at screens or through the camera just then, goes on doing so.
+    switchView(usePrefs.getState().camera);
     // Wherever it is switched, the view follows at once.
     off.push(usePrefs.subscribe((s, old) => s.camera !== old.camera && switchView(s.camera)));
     input.onEscape = escape;

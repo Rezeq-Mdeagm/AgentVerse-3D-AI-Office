@@ -53,6 +53,8 @@ export interface Prefs {
   badges: Record<string, string>;
   /** The list of first steps was put away. */
   stepsDone: boolean;
+  /** The list of everybody at the top left is open. */
+  roster: boolean;
   /** Bug hunt: the AI whose badge you play with, and the most bugs you caught with each of them. */
   arcade: { who: string | null; best: Record<string, number> };
 }
@@ -88,6 +90,7 @@ const defaults: Prefs = {
   alerts: false,
   badges: {},
   stepsDone: false,
+  roster: true,
   arcade: { who: null, best: {} },
 };
 

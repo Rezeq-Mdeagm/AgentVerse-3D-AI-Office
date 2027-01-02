@@ -1,7 +1,7 @@
 import type { ArtifactKind, Attachment, Autonomy, Id, IsoTime, PlanStep, ProviderId, ReviewStatus, SessionOrigin, Usage } from './model.ts';
 import type { ToolCategory } from './status.ts';
 import { effortLabel } from './model.ts';
-import { formatTokens, formatUsd } from './text.ts';
+import { formatTokens, formatUsd, inWords } from './text.ts';
 
 export type MessageMode = 'instruction' | 'question' | 'feedback' | 'report' | 'task' | 'handoff' | 'meeting';
 export type Sender = { kind: 'ceo'; name: string } | { kind: 'employee'; id: Id; name: string } | { kind: 'system'; name: string };
@@ -84,9 +84,8 @@ export function describeEvent(e: EventBody): string {
     case 'message.sent':
       return `${e.from.name}: ${e.text}`;
     case 'message.reply':
-      return e.text;
     case 'reasoning.summary':
-      return e.text;
+      return inWords(e.text);
     case 'tool.started':
       return e.summary;
     case 'tool.ended':
@@ -122,7 +121,7 @@ export function describeEvent(e: EventBody): string {
     case 'meeting.started':
       return `Meeting started: ${e.topic}`;
     case 'meeting.spoke':
-      return e.text;
+      return inWords(e.text);
     case 'meeting.ended':
       return `Meeting ended: ${e.topic}`;
     case 'control':

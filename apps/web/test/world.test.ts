@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { STARTER_ROOMS, deskCapacity, isOpen, suggestSpot, type Room } from '@agentverse/shared';
-import { COUNTERS, planWorld, type CounterUse, type WorldPlan } from '../src/game/world/plan.ts';
+import { COUNTERS, STARTER_ROOMS, deskCapacity, isOpen, suggestSpot, type Room } from '@agentverse/shared';
+import { planWorld, type CounterUse, type WorldPlan } from '../src/game/world/plan.ts';
 
 const start: Room[] = STARTER_ROOMS.map((r, i) => ({ ...r, id: `r${i}`, floorId: 'ground', departmentId: null, projectId: null }));
 /** Rooms for folders, where the office itself would put them. */

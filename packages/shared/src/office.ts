@@ -87,6 +87,18 @@ export function roomFrame(r: Pick<Room, 'x' | 'z' | 'w' | 'd' | 'doorSide'>): { 
   }
 }
 
+/** More counters than this do not fit at the front desk. */
+export const COUNTERS = 18;
+const COUNTER_PITCH = 2.75;
+/** Counters in one column, counting both sides. Further ones go into a second and a third column, further out. */
+const PER_COLUMN = 6;
+/** Where a counter of the front desk stands: to the left or to the right of the way in, `side` says which. Null where the room ends. */
+export function counterAt(r: Pick<Room, 'x' | 'z' | 'w' | 'd' | 'doorSide'>, index: number): { u: number; v: number; x: number; z: number; side: 1 | -1 } | null {
+  const { U, V, at } = roomFrame(r), side = index % 2 ? -1 : 1;
+  const u = U / 2 + side * (2.85 + Math.floor(index / PER_COLUMN) * 2.35), v = V - 4.7 - Math.floor((index % PER_COLUMN) / 2) * COUNTER_PITCH;
+  return index >= COUNTERS || v < 1 || u < 1.2 || u > U - 1.2 ? null : { u, v, side, ...at(u, v) };
+}
+
 const neededWidth = (cols: number): number => cols * DESK_WIDTH + Math.max(0, cols - 2) * MATE_GAP + AISLE + SIDE_GAP * 2;
 
 export function deskGrid(r: Pick<Room, 'x' | 'z' | 'w' | 'd' | 'doorSide'>): { cols: number; rows: number } {

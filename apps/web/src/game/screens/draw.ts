@@ -1,5 +1,5 @@
 import {
-  STATUS_TONE, baseName, crestFor, describeEvent, isStory, formatDuration, formatTokens, formatUsd, languageOf, oneLine, statusLabel, wayName,
+  STATUS_TONE, baseName, crestFor, describeEvent, isStory, formatDuration, formatTokens, formatUsd, inTurn, languageOf, oneLine, statusLabel, wayName,
   type AgentEvent, type Approval, type Artifact, type Employee, type StatusTone, type Task,
 } from '@agentverse/shared';
 import { api } from '../../net/api.ts';
@@ -130,10 +130,11 @@ function activity(c: Ctx, box: Box, d: DeskData): void {
   wrap(c, now || 'Nothing yet', b.w, 3).forEach((l, i) => text(c, l, b.x, b.y + 46 + i * 23, { size: 18 }));
   c.fillStyle = LINE;
   c.fillRect(b.x, b.y + 104, b.w, 1);
+  const turn = d.events.findLast((e) => e.type === 'turn.started');
   const rows: [string, string][] = [
     ['Task', d.task?.title ?? 'None'],
     ['Tool', d.e.currentTool ?? 'None'],
-    ['Running for', d.task?.startedAt && d.task.status === 'running' ? formatDuration(Math.max(1000, Date.now() - Date.parse(d.task.startedAt))) : 'Not running'],
+    ['Running for', turn && inTurn(d.e.status) ? formatDuration(Math.max(1000, Date.now() - Date.parse(turn.at))) : 'Not running'],
   ];
   rows.forEach(([k, v], i) => {
     text(c, k, b.x, b.y + 130 + i * 25, { size: 15, color: DIM });

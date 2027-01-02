@@ -59,10 +59,11 @@ interface Group {
 function Board() {
   const all = useOffice((s) => s.employees), rooms = useOffice((s) => s.rooms), floors = useOffice((s) => s.floors), meetings = useOffice((s) => s.meetings), company = useOffice((s) => s.settings.companyName);
   const narrow = useNarrow(900), may = useCanManage();
-  const [open, setOpen] = useState(!narrow), [find, setFind] = useState(''), [folded, setFolded] = useState<Record<string, boolean>>({});
-  // While you read somebody's screens, the list makes room for them.
-  const reading = useGame((s) => s.mode === 'focus');
-  useEffect(() => setOpen(!narrow && !reading), [narrow, reading]);
+  const [find, setFind] = useState(''), [folded, setFolded] = useState<Record<string, boolean>>({});
+  // The list stays the way you left it. On a phone, and while you read somebody's screens, it makes room and opens only for a look.
+  const small = useGame((s) => s.mode === 'focus') || narrow, [peek, setPeek] = useState(false), kept = usePrefs((s) => s.roster);
+  useEffect(() => setPeek(false), [small]);
+  const open = small ? peek : kept;
   const n = useCounts(), found = useFinder(find, 12);
   const groups = useMemo(() => {
     const by = new Map<string, Group>();
@@ -79,7 +80,7 @@ function Board() {
   const many = Object.keys(floors).length > 1;
   return (
     <section aria-label="Employees" className={cx('pointer-events-auto absolute left-3 top-3 flex max-h-[min(74vh,46rem)] max-sm:top-17 max-sm:max-h-[44vh] flex-col overflow-hidden rounded-lg bg-sheet shadow-win', open ? 'w-[276px]' : '')}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-3 px-3 py-2 text-left hover:bg-well">
+      <button type="button" aria-expanded={open} onClick={() => (small ? setPeek(!open) : setPref('roster', !open))} className="flex items-center gap-3 px-3 py-2 text-left hover:bg-well">
         <span className="min-w-0 flex-1"><b className="block truncate font-head text-[17px] font-semibold leading-5.5">{company}</b><span className={cx('block text-[13.5px] leading-4.5', n['needs-you'] ? 'font-medium' : 'text-ink2')}>{countText(n)}</span></span>
         <Icon name="chevron" className={cx('shrink-0 text-ink2 transition-transform', open && 'rotate-180')} />
       </button>
@@ -198,6 +199,8 @@ function Prompt() {
   const { target, mode, sitting, focus, gesture } = useGame(), may = useCanManage();
   const keys = usePrefs((s) => s.keys), busy = useUi((s) => s.menu || s.elevator || s.command.open || !!s.wheel || !!s.dialog);
   const e = useOffice((s) => (target?.kind === 'employee' ? s.employees[target.id] : undefined));
+  // A window on the right leaves less room. The keys stay in the middle of what is left, beside the microphone and its hint.
+  const room = useUi((s) => Math.min(...s.windows.filter((w) => !w.full && w.y + w.h > innerHeight - 80).map((w) => w.x)));
   if (busy) return null;
   const row: { key: string; label: string; run: () => void }[] = [];
   const up = { key: keyName(keys.interact), label: 'Stand up', run: () => input.press('interact') };
@@ -211,7 +214,7 @@ function Prompt() {
   else if (target?.kind === 'usable') row.push({ key: keyName(target.usable.key === 'F' ? keys.screens : keys.interact), label: target.usable.label, run: () => input.press(target.usable.key === 'F' ? 'screens' : 'interact') });
   if (!row.length) return null;
   return (
-    <div className="absolute inset-x-0 bottom-6 grid justify-items-center gap-2 max-sm:pl-17 max-sm:pr-3">
+    <div className="absolute inset-x-0 bottom-6 grid justify-items-center gap-2 max-sm:pl-17 max-sm:pr-3" style={room > 540 && room < innerWidth ? { right: 'auto', width: room, paddingInline: `${e ? 18 : 4.5}rem 0.75rem` } : undefined}>
       {mode === 'focus' && <p className="rounded-md bg-[#0f1522]/80 px-3 py-1 text-[14.5px] text-white">Click a screen to open it large</p>}
       {mode === 'overview' && <p className="rounded-md bg-[#0f1522]/80 px-3 py-1 text-[14.5px] text-white">Click a person or a room to go there</p>}
       <div className="pointer-events-auto flex flex-wrap justify-center gap-2">

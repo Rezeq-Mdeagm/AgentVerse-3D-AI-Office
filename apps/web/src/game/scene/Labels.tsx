@@ -1,7 +1,7 @@
 import { useFrame } from '@react-three/fiber';
 import { memo, useEffect, useState } from 'react';
 import * as THREE from 'three';
-import { STATUS_TONE, oneLine, statusLabel } from '@agentverse/shared';
+import { STATUS_TONE, inBubble, oneLine, statusLabel } from '@agentverse/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { useLive, useOffice } from '../../state/office.ts';
 import { usePrefs } from '../../state/prefs.ts';
@@ -131,7 +131,7 @@ const Tag = memo(function Tag({ id, quip }: { id: string; quip: string }) {
         else game.labels.delete(id);
       }}
     >
-      {words && <p className="tag-says" data-game={real ? 'talk' : quip ? 'yes' : 'no'}>{oneLine(quip ? words : words.slice(-220), 150)}</p>}
+      {words && <p className="tag-says" data-game={real ? 'talk' : quip ? 'yes' : 'no'}>{quip ? oneLine(words, 150) : inBubble(words, !!talk)}</p>}
       <p className="tag-name">
         <StatusIcon status={e.status} lead={e.role === 'lead'} />
         <b>{e.name}</b>

@@ -107,6 +107,26 @@ test('walking, jumping, looking around and the menu', async () => {
   await expect(menu).toBeHidden();
 });
 
+test('the view from above stays when the graphics change', async () => {
+  const above = page.getByText('Click a person or a room to go there');
+  // Another level builds the whole picture again.
+  const draw = async (level: 'Low' | 'Medium') => {
+    await page.getByRole('button', { name: 'Open the dashboard' }).click();
+    await page.getByRole('navigation').getByRole('button', { name: /^Settings/ }).click();
+    await page.getByRole('tab', { name: 'Graphics' }).click();
+    await page.getByRole('radiogroup', { name: 'Quality' }).getByRole('radio', { name: level }).click();
+    await page.getByRole('button', { name: 'Walk around' }).click();
+  };
+  await page.keyboard.press('KeyM');
+  await expect(above).toBeVisible();
+  await draw('Medium');
+  await expect(above).toBeVisible();
+  await draw('Low');
+  await expect(above).toBeVisible();
+  await page.keyboard.press('KeyM');
+  await expect(above).toBeHidden();
+});
+
 test('a name in the menu puts you next to that person, with everything said so far', async () => {
   const e = await who(/product page/);
   await page.keyboard.press('Escape');

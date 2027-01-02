@@ -1,5 +1,5 @@
 import {
-  DOOR_HEIGHT, DOOR_WIDTH, WALL_HEIGHT, WALL_THICKNESS, deskSlots, doorOf, footprint, hashString, isOpen, roomFrame, seatOf, seededRandom, spawnPoint,
+  DOOR_HEIGHT, DOOR_WIDTH, WALL_HEIGHT, WALL_THICKNESS, counterAt, deskSlots, doorOf, footprint, hashString, isOpen, roomFrame, seatOf, seededRandom, spawnPoint,
   type Placement, type Rect, type Room,
 } from '@agentverse/shared';
 import type { Action } from '../character/pose.ts';
@@ -552,26 +552,24 @@ function furnish(r: Room, plan: WorldPlan, desk: CounterUse[]): void {
 }
 
 /** How many tools can have a lead at the front desk, and how far apart they stand. */
-export const COUNTERS = 18;
-const COUNTER_PITCH = 2.75;
-/** Counters in one column, counting both sides. Further ones go into a second and a third column, further out. */
-const PER_COLUMN = 6;
+/** With more counters than this, they also stand in the corners. */
+const ROOMY = 12;
 
 /** The front desk: counters on both sides of the way in, and places to sit in the corners behind them. */
 function furnishLobby(r: Room, plan: WorldPlan, t: ReturnType<typeof tools>, desk: CounterUse[]): void {
   const { U, V, at, put, spot, usable, toRight, toLeft, toFar, toDoor } = t;
-  const cu = U / 2, first = V - 4.7;
+  const cu = U / 2;
   for (const c of desk) {
-    const column = Math.floor(c.index / PER_COLUMN), row = Math.floor((c.index % PER_COLUMN) / 2);
-    const side = c.index % 2 ? -1 : 1, v = first - row * COUNTER_PITCH, u = cu + side * (2.85 + column * 2.35), yaw = side > 0 ? toLeft : toRight;
-    if (v < 1 || c.index >= COUNTERS || u < 1.2 || u > U - 1.2) continue;
-    plan.counters.push({ ...c, roomId: r.id, ...at(u, v), yaw, stand: { ...at(u + side * 0.52, v), yaw }, sign: { ...at(u + side * 0.06, v + 0.8), yaw: toFar } });
+    const place = counterAt(r, c.index);
+    if (!place) continue;
+    const { u, v, side, x, z } = place, yaw = side > 0 ? toLeft : toRight;
+    plan.counters.push({ ...c, roomId: r.id, x, z, yaw, stand: { ...at(u + side * 0.52, v), yaw }, sign: { ...at(u + side * 0.06, v + 0.8), yaw: toFar } });
     put('helpdesk', u, v, yaw, { tint: c.color });
     if (c.free) usable('connect', c.text, u - side * 0.35, v, 1.5);
   }
   put('rug', cu, V - 5.4, toFar + Math.PI / 2, { tint: '#8fa6c6', scale: 1.15 });
   // The corners are for sitting down, unless there are so many tools that their counters stand there too.
-  const crowded = desk.some((c) => c.index >= PER_COLUMN * 2);
+  const crowded = desk.some((c) => c.index >= ROOMY);
   for (const side of crowded ? [] : ([1, -1] as const)) {
     const u = cu + side * 7.6, inner = side > 0 ? toLeft : toRight, along = V * 0.42;
     if (u < 1.6 || u > U - 1.6) continue;

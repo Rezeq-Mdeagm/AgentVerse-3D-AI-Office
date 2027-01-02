@@ -216,7 +216,7 @@ function Settings({ p, label }: { p: ProviderInfo; label: string }) {
     setV({});
     toast(r.state === 'ready' ? { tone: 'done', title: `${label} is ready` } : { tone: 'trouble', title: `Saved, but ${label} is not ready`, body: r.detail }, 7000);
   };
-  const remove = () => ask({ title: `Remove the key of ${label}?`, body: 'Employees on this tool stop working until there is a new key.', action: 'Remove key', danger: true, run: () => attempt(() => api.setProvider(p.id, { apiKey: null }), 'The key was removed').then(() => undefined) });
+  const remove = () => ask({ title: `Remove the key of ${label}?`, body: 'Everybody who runs on it stops working until there is a new key.', action: 'Remove key', danger: true, run: () => attempt(() => api.setProvider(p.id, { apiKey: null }), 'The key was removed').then(() => undefined) });
   const hint = (f: ProviderInfo['fields'][number]): ReactNode => (f.secret && f.value ? <>A key is stored: {f.value}. <button type="button" className="underline" onClick={remove}>Remove it</button></> : undefined);
   return (
     <form onSubmit={save} className="grid gap-3">
